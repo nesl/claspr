@@ -19,3 +19,12 @@ See the notes section at the end of `class_c_v2_results.md` (gap error offset of
 
 ## Housekeeping
 Orin detector service stopped, engines kept on disk in `~/claspr/models`; CARLA container removed. Everything is under `/home/pragya/claspr-wt/cc` (branch w-cc).
+
+## dd vs dc discrepancy (evidence)
+Verdict: no code bug; a one-off from the 640x640 engine's flaky detection plus the controller's 1 s dropout hold. The 960 engine is canonical for all Orin runs; the 640 runs are in `appendix_orin640/` (README, `orin640_runs.csv`). Full evidence (engines per run, identical detector path, replay of saved frames, 3-rep repeat without reproduction, definition of perception error) is in the notes section of `class_c_v2_results.md`.
+
+## Dropout-injection sweep
+dd/none PID with injected detection blackouts of 0.5/1/2/3 s at t_rel 7 s: 0.5 s harmless; 1 s stalls 2 of 3 runs; 2 s and 3 s stall all runs (gap RMS 38 to 92 m). Table in the notes; data in `appendix_orin640/dropout_sweep.csv`. The controller hold time (1 s) is logged in every run_meta (params.gap_hold_s; back-filled for earlier runs).
+
+## Final state of the v3 grid
+All 24 cells (dd, dc, cd, cc x none/wifi/5g x PID/MPC) have 3 reps, 960 engine, CARLA GPU0, fixed code; plus 6 v2.1 and 2 parity runs.

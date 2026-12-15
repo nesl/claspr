@@ -9,3 +9,23 @@ Plain statements, from the tables above (v3 = real Orin detector tier, CARLA on 
 7. **Ch3 parity path (zlib frames, Ch3 PID/MPC, 1 rep each, cc/none).** PID: gap RMS 9.5 m, minimum gap 13.7 m, encode 107 ms, total age 344 ms; MPC: gap RMS 94 m (the vehicle does not keep up). The Ch3 path is a parity reference only.
 8. **v2_prefix caveats.** The padded emulation runs (emulated=true) carry the camera artefact and, for cc/cd with wifi/5g, an unseeded trace start index (the seed was only passed with a pad file); do not compare them with v3 numbers.
 9. **ctrl_rate_legacy** (separate, Ch3 definition, from the unclipped PID output) is reported as ctrl_rate_legacy_ma15; it is not a jerk measure.
+
+## dd vs dc discrepancy (640 engine dev runs: dd/none gap RMS 53.6 m, dc/none 4.7 m)
+
+Verdict: no code bug; a one-off consequence of the flaky 640x640 engine plus the controller's 1 s perception-dropout hold. Details and the 640 runs are in `appendix_orin640/` (not in the tables above).
+1. **Engines.** Only the two first dev runs used the 640 engine (`yolo11m_fp16_orin.engine`, 12:07-12:13). The 544x960 engine server was restarted at 12:24; all 60 v3 dd/dc runs (earliest 12:33, `orin_imgsz [544,960]` in every run_cfg) used the 960 engine.
+2. **Same path.** dd and dc call the same detector client with the original JPEG bytes, conf 0.1, classes 1,2,3,5,6,7, the Ch3 box-0/last-label rule, the same tracker, depth lookup and planner; `runners/sc` has no placement-specific branch (grep). Replaying the saved frames of a dd and a dc run through the service gives identical boxes on repeat (60/60), and 640 vs 960 on the same frames: 219 vs 265 (dd run) and 228 vs 270 (dc run) frames with a detection out of 325.
+3. **Cause.** The 640 engine sees the 30 px leader in only about 60% of frames in both placements (first 12 s: dd 59%, dc 58%). In the dd run a dropout burst longer than the 1 s hold made the ego brake to a stop; the leader left and was never re-detected, so the perceived distance only came from far-range outliers (+25 m), giving 53.6 m RMS and +4.6 m mean perception error. The dc run happened not to hit a burst longer than 1 s. Perception error is defined identically for both (perceived centre distance minus true centre distance at capture).
+4. **No reproduction.** Repeat with the 640 engine, 3 reps each: dd RMS 4.5 / 4.5 / 4.7 m, dc 3.9 / 3.7 / 4.8 m (perception error mean -0.04 to +0.36 m). With the 960 engine: dd 3.7 to 4.6 m, dc 3.7 to 4.5 m, perception error -0.05 for both.
+
+## Dropout-injection sweep (960 engine, dd/none, PID, 3 reps; `appendix_orin640/dropout_sweep.csv`)
+Detections of the real Orin path are discarded for a burst starting at t_rel 7 s (10 m/s phase) and the controller's hold time is 1 s (logged in run_meta params as gap_hold_s):
+
+| burst | gap RMS (m) per rep | outcome |
+|---|---|---|
+| 0.5 s | 3.8, 3.6, 3.7 | recovers, same as no injection |
+| 1 s | 39.7, 3.9, 44.9 | 2 of 3 runs stall for the rest of the run |
+| 2 s | 55.3, 90.8, 38.2 | all stall |
+| 3 s | 89.0, 78.9, 91.5 | all stall |
+
+So any perception blackout of 1 s or more (the hold time) makes the Ch3 brake fallback stop the ego permanently, and the leader drives away: a design weakness of the Ch3 stop-on-no-waypoints behaviour, not of one placement. Minimum gap stays above 18 m in all of these runs (no collision).
