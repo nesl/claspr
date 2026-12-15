@@ -218,3 +218,9 @@ The module default of `framing.pack` stays pickle (older servers cannot decode J
 analysis/phantom.py (SB, SB_long via runners.route.along_dist, Orin, FM). analysis/sb_long_summary.py and runners/orin/phantom_offline.py call into it;
 on the 15 SB_long runs the unified rule-A flags are identical to the previous sb_long_summary values. The Orin wrapper keeps its legacy key `phantom`
 (no frame of the firing set matches) next to the shared rule A `phantom_nomatch` (some frame unmatched).
+
+## Default trigger (night 2)
+New runs default to `time_window_rate` (SB.yaml / SB_long.yaml detector.trigger, servers, run_experiment). The fixed-window condition is named
+`dnn_era` (`--trigger dnn_era` = time_window, k=2, W=0.5 s); the old name `time_window` still works. run_meta records `trigger` (the rule kind)
+and `trigger_name` (as requested: dnn_era / time_window / time_window_rate / frames_3). Runs made before this change have no `trigger_name`:
+they are dnn_era (fixed W=0.5 s) when `trigger` is time_window.

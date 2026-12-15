@@ -65,3 +65,15 @@ def test_rate_window_floor_and_fast_rung():
         tr.update(i * 0.1, False, i, now=50.0 + i * 0.03)   # fast rung, 30 ms results
     assert tr.window() == 0.5                                  # floor dominates
     assert tr.describe()["trigger"] == "time_window_rate" and "window_rule" in tr.describe()
+
+
+def test_dnn_era_alias_is_fixed_window():
+    t = Trigger("dnn_era", 2, 0.5)
+    assert t.kind == "time_window" and t.name == "dnn_era" and t.describe()["trigger_name"] == "dnn_era"
+    assert not t.update(0.0, True, 0) and not t.update(0.7, True, 1) and t.update(1.0, True, 2)
+
+
+def test_scenario_default_trigger_is_rate_aware():
+    import yaml
+    for n in ("SB", "SB_long"):
+        assert yaml.safe_load(open("configs/scenarios/%s.yaml" % n))["detector"]["trigger"] == "time_window_rate"

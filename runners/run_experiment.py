@@ -94,7 +94,7 @@ def main():
     ap.add_argument("--framing", default=None, choices=["pickle", "jpeg"])   # camera frame wire format (default: SB.yaml client.framing)
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
     ap.add_argument("--camera-fps", type=float, default=None)
-    ap.add_argument("--trigger", default=None, choices=["time_window", "time_window_rate", "frames_3"])
+    ap.add_argument("--trigger", default=None, choices=["time_window", "time_window_rate", "frames_3", "dnn_era"])
     ap.add_argument("--k", type=int, default=None)
     ap.add_argument("--window-s", type=float, default=None)
     ap.add_argument("--warmup", type=int, default=None)
@@ -120,7 +120,9 @@ def main():
     trace = DelayTrace(trace_path, seed=a.seed, random_start=net_cfg.get("random_start_index", True))
 
     det = scn["detector"]
-    tkind = a.trigger or det.get("trigger", "time_window")
+    tkind = a.trigger or det.get("trigger", "time_window_rate")
+    tname = tkind
+    tkind = {"dnn_era": "time_window"}.get(tkind, tkind)
     trig = {"trigger": tkind, "k": a.k or (3 if tkind == "frames_3" else det.get("k", 2)),
             "window_s": a.window_s or det.get("window_s", 0.5)}
     pad_file = a.pad_file or (os.path.join(ROOT, "configs/latency/orin_yolo11m_server_time_ms.txt") if a.pad_orin else None)
@@ -180,7 +182,7 @@ def main():
         "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph, "vehicle": a.vehicle, "obstacle": a.obstacle,
         "send_policy": cl.policy, "camera_fps": cl.camera_fps,
         "warmup_calls": a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0),
-        "trigger": trig["trigger"], "trigger_k": trig["k"], "trigger_window_s": trig["window_s"],
+        "trigger": trig["trigger"], "trigger_name": tname, "trigger_k": trig["k"], "trigger_window_s": trig["window_s"],
         "trigger_frame_time": "capture_wall" if trig["trigger"] != "frames_3" else None, "framing": framing,
         "emulated": bool(pad_file), "emulation": ("orin_yolo11m_server_time_padding" if a.pad_orin else "server_time_padding:" + pad_file) if pad_file else None,
         "server": "runners.fm.server" if is_fm else "runners.model_server", "server_python": srv_py,

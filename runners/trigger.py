@@ -23,7 +23,8 @@ from collections import deque
 
 import numpy as np
 
-KINDS = ("time_window", "time_window_rate", "frames_3")
+KINDS = ("time_window", "time_window_rate", "frames_3", "dnn_era")
+ALIASES = {"dnn_era": "time_window"}   # dnn_era = the fixed-window condition: time_window, k=2, W=0.5 s
 RATE_FACTOR = 1.2        # W = max(W_floor, RATE_FACTOR * (k-1) * p90 inter-result interval)
 RATE_TRAIL = 20          # results in the trailing window for the p90
 RATE_MIN_RESULTS = 5     # below this many results W falls back to the floor
@@ -33,6 +34,8 @@ class Trigger:
     def __init__(self, kind="time_window", k=2, window_s=0.5):
         if kind not in KINDS:
             raise ValueError("unknown trigger %r (expected one of %s)" % (kind, KINDS))
+        self.name = kind
+        kind = ALIASES.get(kind, kind)
         self.kind, self.k, self.window_s = kind, int(k), float(window_s)
         self.hits = deque()          # (time, frame_id) of counted positive frames
         self.results = deque(maxlen=RATE_TRAIL + 1)   # server result times (rate-aware window)
@@ -69,7 +72,7 @@ class Trigger:
 
     def describe(self):
         tw = self.kind != "frames_3"
-        d = {"trigger": self.kind, "k": self.k, "window_s": self.window_s if tw else None,
+        d = {"trigger": self.kind, "trigger_name": self.name, "k": self.k, "window_s": self.window_s if tw else None,
              "frame_time": "capture_wall" if tw else None}
         if self.kind == "time_window_rate":
             d["window_rule"] = "max(window_s, %.1f*(k-1)*p90 inter-result interval, last %d results, floor until %d results)" % (

@@ -34,7 +34,7 @@ detector:
   classes: [car, motorcycle, bicycle, person]
   roi_center_x_px: [300, 500]
   conf: 0.3
-  trigger: time_window           # time_window | frames_3 (Ch3 parity: 3 consecutive positive frames)
+  trigger: time_window_rate      # time_window_rate (default, rate-aware W) | dnn_era = time_window (fixed W, k=2, W=0.5 s) | frames_3 (Ch3 parity)
   k: 2                           # positive detections needed (frames_3 uses k=3)
   window_s: 0.5                  # sliding window on frame CAPTURE wall time (time_window only)
   server_extra_delay_ms: 13      # Ch3 server sleep(0.013); kept for parity

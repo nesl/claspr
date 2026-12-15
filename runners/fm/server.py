@@ -47,7 +47,7 @@ def main(argv=None):
     ap.add_argument("--roi", type=float, nargs=2, default=[300, 500])
     ap.add_argument("--conf", type=float, default=0.3)
     ap.add_argument("--consecutive", type=int, default=None, help="alias of --k (frames mode)")
-    ap.add_argument("--trigger", choices=["time_window", "time_window_rate", "frames_3"], default="time_window")
+    ap.add_argument("--trigger", choices=["time_window", "time_window_rate", "frames_3", "dnn_era"], default="time_window_rate")
     ap.add_argument("--k", type=int, default=2)
     ap.add_argument("--window-s", type=float, default=0.5)
     ap.add_argument("--pad-file", default=None)
