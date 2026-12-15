@@ -7,7 +7,7 @@
  "n_frames": 120,
  "n_lat": 200,
  "warmup": 10,
- "load_s": 48.37709927558899,
+ "load_s": 49.31252646446228,
  "gpu_used_mb_before": 11.0,
  "gpu_used_mb_after_load": 13819.0,
  "gpu_used_mb_end": 13821.0,
