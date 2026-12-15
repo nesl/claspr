@@ -321,3 +321,7 @@ available if it loads in the env of `run_batch`.
 ## 12. First timed results
 
 First timed batch (wifi, 3 reps x 4 policies, JPEG, per-episode A6000 lock) completed 12/12 with no collisions and no deadline misses; see results/summaries/sd_report.md. `run_batch --lock-per-episode` takes the lock around server start and each episode.
+
+## 13. Near-critical scene
+
+`run_batch --reveal-gap 50` spawns the obstacle only when the bumper gap reaches 50 m (obstacle config `reveal_gap_m`). It separates policies where the baseline scene (obstacle visible from about 100 m) did not. Results, deadline-miss caveat and the Orin power proxy are in results/summaries/sd_report.md.
