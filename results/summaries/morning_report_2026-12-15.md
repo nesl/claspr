@@ -117,4 +117,4 @@ The "34 ms/step" figure is from the LinkVLA paper (arXiv 2603.01441, Table 2): H
 9. Licence check before sharing SimLingo weights or repo (nothing from the repo is committed).
 
 ## 6. Disk and GPU state
-Filled in at the final cycle (see end of this file).
+At 03:34 PST (no jobs running since 01:43, all CARLA containers removed): `/` 40 GB free of 3.7 TB (99% used); RTX 3090 Ti 207 MiB used of 24564; RTX A6000 11 MiB used of 49140; only the flash `pylot2` container is running (not ours, untouched). The branch worktrees `~/claspr-wt/t1..t5` and `~/claspr_hf` (9.7 GB), `~/claspr_models` (3.1 GB) and the conda envs `claspr-det`, `claspr-vlm`, `claspr-simlingo` (about 20 GB total) are ours and can be removed once the results are accepted.
