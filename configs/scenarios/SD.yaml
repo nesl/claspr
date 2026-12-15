@@ -92,3 +92,18 @@ decision_table:
     - {phase: EMERGENCY, network: "*", deadline_ms: [0, 60],   rung: yolo11n, placement: device_orin}
     - {phase: EMERGENCY, network: wifi, deadline_ms: [60, 250], rung: yolo11x, placement: edge_a6000}
     - {phase: SURVEIL,   network: "*", deadline_ms: [0, 1e9],   rung: gdino_tiny, placement: edge_a6000}
+
+dry_run:                       # logging validation run: one real backend (SB model server), everything else FAKE
+  load_scale: 0.05             # fake cold loads shortened (measured load time x this)
+  real: {rung: yolo11m, placement: edge_a6000, port: 10700, warmup_frames: 3}
+  carla_port: 2600
+  table:
+    placements:
+      edge_a6000: {link: local, cost_factor: 1.0, enabled: true, source: a6000}   # model server on the same host: no RTT
+      device_orin: {link: local, cost_factor: 0.6, enabled: false, source: orin}
+      cloud: {link: remote, cost_factor: 1.5, enabled: false, source: a6000}
+    rung_allow:
+      FOLLOW: [yolo11m, yolo11n]
+      EMERGENCY: [yolo11n, yolo11m]
+      SURVEIL: [yolo11m, yoloworld]
+    rows: []
