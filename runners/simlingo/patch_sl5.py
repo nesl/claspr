@@ -18,8 +18,8 @@ new = '''        if os.environ.get('SL_CHECK') and self.step == 60:
                 sw, rt, _l = self.model(inp)
                 torch.cuda.synchronize(); dt = (time.perf_counter() - t) * 1e3
                 print('CLASPR_CHECK %s speed_wps max_abs_diff %.5f (ref range %.2f) route max_abs_diff %.5f (ref range %.2f) call_ms %.1f' % (
-                    os.path.basename(f), (sw.float().cpu() - d['speed_wps']).abs().max(), d['speed_wps'].abs().max(),
-                    (rt.float().cpu() - d['route']).abs().max(), d['route'].abs().max(), dt), flush=True)
+                    os.path.basename(f), (sw.float().cpu() - d['speed_wps'].cpu()).abs().max(), d['speed_wps'].cpu().abs().max(),
+                    (rt.float().cpu() - d['route'].cpu()).abs().max(), d['route'].cpu().abs().max(), dt), flush=True)
 ''' + old
 s = s.replace(old, new)
 p.write_text("# CLASPR_Z\n" + s)
