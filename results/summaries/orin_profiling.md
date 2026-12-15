@@ -9,7 +9,6 @@ Detection parity with flash on 248 frames (match = IoU>=0.5, same class, conf>0.
 Raw per-rung files: results/summaries/orin_profiling/<rung>/. Latency samples: configs/latency/orin_*.txt (PROVENANCE.md).
 # Jetson AGX Orin profiling (batch 1, same saved frames as flash 4c)
 
-
 ## Latency (ms) from the 200-frame sample after warm-up
 
 | rung                           |   n_lat |   total_p50_ms |   total_p95_ms |   total_p99_ms |   pre_p50_ms |   model_p50_ms |   post_p50_ms |   prefill_ttft_p50_ms |   decode_p50_ms |   out_tokens_mean |   gpu_mem_torch_peak_mb |
