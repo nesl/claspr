@@ -125,3 +125,41 @@ from the message); `frames_3` fires after k consecutive positive frames (Ch3 par
 column `trigger_hit_frames` lists the frame ids of the firing set on the trigger frame; the earliest of them is
 the first detection used for first_detection_distance_m and time_first_detection_to_brake. `consecutive` is the
 number of counted hits currently held by the trigger.
+
+## Class C (leader-follower), `results/SC/<run_id>/`
+Written by `runners/sc/run_sc.py`. Files: `ticks.csv`, `frames.csv`, `events.json`, `run_meta.json`, `summary.json`
+(from `analysis/sc_postprocess.py`), `video.mp4`, `server_device.log`, `server_cloud.log`, `run_cfg.json`.
+
+### ticks.csv (one row per simulation tick, 10 Hz sim time)
+`phase` is `kick` for the 15 kick-off ticks (throttle 0.5, as in Ch3) and `run` afterwards. Summaries use `run` rows only.
+
+| column | unit | meaning |
+|---|---|---|
+| tick, frame_id | | tick counter, CARLA frame number |
+| sim_time, t_rel | s | CARLA elapsed time; time since the first kick tick |
+| wall_time | s | `time.time()` at the row |
+| tick_dur_ms | ms | duration of `world.tick()` |
+| tick_late_ms, deadline_miss | ms, 0/1 | how late the tick started versus its 100 ms wall-clock deadline; miss if > 5 ms |
+| ego_x..ego_yaw, ego_speed | m, deg, m/s | ego pose and speed |
+| ego_accel | m/s^2 | longitudinal part of `Actor.get_acceleration()` |
+| ego_jerk | m/s^3 | d(ego_accel)/dt on sim time (reported as mean and max of abs) |
+| ego_accel_fd, ego_jerk_fd | | same from finite differences of speed (cross-check) |
+| tgt_x, tgt_y, tgt_z, tgt_speed | m, m/s | leader pose; speed from finite differences |
+| bumper_gap | m | bounding-box surface to surface along the ego heading |
+| actual_distance | m | centre to centre (3D), the Ch3 `actual_distance` |
+| throttle, steer, brake | | control in force on this tick |
+| ctrl_applied_frame, ctrl_age_ms, ctrl_lag_ticks | | set only on ticks where a new control was applied: source frame, capture-to-actuation age, ticks since capture |
+| perceived_dist, perception_err | m | of the frame whose control was just applied: perceived minus true (centre-to-centre) at capture time |
+| infer_latency_ms, e2e_latency_ms | ms | detector time (padded on device) and client round trip of that frame |
+| ctrl_rate_legacy, ctrl_rate_legacy_ma15 | 1/s | Ch3 "jerk": abs(change in unclipped PID output)/dt (controller units), and its 15-sample moving mean. Not m/s^3 |
+| n_dets, tier, model | | detections, placement `perception/control`, detector weights |
+
+### frames.csv (one row per frame processed by the pipeline)
+Capture and send/receive wall times, `pipeline_age_ms` (capture to actuation), `rtt_ms`, `compress_ms`, per-stage
+server times (`infer_latency_ms` = detector incl. padding, `infer_raw_ms` = unpadded, `pad_target_ms`, `tracker_ms`,
+`planner_ms`, `control_ms`, `dev_server_ms`, `cloud_server_ms`), detections and tracks (JSON),
+`actual_distance_at_capture`, `perceived_distance`, `perception_error` (perceived minus true), `pid_output`, controls.
+
+### events.json
+`phases` (leader behaviour phases with sim and wall time), `first_detection`, `first_control`, `run_start`, `end`
+(reason: which scenario end condition fired, or `max_sim_time`), `sim_stats` (ticks, deadline misses, sim/wall ratio), `error`.

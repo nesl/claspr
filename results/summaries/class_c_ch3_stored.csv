@@ -1,0 +1,14 @@
+file,n_actual,t_span_s,gap_c2c_mean_last25,gap_c2c_mean,gap_c2c_min,n_perceived,perc_err_mean_actual_minus_perceived,perc_err_mean_abs
+pid_sort,308,30.7,20.45,21.43,16.67,0,,
+mpc_sort,219,21.8,21.56,24.13,17.17,0,,
+pid_deepsort,204,21.3,29.86,24.66,16.10,99,2.31,2.31
+mpc_deepsort2,190,19.8,36.43,25.38,14.83,82,2.44,2.44
+mpc_deepsort3,202,21.3,29.53,23.84,15.60,90,2.26,2.29
+sort-pid-wl,232,23.2,21.20,23.02,18.32,0,,
+sort-mpc-wl,228,22.7,22.65,25.83,18.92,0,,
+deepsort-pid-wl,270,26.9,20.30,22.67,13.41,0,,
+deepsort-mpc-wl,220,22.0,21.76,24.58,16.02,0,,
+pid_local_local_15_15_15,277,27.6,16.48,18.72,13.85,0,,
+pid_cloud_local_15_15_15,320,32.1,20.44,21.74,11.67,0,,
+mpc_cloud_cloud_15_15_15,887,31.9,20.26,21.61,11.40,0,,
+mpc_local_cloud_15_15_15,887,31.9,20.26,21.61,11.40,0,,
