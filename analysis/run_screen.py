@@ -92,19 +92,17 @@ def build_fm(reps=3):
                                  "label": "fm1", "timeout_s": 150})
 
     def qwen():
-        for k in (None, 1):
-            for speed, obst in ((40, "car"), (20, "person")):
-                for name, tier, net in FM_PLACEMENTS[:2]:
-                    r = {"speed": speed, "obstacle": obst, "rep": 1, "seed": 1001, "config": name, "tier": tier,
-                         "model": "qwen3b_grounding", "network": net, "pad": False, "save_frames": False,
-                         "label": "fm1" if k is None else "fm1k1", "timeout_s": 150}
-                    if k:
-                        r["k"] = k
-                    runs.append(r)
-    det(1)
-    qwen()
-    for rep in range(2, reps + 1):
+        # lowest priority, after all detector reps: car 40 mph, edge only, default trigger and the k=1 contrast
+        for k in (1, None):
+            r = {"speed": 40, "obstacle": "car", "rep": 1, "seed": 1001, "config": "edge", "tier": "edge_a6000", "model":
+                 "qwen3b_grounding", "network": "none", "pad": False, "save_frames": False,
+                 "label": "fm1" if k is None else "fm1k1", "timeout_s": 150}
+            if k:
+                r["k"] = k
+            runs.append(r)
+    for rep in range(1, reps + 1):
         det(rep)
+    qwen()
     return runs
 
 
