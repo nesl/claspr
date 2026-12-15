@@ -1,0 +1,142 @@
+"""One SB run: start the model server, run the client against a running CARLA, write logs.
+
+    python -m runners.run_experiment --scenario SB --tier edge_a6000 --network none \
+        --model yolo11x --rep 1 --seed 1000 [--pad-orin]
+"""
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def git_info():
+    def g(*a):
+        try:
+            return subprocess.check_output(["git", "-C", ROOT] + list(a), text=True, stderr=subprocess.DEVNULL).strip()
+        except Exception:
+            return None
+    return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
+
+
+def wait_port(host, port, timeout=120):
+    import socket
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        s = socket.socket()
+        s.settimeout(0.5)
+        try:
+            s.connect((host, port)); s.close(); return True
+        except OSError:
+            time.sleep(0.5)
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scenario", default="SB")
+    ap.add_argument("--tier", default="edge_a6000")
+    ap.add_argument("--network", default="none")
+    ap.add_argument("--model", default="yolo11x")
+    ap.add_argument("--rep", type=int, default=1)
+    ap.add_argument("--seed", type=int, default=1000)
+    ap.add_argument("--speed-mph", type=float, default=40)
+    ap.add_argument("--vehicle", default="audi.tt")
+    ap.add_argument("--obstacle", default="car")
+    ap.add_argument("--carla-host", default="127.0.0.1")
+    ap.add_argument("--carla-port", type=int, default=2100)
+    ap.add_argument("--server-host", default="127.0.0.1")
+    ap.add_argument("--server-port", type=int, default=10000)
+    ap.add_argument("--model-gpu", type=int, default=1)       # nvidia-smi index (A6000)
+    ap.add_argument("--pad-orin", action="store_true")        # device emulation: pad to Ch3 Orin server-time samples
+    ap.add_argument("--label", default="")
+    ap.add_argument("--timeout-s", type=float, default=120)
+    ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
+    a = ap.parse_args()
+
+    scn = yaml.safe_load(open(os.path.join(ROOT, "configs/scenarios/%s.yaml" % a.scenario)))
+    net_cfg = yaml.safe_load(open(os.path.join(ROOT, "configs/network.yaml")))
+    tiers = yaml.safe_load(open(os.path.join(ROOT, "configs/tiers.yaml")))
+    run_id = "%s_%s_%s_%dmph_%s_%s_rep%d_%s" % (
+        a.scenario, a.tier, a.model, a.speed_mph, a.obstacle, a.network, a.rep, a.label or "run")
+    out = os.path.join(a.out_root, a.scenario, run_id)
+    os.makedirs(out, exist_ok=True)
+
+    trace_path = None
+    prof = net_cfg["profiles"].get(a.network, {})
+    if prof.get("trace"):
+        trace_path = os.path.join(ROOT, "configs", prof["trace"])
+    from runners.netdelay import DelayTrace
+    trace = DelayTrace(trace_path, seed=a.seed, random_start=net_cfg.get("random_start_index", True))
+
+    pad_file = os.path.join(ROOT, "configs/latency/orin_yolo11m_server_time_ms.txt") if a.pad_orin else None
+    env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu),
+               PYTHONPATH=ROOT)
+    ready = os.path.join(out, "server.ready")
+    if os.path.exists(ready):
+        os.remove(ready)
+    cmd = [sys.executable, "-m", "runners.model_server", "--model", a.model, "--port", str(a.server_port),
+           "--out-dir", out, "--extra-delay-ms", str(scn["detector"]["server_extra_delay_ms"]),
+           "--roi", *[str(v) for v in scn["detector"]["roi_center_x_px"]], "--conf", str(scn["detector"]["conf"]),
+           "--consecutive", str(scn["detector"]["consecutive_hits"]), "--ready-file", ready,
+           "--pad-seed", str(a.seed)]
+    if pad_file:
+        cmd += ["--pad-file", pad_file]
+    srv_log = open(os.path.join(out, "server.log"), "w")
+    srv = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=srv_log, stderr=subprocess.STDOUT)
+    t0 = time.time()
+    while not os.path.exists(ready) and time.time() - t0 < 180 and srv.poll() is None:
+        time.sleep(0.5)
+    if not os.path.exists(ready):
+        srv.kill()
+        raise SystemExit("model server did not become ready; see %s/server.log" % out)
+
+    sys.path.insert(0, ROOT)
+    from runners.client import SBClient
+    cl = SBClient(scn, a, out, delay_trace=trace)
+    reason = "error"
+    try:
+        cl.setup_scene()
+        time.sleep(1.0)                      # let the world settle after spawn
+        cl.connect()
+        reason = cl.run()
+    finally:
+        cl.finish()
+        try:
+            srv.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            srv.kill()
+        srv_log.close()
+
+    meta = {
+        "run_id": run_id, "scenario": a.scenario, "tier": a.tier, "network": a.network, "model": a.model,
+        "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph, "vehicle": a.vehicle, "obstacle": a.obstacle,
+        "emulated": bool(a.pad_orin), "emulation": "orin_yolo11m_server_time_padding" if a.pad_orin else None,
+        "pad_file": pad_file, "trace": trace_path, "trace_start_index": trace.start,
+        "git": git_info(), "end_reason": reason,
+        "carla": {"image": os.environ.get("CARLA_IMAGE", "carlasim/carla:0.9.15"), "port": a.carla_port,
+                  "flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",
+                  "settings": str(cl.world_settings)},
+        "gpus": {"carla": "device=0 (RTX 3090 Ti)", "model": "index %d (RTX A6000)" % a.model_gpu},
+        "host": platform.node(), "python": platform.python_version(),
+        "scenario_config": scn, "tier_config": tiers["tiers"].get(a.tier),
+    }
+    try:
+        import torch, ultralytics
+        meta["torch"], meta["ultralytics"] = torch.__version__, ultralytics.__version__
+    except Exception:
+        pass
+    json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1, default=str)
+    from analysis.postprocess import postprocess
+    postprocess(out, scn, video_every=scn.get("video_every_n_frames", 5))
+    print(out)
+
+
+if __name__ == "__main__":
+    main()
