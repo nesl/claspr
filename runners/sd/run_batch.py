@@ -25,6 +25,7 @@ from runners.sd.driver import KinEnv, bumper_gap
 from runners.sd.loop import run_loop
 from runners.sd.metrics import episode_metrics
 from runners.sd.policies import make_policy
+from runners.trigger import Trigger
 
 POLICIES = ["arbiter", "always_edge", "always_device", "static_phase"]
 DET_RANGE_M = {"yolo11n": 70.0, "yolo11m": 85.0, "yolo11x": 95.0, "yoloworld": 100.0, "gdino_tiny": 150.0}
@@ -94,6 +95,104 @@ def start_edge_servers(live, out_root):
     return procs
 
 
+ORIN_POLICIES = ("arbiter", "arbiter_v0", "always_device")     # policies that can connect to the real Orin
+
+
+def cfg_reveal(cfg):
+    for p_ in cfg["phases"]:
+        if p_["name"] == "obstacle":
+            return p_["obstacle"].get("reveal_gap_m")
+
+
+@contextlib.contextmanager
+def episode_locks(pol, a):
+    """Orin lock first (only for policies that can use the real Orin), then the A6000 lock; both for this episode only."""
+    with contextlib.ExitStack() as st:
+        if getattr(a, "orin_lock", False) and pol in ORIN_POLICIES:
+            st.enter_context(a6000_lock(True, "/tmp/claspr_orin.lock"))
+        st.enter_context(a6000_lock(a.lock_per_episode))
+        yield
+
+
+def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
+    """One episode of policy `pol` (a: namespace with live, fake, framing, ...). Returns the metrics dict."""
+    tcfg = cfg["timed"]
+    net = net or a.net
+    run_id = "SD_%s_%s%s_rep%d" % (pol, net, tag, rep)
+    out = os.path.join(batch, run_id)
+    os.makedirs(out, exist_ok=True)
+    policy = make_policy(pol, cfg)
+    box = {}
+    if a.fake:
+        env = KinEnv(cfg)
+        env.reset()
+
+        def detect_fn_for(rung):
+            def fn(frame, meta):
+                g = bumper_gap(env.ego_y, env.obstacle, "obstacle") if env.obstacle is not None else None
+                if env.leader is not None and env.ego_y - env.leader[0] < 60.0:     # the followed leader is detected too
+                    return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
+                if g is not None and 0 < g < DET_RANGE_M.get(rung, 80.0):
+                    return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
+                return []
+            return fn
+
+        def make_factory(table):
+            base = fake_factory(table, tcfg["fake"]["load_scale"], seed=ep)
+
+            def f(key):
+                b = base(key)
+                b.detect_fn = detect_fn_for(key.split("@")[0])
+                return b
+            return f
+    else:
+        from runners.sd.run_sd import CarlaEnv
+        env = CarlaEnv(cfg, a.carla_host, a.carla_port)
+        live = tcfg["live"]
+
+        def make_factory(table):
+            def f(key):
+                rung, pl = key.split("@")
+                pcfg = live["placements"][pl]
+                port = pcfg["port"] if pcfg.get("host") == "orin" else live["edge_servers"][rung]
+                host = a.orin_host if pcfg.get("host") == "orin" else "127.0.0.1"
+                p = table.profiles.get(rung, pl)
+                warm = [np.full((cfg["camera"]["height"], cfg["camera"]["width"], 3), 114, np.uint8)] * 3
+                return TcpBackend(key, host=host, port=port, warmup_frames=warm, framing=a.framing,
+                                  min_load_ms=(p.load_ms if p else 0.0) * live.get("load_scale", 1.0),
+                                  delay_trace=trace if pcfg.get("emulate_net") else None, seed=ep)
+            return f
+    tov = dict(tcfg["table"])
+    if a.no_device:
+        tov["placements"] = {k: dict(v, enabled=False) if k == "device_orin" else v for k, v in tov["placements"].items()}
+    arb, table = build_arbiter(cfg, a.summaries, net, factory=lambda k: None, out_dir=out,
+                               table_overrides=tov, policy=policy,
+                               extra_meta={"timed": bool(a.live and not a.no_timed), "policy": pol, "rep": rep,
+                                           "framing": a.framing if a.live else "n/a",
+                                           "mode": "live" if a.live else "fake", "trigger": a.trigger or "time_window",
+                                           "reveal_gap_m": cfg_reveal(cfg)})
+    arb.mgr.factory = make_factory(table)
+    meta = {"policy": pol, "rep": rep, "net": net, "timed": bool(a.live and not a.no_timed),
+            "mode": "live" if a.live else "fake", "git": git_info(), "framing": a.framing if a.live else "n/a",
+            "perception": "served detections trigger the brake; in-lane gap for the phase detector is ground truth",
+            "t_start": time.time(), "trigger": a.trigger or "time_window", "reveal_gap_m": cfg_reveal(cfg)}
+    json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1)
+    try:
+        with episode_locks(pol, a):
+            meta["t_lock"] = time.time()
+            env.reset()
+            arb.warm_start(0.0)
+            run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True,
+                     trigger=Trigger(a.trigger, 2, 0.5) if a.trigger else None)
+    finally:
+        arb.mgr.close()
+        if a.live:
+            env.close()
+    m = episode_metrics(out)
+    m.update({"policy": pol, "rep": rep, "net": net, "run_id": run_id})
+    return m, run_id
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--live", action="store_true")
@@ -111,6 +210,8 @@ def main(argv=None):
     ap.add_argument("--no-device", action="store_true", help="disable device_orin (no Orin access): edge-only functional check")
     ap.add_argument("--lock-per-episode", action="store_true", help="take the A6000 lock per episode (and for server start) instead of an external flock")
     ap.add_argument("--reveal-gap", type=float, default=None, help="near-critical scene: obstacle appears at this bumper gap (m)")
+    ap.add_argument("--trigger", default=None, choices=["time_window", "time_window_rate", "frames_3"], help="brake trigger rule (default time_window as before)")
+    ap.add_argument("--orin-lock", action="store_true", help="also hold /tmp/claspr_orin.lock (taken first) for episodes whose policy can use the Orin")
     ap.add_argument("--no-timed", action="store_true", help="mark episodes timed=false (functional)")
     a = ap.parse_args(argv)
     assert a.live != a.fake, "choose --live or --fake"
@@ -133,76 +234,7 @@ def main(argv=None):
     fields = None
     try:
         for ep, (pol, rep) in enumerate(episode_order(a.policies.split(","), a.reps)):
-            run_id = "SD_%s_%s_rep%d" % (pol, a.net, rep)
-            out = os.path.join(batch, run_id)
-            os.makedirs(out, exist_ok=True)
-            policy = make_policy(pol, cfg)
-            box = {}
-            if a.fake:
-                env = KinEnv(cfg)
-                env.reset()
-
-                def detect_fn_for(rung):
-                    def fn(frame, meta):
-                        g = bumper_gap(env.ego_y, env.obstacle, "obstacle") if env.obstacle is not None else None
-                        if env.leader is not None and env.ego_y - env.leader[0] < 60.0:     # the followed leader is detected too
-                            return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
-                        if g is not None and 0 < g < DET_RANGE_M.get(rung, 80.0):
-                            return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
-                        return []
-                    return fn
-
-                def make_factory(table):
-                    base = fake_factory(table, tcfg["fake"]["load_scale"], seed=ep)
-
-                    def f(key):
-                        b = base(key)
-                        b.detect_fn = detect_fn_for(key.split("@")[0])
-                        return b
-                    return f
-            else:
-                from runners.sd.run_sd import CarlaEnv
-                env = CarlaEnv(cfg, a.carla_host, a.carla_port)
-                live = tcfg["live"]
-
-                def make_factory(table):
-                    def f(key):
-                        rung, pl = key.split("@")
-                        pcfg = live["placements"][pl]
-                        port = pcfg["port"] if pcfg.get("host") == "orin" else live["edge_servers"][rung]
-                        host = a.orin_host if pcfg.get("host") == "orin" else "127.0.0.1"
-                        p = table.profiles.get(rung, pl)
-                        warm = [np.full((cfg["camera"]["height"], cfg["camera"]["width"], 3), 114, np.uint8)] * 3
-                        return TcpBackend(key, host=host, port=port, warmup_frames=warm, framing=a.framing,
-                                          min_load_ms=(p.load_ms if p else 0.0) * live.get("load_scale", 1.0),
-                                          delay_trace=trace if pcfg.get("emulate_net") else None, seed=ep)
-                    return f
-            tov = dict(tcfg["table"])
-            if a.no_device:
-                tov["placements"] = {k: dict(v, enabled=False) if k == "device_orin" else v for k, v in tov["placements"].items()}
-            arb, table = build_arbiter(cfg, a.summaries, a.net, factory=lambda k: None, out_dir=out,
-                                       table_overrides=tov, policy=policy,
-                                       extra_meta={"timed": bool(a.live and not a.no_timed), "policy": pol, "rep": rep,
-                                                   "framing": a.framing if a.live else "n/a",
-                                                   "mode": "live" if a.live else "fake"})
-            arb.mgr.factory = make_factory(table)
-            meta = {"policy": pol, "rep": rep, "net": a.net, "timed": bool(a.live and not a.no_timed),
-                    "mode": "live" if a.live else "fake", "git": git_info(), "framing": a.framing if a.live else "n/a",
-                    "perception": "served detections trigger the brake; in-lane gap for the phase detector is ground truth",
-                    "t_start": time.time()}
-            json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1)
-            try:
-                with a6000_lock(a.lock_per_episode):
-                    meta["t_lock"] = time.time()
-                    env.reset()
-                    arb.warm_start(0.0)
-                    run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True)
-            finally:
-                arb.mgr.close()
-                if a.live:
-                    env.close()
-            m = episode_metrics(out)
-            m.update({"policy": pol, "rep": rep, "net": a.net, "run_id": run_id})
+            m, run_id = run_episode(cfg, a, trace, batch, ep, pol, rep)
             summary.append(m)
             fields = fields or (["policy", "rep", "net", "run_id"] + [k for k in m if k not in ("policy", "rep", "net", "run_id")])
             with open(os.path.join(batch, "summary.csv"), "w", newline="") as fh:

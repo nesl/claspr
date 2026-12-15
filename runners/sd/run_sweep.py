@@ -1,0 +1,150 @@
+"""Reveal-gap sweep (night task B): reveal gap x network x policy x reps, rep-major with a randomised order inside each rep,
+per-episode Orin lock (Orin policies, taken first) and A6000 lock, >= 60 s yield between episodes, resumable.
+
+    python -m runners.sd.run_sweep --live --label sweep --framing jpeg --stop-at "2026-12-16 06:30"
+Reused cells (earlier 50 m near-critical batches, trigger time_window, W=0.5 s; same code as arbiter_v0): see REUSED.
+"""
+import argparse
+import copy
+import csv
+import os
+import random
+import subprocess
+import time
+from types import SimpleNamespace
+
+from runners.sd.build import ROOT, load_cfg
+from runners.sd.run_batch import a6000_lock, load_trace, run_episode, start_edge_servers
+
+POLICIES = ["arbiter", "arbiter_v0", "always_edge", "always_device", "static_phase"]
+REUSED_POLICIES = ["arbiter_v0", "always_edge", "always_device", "static_phase"]     # 50 m, reps 1-3, from the near-critical batches
+REUSED_REPS = (1, 2, 3)
+
+
+def plan(policies, gaps, nets, reps, seed=7, reuse=True):
+    """Episode list: rep-major; inside a rep a seeded shuffle of all (policy, gap, net) cells."""
+    rng = random.Random(seed)
+    out = []
+    for rep in range(1, reps + 1):
+        cells = [(p, g, n) for p in policies for g in gaps for n in nets
+                 if not (reuse and g == 50 and p in REUSED_POLICIES and rep in REUSED_REPS)]
+        rng.shuffle(cells)
+        out += [(p, g, n, rep) for (p, g, n) in cells]
+    return out
+
+
+def carla_up(port):
+    try:
+        import carla
+        carla.Client("127.0.0.1", port).set_timeout(5.0)
+        carla.Client("127.0.0.1", port).get_world()
+        return True
+    except Exception:
+        return False
+
+
+def restart_carla(port):
+    subprocess.call(["docker", "rm", "-f", "claspr-carla-%d" % port], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.call([os.path.join(ROOT, "runners", "launch_carla.sh"), str(port), "0"])
+    time.sleep(40)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--live", action="store_true")
+    ap.add_argument("--fake", action="store_true")
+    ap.add_argument("--label", default="sweep")
+    ap.add_argument("--resume", default=None, help="existing sweep dir to continue")
+    ap.add_argument("--gaps", default="45,50,55,60")
+    ap.add_argument("--nets", default="wifi,5g")
+    ap.add_argument("--policies", default=",".join(POLICIES))
+    ap.add_argument("--reps", type=int, default=5)
+    ap.add_argument("--no-reuse", action="store_true")
+    ap.add_argument("--carla-host", default="127.0.0.1")
+    ap.add_argument("--carla-port", type=int, default=2600)
+    ap.add_argument("--orin-host", default="172.17.13.100")
+    ap.add_argument("--framing", default="jpeg")
+    ap.add_argument("--trigger", default="time_window_rate")
+    ap.add_argument("--yield-s", type=float, default=60.0)
+    ap.add_argument("--stop-at", default=None, help="no new episode after this local time, 'YYYY-MM-DD HH:MM'")
+    ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
+    ap.add_argument("--max-episodes", type=int, default=10 ** 6)
+    a = ap.parse_args(argv)
+    assert a.live != a.fake
+    stop = time.mktime(time.strptime(a.stop_at, "%Y-%m-%d %H:%M")) if a.stop_at else None
+    cfg0 = load_cfg()
+    import yaml
+    ncfg = yaml.safe_load(open(os.path.join(ROOT, "configs", "network.yaml")))
+    batch = a.resume or os.path.join(a.out_root, "SD", "%s_%s" % (a.label, time.strftime("%m%d_%H%M%S")))
+    os.makedirs(batch, exist_ok=True)
+    sp = os.path.join(batch, "summary.csv")
+    done, summary, fields = set(), [], None
+    if os.path.exists(sp):
+        summary = list(csv.DictReader(open(sp)))
+        done = {r["run_id"] for r in summary}
+        fields = list(summary[0].keys()) if summary else None
+    eps = plan(a.policies.split(","), [float(g) for g in a.gaps.split(",")], a.nets.split(","), a.reps, reuse=not a.no_reuse)
+    print("plan: %d episodes (%d done)" % (len(eps), len(done)), flush=True)
+    args = SimpleNamespace(live=a.live, fake=a.fake, framing=a.framing, summaries=None, no_device=False, no_timed=False,
+                           lock_per_episode=a.live, orin_lock=a.live, trigger=a.trigger, carla_host=a.carla_host,
+                           carla_port=a.carla_port, orin_host=a.orin_host, net=None)
+    procs = []
+
+    def servers():
+        nonlocal procs
+        if a.live and (not procs or any(p.poll() is not None for p in procs)):
+            for p in procs:
+                p.terminate()
+            with a6000_lock(True):
+                procs = start_edge_servers(cfg0["timed"]["live"], batch)
+
+    n_run, failed = 0, []
+    try:
+        for idx, (pol, gap, net, rep) in enumerate(eps):
+            tag = "_g%d" % int(gap)
+            run_id = "SD_%s_%s%s_rep%d" % (pol, net, tag, rep)
+            if run_id in done:
+                continue
+            if (stop and time.time() > stop) or n_run >= a.max_episodes:
+                print("stop: no new episodes", flush=True)
+                break
+            cfg = copy.deepcopy(cfg0)
+            for p_ in cfg["phases"]:
+                if p_["name"] == "obstacle":
+                    p_["obstacle"]["reveal_gap_m"] = gap
+            args.net = net
+            trace = load_trace(ncfg, net)
+            for attempt in range(2):
+                try:
+                    if a.live:
+                        servers()
+                        if not carla_up(a.carla_port):
+                            restart_carla(a.carla_port)
+                    m, rid = run_episode(cfg, args, trace, batch, idx, pol, rep, net=net, tag=tag)
+                    m["reveal_gap_m"] = gap
+                    summary.append(m)
+                    fields = fields or (["policy", "rep", "net", "reveal_gap_m", "run_id"] + [k for k in m if k not in ("policy", "rep", "net", "reveal_gap_m", "run_id")])
+                    with open(sp, "w", newline="") as fh:
+                        w = csv.DictWriter(fh, fields, extrasaction="ignore")
+                        w.writeheader()
+                        w.writerows(summary)
+                    print(rid, "collided=%s min_gap=%s" % (m["collided"], m["min_gap_obstacle_m"]), flush=True)
+                    break
+                except Exception as e:      # keep the sweep going; the episode dir stays for inspection
+                    print("FAILED %s attempt %d: %r" % (run_id, attempt, e), flush=True)
+                    if a.live:
+                        restart_carla(a.carla_port)
+            else:
+                failed.append(run_id)
+            n_run += 1
+            if a.live:
+                time.sleep(a.yield_s)         # yield: no lock held here
+    finally:
+        for p in procs:
+            p.terminate()
+        print("failed:", failed, flush=True)
+    print(batch)
+
+
+if __name__ == "__main__":
+    main()

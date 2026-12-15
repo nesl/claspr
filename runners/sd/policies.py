@@ -23,11 +23,24 @@ class Policy:
         return self.choose(table, phase, net, deadline_ms if deadline_ms is not None else 500.0)
 
 
-class ArbiterPolicy(Policy):
-    name = "arbiter"
+class ArbiterV0Policy(Policy):
+    """First arbiter: table lookup per phase (EMERGENCY: highest det_rate_visible rung that meets the deadline)."""
+    name = "arbiter_v0"
     prewarm = True
 
     def choose(self, table, phase, net, deadline_ms):
+        return table.lookup(phase, net, deadline_ms)
+
+
+class ArbiterPolicy(ArbiterV0Policy):
+    """Arbiter with the EMERGENCY expected-time-to-brake rule; other phases as arbiter_v0."""
+    name = "arbiter"
+
+    def choose(self, table, phase, net, deadline_ms):
+        if phase == "EMERGENCY":
+            c = table.compute_emergency(net, deadline_ms)
+            if c is not None:
+                return c
         return table.lookup(phase, net, deadline_ms)
 
 
@@ -62,6 +75,8 @@ def make_policy(name, cfg):
     p = cfg["arbiter"].get("policies", {})
     if name == "arbiter":
         return ArbiterPolicy()
+    if name == "arbiter_v0":
+        return ArbiterV0Policy()
     if name == "always_edge":
         c = p.get("always_edge", {"rung": "yolo11x", "placement": "edge_a6000"})
         return FixedPolicy("always_edge", c["rung"], c["placement"])

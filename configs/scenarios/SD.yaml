@@ -73,6 +73,16 @@ decision_table:
     acc_tie_eps: 0.02
     validate_rows: true
     accuracy_metric: det_rate_visible
+    # EMERGENCY expected-time-to-brake rule (policy arbiter): trigger k, frame period, detection-rate floor, weights
+    trigger_k: 2
+    frame_period_ms: 100.0
+    q_floor: 0.05
+    reliability_weight: 1.0
+    phantom_weight_ms: 1000.0
+    emergency_range_m: 60.0      # obstacle range the rule plans for (late-reveal sweep: 45-60 m)
+    q_within_r50: 0.5            # per-frame hit rate assumed when emergency_range_m <= rung r50 (r50 = at least half of the frames hit)
+    r50_m: {yolo11m: 90.0, yolo11x: 100.0, yoloworld: 140.0}   # car, results/summaries/phantom_brake.md (yolo11m-orin-trt also 90)
+    phantom_rate: {yolo11m: 0.0, yolo11x: 0.0, yoloworld: 0.0}   # phantom A rate, car obstacle, results/summaries/phantom_brake.md (0 of 20/50/18 braked runs); person: yoloworld 0.17
   placements:
     device_orin:   {link: local,  cost_factor: 0.6, enabled: true, source: orin,
                     rung_map: {yolo11m_trt: yolo11m, yolo11n_trt: yolo11n, yoloworld_x: yoloworld, simlingo_actiononly_base: null,

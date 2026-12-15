@@ -42,7 +42,8 @@ class Choice:
     feasible: bool
     accuracy: float
     cost: float
-    source: str                    # row:<i> | computed | computed_fallback | none
+    source: str                    # row:<i> | computed | computed_fallback | emergency_rule | none
+    detail: Optional[dict] = None  # emergency rule: expected time-to-brake terms (ms)
 
 
 @dataclass
@@ -66,7 +67,11 @@ class DecisionTable:
         self.placements = placements
         self.rows = rows or []
         d = {"overhead_ms": 12.0, "safety": 1.0, "acc_tie_eps": 0.02, "validate_rows": True,
-             "accuracy_metric": "det_rate_visible"}
+             "accuracy_metric": "det_rate_visible",
+             # EMERGENCY expected-time-to-brake rule (see docs/sd_design.md section 14)
+             "trigger_k": 2, "frame_period_ms": 100.0, "q_floor": 0.05, "reliability_weight": 1.0,
+             "phantom_weight_ms": 1000.0, "phantom_rate": {},
+             "emergency_range_m": 60.0, "q_within_r50": 0.5, "r50_m": {}}
         d.update(defaults or {})
         self.d = d
         self.phase_accuracy = phase_accuracy or {}   # phase -> {rung: acc} overrides (priors)
@@ -141,6 +146,46 @@ class DecisionTable:
         best = max(c.accuracy for c in feas)
         top = [c for c in feas if c.accuracy >= best - self.d["acc_tie_eps"]]
         return min(top, key=lambda c: (c.cost, c.pred_ms))
+
+    def expected_brake_ms(self, rung, placement, net: NetworkState):
+        """Expected time from the obstacle becoming detectable to the brake trigger firing, for one choice (ms):
+            T = L90 + RTT90 + overhead            service p90 (incl. preprocessing) + network p90 (remote only) + client overhead
+              + (k-1) * I90                       the trigger needs k positive results; I90 = p90 inter-result interval
+              + w_rel * (1/q - 1) * I90           expected wait for a positive frame: q = per-frame detection rate of the rung at the emergency range (r50 rule, see defaults)
+              + w_ph * phantom_rate(rung)         reliability penalty for false positives (expressed as ms)
+        I90 = max(frame_period, L90 + RTT90 + overhead): one frame in flight, a new frame every frame_period."""
+        pred = self.predict_ms(rung, placement, net)
+        if pred is None:
+            return None
+        d = self.d
+        i90 = max(d["frame_period_ms"], pred)
+        r50 = d["r50_m"].get(rung)
+        if r50 is not None and d["emergency_range_m"] <= r50:
+            q = d["q_within_r50"]          # inside the rung's r50 range at least half of the frames are true hits
+        else:
+            q = max(self.accuracy(rung, placement, "EMERGENCY"), d["q_floor"])   # whole-range rate beyond r50 / no r50
+        q = min(q, 1.0)
+        wait = (d["trigger_k"] - 1) * i90
+        rel = d["reliability_weight"] * (1.0 / q - 1.0) * i90
+        ph = d["phantom_weight_ms"] * float(d["phantom_rate"].get(rung, 0.0))
+        return {"service_net_ms": pred, "i90_ms": i90, "q": q, "k_wait_ms": wait, "miss_wait_ms": rel, "phantom_ms": ph,
+                "t_brake_ms": pred + wait + rel + ph}
+
+    def compute_emergency(self, net: NetworkState, deadline_ms) -> Optional[Choice]:
+        """Minimise the expected time-to-brake among candidates whose predicted latency meets the deadline; if none does,
+        minimise it over all candidates (the deadline cannot be met, take the fastest overall)."""
+        best = []
+        for c in self.candidates("EMERGENCY", net):
+            e = self.expected_brake_ms(c.rung, c.placement, net)
+            if e is None:
+                continue
+            c.detail, c.source = e, "emergency_rule"
+            c.feasible = c.pred_ms <= deadline_ms
+            best.append(c)
+        if not best:
+            return None
+        feas = [c for c in best if c.feasible] or best
+        return min(feas, key=lambda c: (c.detail["t_brake_ms"], c.cost))
 
     def lookup(self, phase, net: NetworkState, deadline_ms) -> Optional[Choice]:
         for i, r in enumerate(self.rows):
