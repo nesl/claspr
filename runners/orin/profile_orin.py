@@ -9,7 +9,7 @@ import sys
 
 from runners.fm import backends as B
 
-MODELS = os.path.expanduser("~/claspr/models")
+MODELS = os.environ.get("CLASPR_MODELS", os.path.expanduser("~/claspr/models"))
 
 
 class YoloVariant(B.UltralyticsBackend):
