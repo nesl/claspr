@@ -36,6 +36,7 @@ class Controller():
 
     def get_control_instructions(self, timestamp, pose, waypoints):
         self.last_timestamp = timestamp
+        self.last_pid_output = None
         start_time = time.time()
         ego = pose.transform    # Position and Orientation of vehicle (Transform Object)
         speed = pose.forward_speed
