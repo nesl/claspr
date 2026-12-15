@@ -36,7 +36,7 @@ def postprocess(out, scn, video_every=5):
     obs_y = scn["obstacle"]["spawn"]["y"]
     down = {}
     for d in delays:
-        if d["direction"] == "down":
+        if d["direction"] == "down" and str(d["msg_id"]).lstrip("-").isdigit():   # acks are logged as ack<id>
             down[int(d["msg_id"])] = float(d["delay_ms"])
 
     # ---- events ------------------------------------------------------
@@ -94,6 +94,16 @@ def postprocess(out, scn, video_every=5):
             g, v = _f(prev[-1]["bumper_gap"]), _f(prev[-1]["ego_speed"])
             summary["bumper_gap_at_brake_m"] = g
             summary["ttc_at_brake_s"] = g / v if v and v > 0.1 else None
+    # ---- applied network delays (one-way, ms) -----------------------------
+    for dirn in ("up", "down"):
+        dv = [float(d["delay_ms"]) for d in delays if d["direction"] == dirn]
+        summary["delay_%s_n" % dirn] = len(dv)
+        summary["delay_%s_ms_mean" % dirn] = float(np.mean(dv)) if dv else None
+        summary["delay_%s_ms_p90" % dirn] = _pct(dv, 90) if dv else None
+    # ---- safety: collision, impact speed, minimum gap, unsafe stop ----------------
+    if "safety" in ev:
+        summary.update(ev["safety"])
+        events["collisions"] = ev.get("collisions", [])
     sm = os.path.join(out, "server_meta.json")
     if os.path.exists(sm):
         summary["warmup_ms"] = json.load(open(sm)).get("warmup_ms")
@@ -113,7 +123,9 @@ def postprocess(out, scn, video_every=5):
     summary["send_interval_ms_p50"] = _pct(gaps, 50)
     summary["send_fps"] = 1000.0 / summary["send_interval_ms_p50"] if summary["send_interval_ms_p50"] else None
     # e2e per frame is only defined by the reply; queueing shows in server t_recv - client send_wall
-    q = [(_f(srv[i]["t_recv"]) - _f(frames[i]["send_wall"])) * 1000.0 for i in srv if i in frames]
+    # (the uplink delay applied by the delay line is subtracted: it is network, not queueing)
+    q = [(_f(srv[i]["t_recv"]) - _f(frames[i]["send_wall"])) * 1000.0 - (_f(frames[i].get("net_delay_up_ms"), 0.0) or 0.0)
+         for i in srv if i in frames]
     summary["server_queue_wait_ms_p50"] = _pct(q, 50)
     summary["server_queue_wait_ms_p90"] = _pct(q, 90)
 
