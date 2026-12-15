@@ -43,7 +43,7 @@ video_every_n_frames: 5
 tiers:
   cloud:  {model: yolo11x, format: pt, weights: yolo11x.pt, server_gpu: 1}
   edge:   {model: yolo11l, format: tensorrt_fp16, weights: engines/yolo11l_fp16_a6000.engine, server_gpu: 1}
-  device: {model: yolo11n, status: TODO, note: "Ch3 used RPi5 ncnn; CLASPR device tier is Orin TensorRT. Waits for real Orin profiling; not run."}
+  device: {model: yolo11n, format: tensorrt_fp16_orin, weights: "orin:~/claspr/models/yolo11n_fp16_orin_640.engine", server: "Jetson AGX Orin, runners/orin/sa_det_server.py; RGB sent as JPEG q90 over the real link, depth/back-projection/speed on flash"}
 reference_thesis_numbers:   # not backed by stored code; for qualitative comparison only
   first_detection_m: {cloud: ">50", edge: 38, device: 20}
   speed_error_mps: {edge: "about 1, about 2x cloud"}

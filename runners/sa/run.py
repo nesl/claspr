@@ -29,7 +29,7 @@ def git_info():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tier", required=True, choices=["cloud", "edge"])
+    ap.add_argument("--tier", required=True, choices=["cloud", "edge", "device"])
     ap.add_argument("--rep", type=int, default=1)
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--carla-host", default="127.0.0.1")
@@ -38,6 +38,8 @@ def main():
     ap.add_argument("--server-port", type=int, default=10100)
     ap.add_argument("--model-gpu", type=int, default=1)
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
+    ap.add_argument("--orin-host", default="172.17.13.100")
+    ap.add_argument("--orin-port", type=int, default=10530)
     ap.add_argument("--label", default="run")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--scenario-file", default=os.path.join(ROOT, "configs/scenarios/SA.yaml"))
@@ -56,9 +58,13 @@ def main():
     ready = os.path.join(out, "server.ready")
     if os.path.exists(ready):
         os.remove(ready)
-    cmd = [sys.executable, "-m", "runners.sa.server", "--weights", weights, "--scenario", a.scenario_file,
-           "--port", str(a.server_port), "--out-dir", out, "--ready-file", ready,
-           "--warmup", str(scn["detector"]["warmup_calls"])]
+    if a.tier == "device":   # detector on the real Orin (JPEG over the link), depth + speed on flash: runners/orin/sa_proxy.py
+        cmd = [sys.executable, "-m", "runners.orin.sa_proxy", "--scenario", a.scenario_file, "--port", str(a.server_port), "--out-dir", out,
+               "--ready-file", ready, "--warmup", str(scn["detector"]["warmup_calls"]), "--orin-host", a.orin_host, "--orin-port", str(a.orin_port)]
+    else:
+        cmd = [sys.executable, "-m", "runners.sa.server", "--weights", weights, "--scenario", a.scenario_file,
+               "--port", str(a.server_port), "--out-dir", out, "--ready-file", ready,
+               "--warmup", str(scn["detector"]["warmup_calls"])]
     srv_log = open(os.path.join(out, "server.log"), "w")
     srv = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=srv_log, stderr=subprocess.STDOUT)
     t0 = time.time()
@@ -96,7 +102,7 @@ def main():
         "carla": {"image": os.environ.get("CARLA_IMAGE", "carlasim/carla:0.9.15"), "port": a.carla_port,
                   "flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",
                   "settings": str(cl.world_settings)},
-        "gpus": {"carla": "device=0 (RTX 3090 Ti)", "model": "index %d (RTX A6000)" % a.model_gpu},
+        "gpus": {"carla": "device=0 (RTX 3090 Ti)", "model": ("Jetson AGX Orin (TensorRT FP16, %s:%d)" % (a.orin_host, a.orin_port)) if a.tier == "device" else "index %d (RTX A6000)" % a.model_gpu},
         "host": platform.node(), "python": platform.python_version(), "scenario_config": scn,
         "pairing": cl.pair_stats, "pair_rejects": cl.pair_rejects,
         "target_bbox_extent_offset": [cl.bbox[0], cl.bbox[1], cl.bbox[2], list(cl.bbox[3])],
