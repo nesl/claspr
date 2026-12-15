@@ -20,3 +20,25 @@ perception: {detector: [yolov8x, yolov8s], tracker: [sort, deep_sort]}
 control: {controller: [pid, mpc], pid_longitudinal: {kp: 1.0, ki: 0.0, kd: 0.05}, target_speed_mps: 10.0}
 placement: {perception: [device, cloud], control: [device, cloud]}   # device = server on flash with padded YOLO time (emulated)
 metrics: [bumper_gap, gap_error, perception_error, jerk_m_s3, ctrl_rate_legacy]
+
+# ---- Class C v2 (profile leader, headway gap controller, JPEG transport) ----
+v2:
+  leader_mode: profile            # physics off, driven kinematically along the lane (set_transform), speed logged per tick
+  leader_profile:                 # launch ramp (both vehicles start at rest), cruise, decel, hold, accel, hold
+    launch_accel: 2.0             # m/s^2, 0 -> cruise_speed
+    cruise_speed: 10.0            # m/s
+    cruise_s: 15.0                # s at cruise, counted after the launch ramp
+    decel: 1.5                    # m/s^2
+    low_speed: 5.0                # m/s
+    hold_low_s: 10.0              # s
+    accel: 1.0                    # m/s^2
+    high_speed: 12.0              # m/s
+  max_sim_s: 60
+  gap_d0: 15.0                    # m, target bumper gap at standstill; desired gap = d0 + h * v_ego
+  gap_h: 1.5                      # s time headway
+  gap_kg: 0.4                     # (m/s) per m of gap error
+  speed_cap: 15.0                 # m/s ego cap
+  controller: [pid, mpc, ch3_parity_pid, ch3_parity_mpc]   # pid/mpc use the headway law; ch3_parity_* are the Ch3 path (zlib frames)
+  frame_encoding: jpeg            # quality 90; depth as lossless 16-bit PNG; zlib only for ch3_parity_*
+  placements: [dd, cc, dc, cd]    # perception/control: d = device, c = cloud
+  networks: [none, wifi, 5g]      # device<->cloud hop (runners/netdelay.py traces, RTT/2 each way, seeded start index)
