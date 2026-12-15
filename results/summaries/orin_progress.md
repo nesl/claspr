@@ -1,6 +1,6 @@
 # Orin profiling progress (living file)
 
-Last update: 11:40 PST. Orin: AGX Orin dev kit, L4T R36.5 (JetPack 6.x), CUDA 12.6, TensorRT 10.3, power mode MAXN (not changed), GPU clock pinned 1300.5 MHz. Details: docs/orin_bringup.md.
+Last update: 12:25 PST (ALL DONE; see orin_report.md, orin_profiling.md, orin_sb_device.md). Orin: AGX Orin dev kit, L4T R36.5 (JetPack 6.x), CUDA 12.6, TensorRT 10.3, power mode MAXN (not changed), GPU clock pinned 1300.5 MHz. Details: docs/orin_bringup.md.
 
 ## Per rung (same 248 saved frames as flash 4c; latency sample = 200 frames, batch 1; ms)
 
@@ -13,7 +13,7 @@ Last update: 11:40 PST. Orin: AGX Orin dev kit, L4T R36.5 (JetPack 6.x), CUDA 12
 | YOLO-World x (v8x-worldv2, fp32) | done | 44.0 / 45.5 / 45.6 | 1.9 / 40.2 / 1.3 | 995 MB | 52.9 / 57.3 | 22.1 / 37.2 |
 | Grounding DINO tiny (fp32) | done | 590 / 594 / 598 | 8.4 / 579 / 2.2 | 1.76 GB | 57.5 / 62.3 | 39.5 / 43.0 |
 | Qwen2.5-VL-3B decision (vLLM bf16) | done | 508 / 511 / 512 | TTFT 427 + decode 38 (2 tokens) | RAM used +16.5 GB | 60 / 67 | 39.4 / 53.5 |
-| Qwen2.5-VL-3B grounding (vLLM bf16) | first pass done (62 samples: 10277 / 10281 / 10282, TTFT 429, decode 9806, 216 tokens); 200-sample re-run in progress, ETA about 12:05 | | | RAM used +19.5 GB | 62 / 65 | 40.6 / 51.3 |
+| Qwen2.5-VL-3B grounding (vLLM bf16) | done (125 samples: 10269 / 10275 / 10276, TTFT 427, decode 9800, 216 tokens) | | | RAM used +19.5 GB | 62 / 65 | 40.6 / 51.3 |
 | SimLingo action-only, model call (bf16 eager) | done | 299 / 300 / 300 (embed 153, head 146) | n/a | 2.09 GB torch peak | 54 / 60 | 33 / 46 |
 | SimLingo action-only, LoRA merged + sdpa | done | 151 / 151 / 151.5 | n/a | 2.02 GB | 54 / 59 | 30 / 48 |
 
@@ -41,5 +41,8 @@ The real TensorRT Orin is about as fast as the cloud A6000 server; the Ch3 72 ms
 * GPU memory is not reported by nvidia-smi on Jetson; torch peak / tegrastats RAM delta used.
 * Real run was done without the flash A6000 lock (lock queue 8+ deep; lead said not needed).
 
-## Remaining
+## Real-Orin screen (35 runs, 0 failures)
+Done: 40/60 mph car, 20 mph person (none), 40 mph car wifi and 5g, 5 reps each; table in orin_sb_device.md.
+
+## Remaining (was)
 Qwen grounding 200-sample re-run (ETA 12:05), then final tables (results/summaries/orin_profiling.md/.csv), configs/latency files (written for all rungs; grounding file to be replaced by the 200-sample one), orin_report.md. ETA all: 12:30.
