@@ -4,6 +4,7 @@ The stage order and every call mirror Ch3 local_server.py / cloud_server.py:
 detector -> tracker -> location history (depth) -> linear prediction -> planner (perception side),
 controller (control side).
 """
+import os
 import pickle
 import time
 import zlib
@@ -65,14 +66,18 @@ class OrinDetector:
     ObjectDetector._run_yolo_model (label of the last box, coordinates of box 0), so only the detector backend differs.
     Optional network delay (traced one-way, up before the send, down after the reply) is applied on this link."""
 
-    def __init__(self, host, port, trace=None, dlog=None):
+    def __init__(self, host, port, trace=None, dlog=None, save_dir=None, drop=None):
+        self.drop, self.t_first = drop, None   # drop = (start_s, duration_s) relative to the first frame: detections discarded (injection test)
         import socket
+        self.save_dir = save_dir
+        if save_dir:
+            os.makedirs(save_dir, exist_ok=True)
         self.sock = socket.create_connection((host, port), timeout=30)
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.trace, self.dlog, self.n, self._uid = trace, dlog, 0, 0
         self.last = {}
 
-    def get_obstacles(self, timestamp, frame, jpeg):
+    def get_obstacles(self, timestamp, frame, jpeg, sim_time=None):
         import struct
         from objects.objects import BoundingBox2D, Obstacle, VEHICLE_LABELS
         up = down = 0.0
@@ -81,6 +86,8 @@ class OrinDetector:
             if self.dlog:
                 self.dlog.write(self.n, "orin_up", time.time(), up, i)
             time.sleep(up / 1000.0)
+        if self.save_dir:
+            open(os.path.join(self.save_dir, "%05d.jpg" % self.n), "wb").write(jpeg)
         t0 = time.time()
         body = pickle.dumps({"jpeg": jpeg, "id": self.n}, protocol=2)
         self.sock.sendall(struct.pack(">I", len(body)) + body)
@@ -102,6 +109,13 @@ class OrinDetector:
         self.last = {"orin_rtt_ms": rtt, "orin_infer_ms": rep["infer_ms"], "orin_decode_ms": rep["decode_ms"],
                      "orin_server_ms": rep["orin_ms"], "orin_net_up_ms": up, "orin_net_down_ms": down}
         dets = rep["dets"]
+        self.last['drop_injected'] = 0
+        if self.drop and sim_time is not None:
+            if self.t_first is None:
+                self.t_first = sim_time
+            if self.drop[0] <= sim_time - self.t_first < self.drop[0] + self.drop[1]:
+                dets = []
+                self.last['drop_injected'] = 1
         obstacles = []
         if dets:
             label = dets[-1][0]
@@ -133,7 +147,7 @@ class PerceptionStage:
         t0 = time.time()
         td = time.time()
         if self.orin is not None:
-            (timestamp, obstacles) = self.orin.get_obstacles(timestamp, msg.frame, msg.frame_jpeg)
+            (timestamp, obstacles) = self.orin.get_obstacles(timestamp, msg.frame, msg.frame_jpeg, getattr(msg, 'sim_time', None))
             info.update(self.orin.last)
         else:
             (timestamp, obstacles, detector_runtime) = self.detector.get_obstacles(timestamp, msg.frame)

@@ -37,6 +37,7 @@ TICK_FIELDS = [
     "ctrl_rate_legacy_ma15", "n_dets", "tier", "model", "detections"]
 
 FRAME_FIELDS = [
+    "drop_injected",
     "cam_arrival_ms", "cam_conv_ms", "orin_rtt_ms", "orin_infer_ms", "orin_decode_ms", "orin_server_ms", "orin_net_up_ms", "orin_net_down_ms",
     "encode_ms", "capture_to_encode_ms", "pickle_ms", "payload_kb", "decode_ms", "net_up_ms", "net_down_ms", "dev_recv_wall",
     "dev_reply_wall", "v_ref", "v_lead_est", "perceived_gap", "frame_id", "capture_sim_time", "capture_wall", "send_wall", "recv_wall", "apply_wall", "apply_tick", "pipeline_age_ms",
@@ -54,6 +55,7 @@ def build_params(cfg):
         "gap_law": not cfg["controller"].startswith("ch3_parity"),
         "gap_d0": cfg.get("gap_d0", 15.0), "gap_h": cfg.get("gap_h", 1.5), "gap_kg": cfg.get("gap_kg", 0.4),
         "gap_vcap": cfg.get("speed_cap", 15.0),
+        "gap_hold_s": cfg.get("gap_hold_s", 1.0),     # perception-dropout hold before braking (controller)
         "frame_encoding": cfg.get("frame_encoding", "zlib" if cfg["controller"].startswith("ch3_parity") else "jpeg"),
         "jpeg_quality": cfg.get("jpeg_quality", 90),
         "perception_loc": PERC_MAP[cfg["perception"]],
@@ -88,6 +90,10 @@ def start_servers(cfg, params_json):
         extra += ["--pad-file", cfg["pad_file"]]
     if cfg.get("orin_host") and ploc == "local":
         extra += ["--orin-host", cfg["orin_host"], "--orin-port", str(cfg.get("orin_port", 10510))]
+        if cfg.get("orin_drop"):
+            extra += ["--orin-drop", str(cfg["orin_drop"][0]), str(cfg["orin_drop"][1])]
+        if cfg.get("orin_save_frames"):
+            extra += ["--orin-save-dir", os.path.join(out, "orin_frames")]
     if cfg.get("network", "none") != "none":
         extra += ["--net-trace", os.path.join(REPO, "configs", "network", "traces", cfg["network"] + ".txt"),
                   "--delay-log", os.path.join(out, "delays.csv")]
@@ -500,7 +506,7 @@ class Run:
                    "pickle_ms": (send_wall - te0) * 1000 - encode_ms, "payload_kb": len(blob) / 1024.0,
                    "decode_ms": info.get("decode_ms"), "net_up_ms": info.get("net_up_ms"), "net_down_ms": info.get("net_down_ms"),
                    "dev_recv_wall": info.get("dev_recv_t"), "dev_reply_wall": info.get("dev_reply_t"),
-                   "orin_rtt_ms": info.get("orin_rtt_ms"), "orin_infer_ms": info.get("orin_infer_ms"), "orin_decode_ms": info.get("orin_decode_ms"), "orin_server_ms": info.get("orin_server_ms"), "orin_net_up_ms": info.get("orin_net_up_ms"), "orin_net_down_ms": info.get("orin_net_down_ms"),
+                   "orin_rtt_ms": info.get("orin_rtt_ms"), "orin_infer_ms": info.get("orin_infer_ms"), "orin_decode_ms": info.get("orin_decode_ms"), "orin_server_ms": info.get("orin_server_ms"), "orin_net_up_ms": info.get("orin_net_up_ms"), "orin_net_down_ms": info.get("orin_net_down_ms"), "drop_injected": info.get("drop_injected"),
                    "v_ref": info.get("v_ref"), "v_lead_est": info.get("v_lead_est"), "perceived_gap": info.get("perceived_gap"), "infer_latency_ms": info.get("infer_ms"),
                    "infer_raw_ms": info.get("infer_raw_ms"), "pad_target_ms": info.get("pad_target_ms"),
                    "tracker_ms": info.get("tracker_ms"), "planner_ms": info.get("planner_ms"),
