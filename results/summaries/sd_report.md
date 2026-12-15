@@ -74,3 +74,8 @@ Pending from the coordinator: switch the profile reader to p90 when w-pf lands t
 - The real backend was YOLO11n (TensorRT FP16), not YOLO11m, because the yolo11m engine was not present on the Orin.
 - The measured 86 ms p50 round trip is dominated by pickle+zlib of the 800x600 frame and the client path, not by the model (about 8 ms) or the LAN (0.7 ms ping); it is not a latency figure for reporting (timed=false).
 - No further process is started on the Orin (cc and orin agents use it until 14:45); no more dry runs. SD work is finished unless the H100 or real-Orin inputs change.
+
+## Timed batch prep (decisions)
+- static_phase = per-phase best fixed choice from the profile table at nominal deadlines (FOLLOW 500, EMERGENCY 150, SURVEIL 1000 ms), model changes only when the phase label changes, no prewarm, no deadline adaptation. Alternative reading (documented, not run): one single fixed choice for the whole drive, the best feasible under the tightest phase deadline.
+- The trigger-arming fix (brake trigger armed 0.8 s after the leader is removed) is validated live for the first time in the first episode of the timed batch (timed=true).
+- Orin tegrastats (`server.tegra` per connection) is read read-only after the episodes.
