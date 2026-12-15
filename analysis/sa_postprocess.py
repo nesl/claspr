@@ -106,7 +106,7 @@ def postprocess(out, scn, video_every=5):
             if p["matched"] and p["best"]["depth_m"] is not None:
                 b = p["best"]
                 pos = (b["wx"], b["wy"], b["wz"])
-                est = win.add(_f(fr["capture_sim"]), pos)
+                est = win.add(_f(fr["depth_sim"]), pos)
             true_v = _f(fr.get("tgt_speed"))
             rows.append({"frame_id": p["sid"], "sim_time": _f(fr["capture_sim"]),
                          "t_since_first_s": _f(fr["capture_sim"]) - first_t, "matched": int(p["matched"]),

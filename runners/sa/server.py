@@ -103,7 +103,7 @@ def main():
             top = [d for d in dets if d["depth_m"] is not None]
             if top:
                 b = max(top, key=lambda d: d["conf"])
-                est = win.add(msg["capture_sim"], [b["wx"], b["wy"], b["wz"]])
+                est = win.add(msg["depth_sim"], [b["wx"], b["wy"], b["wz"]])
             t_reply = time.time()
             total_ms = (t_reply - t_start) * 1000.0
             log.writerow({"frame_id": fid, "capture_frame": msg["capture_frame"], "t_recv": "%.6f" % t_recv,

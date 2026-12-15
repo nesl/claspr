@@ -42,7 +42,7 @@ class SAClient:
         self.slot_lock = threading.Lock()
         self.in_flight = None
         self.captured = {}          # sensor frame -> dict
-        self.depth = {}             # sensor frame -> float32 metres
+        self.depth = {}             # sensor frame -> (float32 metres, sim timestamp)
         self.sent = {}              # sent counter -> dict
         self.frames_dropped = 0
         self.gt = {}                # snapshot frame -> (sim_time, {actor_id: tuple})
@@ -115,7 +115,7 @@ class SAClient:
 
     def _on_depth(self, image):
         try:
-            self.depth[image.frame] = decode_depth(image.raw_data, image.height, image.width)
+            self.depth[image.frame] = (decode_depth(image.raw_data, image.height, image.width), float(image.timestamp))
             for k in [k for k in self.depth if k < image.frame - 40]:
                 del self.depth[k]
         except Exception:
@@ -200,17 +200,21 @@ class SAClient:
                 continue
             frame, csim, cwall, bgr = item
             t0 = time.time()
-            while frame not in self.depth and time.time() - t0 < 0.3:
+            # RGB and depth sensors tick separately in the async world: their frame numbers differ by 0 or 1.
+            # Take the same frame, else the next one, else the previous one, and use the depth image's own timestamp.
+            while frame not in self.depth and frame + 1 not in self.depth and time.time() - t0 < 0.15:
                 time.sleep(0.001)
-            depth = self.depth.get(frame)
+            dframe = next((f for f in (frame, frame + 1, frame - 1) if f in self.depth), None)
+            depth, dsim = self.depth[dframe] if dframe is not None else (None, float("nan"))
             wait_ms = (time.time() - t0) * 1000.0
             ts = time.time()
             ser = pack_fast({"frame_id": counter, "capture_frame": frame, "capture_sim": csim,
-                             "bgr": bgr, "depth": depth})
+                             "depth_sim": dsim, "bgr": bgr, "depth": depth})
             send_wall = time.time()
             rec = {"frame_id": counter, "frame": frame, "capture_sim": csim, "capture_wall": cwall,
                    "send_wall": 0.0, "serialise_ms": (send_wall - ts) * 1000.0, "depth_wait_ms": wait_ms,
-                   "depth_missing": int(depth is None), "bytes": len(ser),
+                   "depth_missing": int(depth is None), "depth_frame": -1 if dframe is None else dframe,
+                   "depth_sim": dsim, "bytes": len(ser),
                    "age_at_send_ms": (send_wall - cwall) * 1000.0, "policy": self.policy}
             self.sent[counter] = rec
             self.captured[frame]["sent_id"] = counter
@@ -311,7 +315,8 @@ class SAClient:
             row.update({
                 "send_wall": s.get("send_wall", ""), "ack_wall": s.get("ack_wall", ""),
                 "serialise_ms": s.get("serialise_ms", ""), "depth_wait_ms": s.get("depth_wait_ms", ""),
-                "depth_missing": s.get("depth_missing", ""), "bytes": s.get("bytes", ""),
+                "depth_missing": s.get("depth_missing", ""), "depth_frame": s.get("depth_frame", ""),
+                "depth_sim": s.get("depth_sim", ""), "bytes": s.get("bytes", ""),
                 "age_at_send_ms": s.get("age_at_send_ms", ""),
                 "e2e_ms": (s["ack_wall"] - s["send_wall"]) * 1000.0 if "ack_wall" in s else "",
                 "server_ms": s["server_processing_s"] * 1000.0 if s.get("server_processing_s") is not None else "",
