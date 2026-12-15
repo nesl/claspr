@@ -424,7 +424,7 @@ Compile warm-up took 40 s for the text build and 175 s with KV cache, which reco
 sequence length.)
 
 Reading:
-- The fast build cuts the text variant from 979 ms (eager, section 8) to 390 ms; decode is 339 ms, about
+- The fast build cuts the text variant from 979 ms (eager, section 9) to 390 ms; decode is 339 ms, about
   14 ms per generated token (about 35 ms per token in the eager build). The text variant is still 11x
   slower than action-only (34.7 ms) and is dominated by decode, so shortening or dropping the commentary
   remains the only large lever.
