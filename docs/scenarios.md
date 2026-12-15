@@ -18,6 +18,12 @@ The geometry below was chosen by the rebuild (not taken from the prototype) and 
   logged (`ticks.csv`) and the deviation is reported in each run summary. The run ends when the
   3D distance from the camera to the target centre is <= 10 m (about 13 s, about 130 frames).
 - World is asynchronous (no client ticks), same CARLA flags as SB.
+- RGB and depth on the same frame: both sensors are spawned in one `apply_batch_sync` with the same
+  `sensor_tick`, so their timers start together and they fire on the same server tick. The client pairs
+  callbacks by `image.frame` and only emits complete pairs; frame, timestamp and transform of each sent
+  pair are logged and checked (100% identical). Spawning the sensors with separate calls gave zero common
+  frames (depth one tick later), and `sensor_tick 0` (render every tick) slowed the server to about 5 ticks/s
+  and broke real-time physics, so neither is used. There is no depth-timestamp workaround and no outlier rejection.
 - Detection: COCO car, conf >= 0.3, 800x600 frames letterboxed to 640x480 (BGR arrays, ultralytics
   convention; the Ch3 prototype passed RGB). First detection = first processed frame with a
   detection whose IoU with the projected GT box is >= 0.3. Confirmed detection = 3 consecutive
