@@ -65,6 +65,37 @@ def run(agent, mi):
     bg = BG(15, cores={sorted(base_aff)[-1]}); bg.start(); time.sleep(0.2)
     os.sched_setaffinity(0, set(sorted(base_aff)[:8])); timed(n=25, label="bg 15 ms on own core, model 8 cores")
     os.sched_setaffinity(0, base_aff); bg.stop = True
-    torch.save({"stage": "saved"}, "/dev/null")
+    # fresh OS thread per call (what the async harness does) versus the same thread
+    def fresh(n=30, label=""):
+        ts = []
+        for i in range(n + 3):
+            box = []
+            def w():
+                torch.cuda.synchronize(); t0 = time.perf_counter()
+                with torch.no_grad(): m(mi)
+                torch.cuda.synchronize(); box.append((time.perf_counter() - t0) * 1e3)
+            th = threading.Thread(target=w); th.start(); th.join()
+            if i >= 3: ts.append(box[0])
+            time.sleep(0.02)
+        s = sorted(ts); print("BENCH %-34s mean %6.1f p50 %6.1f p90 %6.1f p99 %6.1f" % (label, st.mean(ts), s[len(s)//2], s[int(.9*len(s))], s[-1]), flush=True)
+    fresh(label="fresh thread per call")
+    th_ = []
+    def persistent():
+        ts = []
+        for i in range(33):
+            torch.cuda.synchronize(); t0 = time.perf_counter()
+            with torch.no_grad(): m(mi)
+            torch.cuda.synchronize(); ts.append((time.perf_counter() - t0) * 1e3); time.sleep(0.02)
+        ts = ts[3:]; s = sorted(ts); print("BENCH %-34s mean %6.1f p50 %6.1f p90 %6.1f p99 %6.1f" % ("one non-main thread, reused", st.mean(ts), s[len(s)//2], s[int(.9*len(s))], s[-1]), flush=True)
+    th = threading.Thread(target=persistent); th.start(); th.join()
+    # scaling with GIL duty, and the same load in a separate PROCESS (no shared GIL)
+    bg = BG(30); bg.start(); time.sleep(0.2); timed(n=25, label="bg thread 30 ms/tick"); bg.stop = True; time.sleep(0.2)
+    import subprocess
+    code = ("import time,numpy as np,cv2\nimg=np.random.randint(0,255,(512,1024,4),dtype=np.uint8)\n"
+            "while True:\n t=time.perf_counter();cv2.cvtColor(img[:,:,:3],cv2.COLOR_BGR2RGB)\n"
+            " while (time.perf_counter()-t)*1e3<%d: sum(i*i for i in range(2000))\n time.sleep(max(0.0,0.05-(time.perf_counter()-t)))\n")
+    for w in (15, 30):
+        pr = subprocess.Popen([sys.executable, "-c", code % w]); time.sleep(1.0)
+        timed(n=25, label="bg PROCESS %d ms/tick" % w); pr.kill()
     print("BENCH done", flush=True)
     os._exit(0)
