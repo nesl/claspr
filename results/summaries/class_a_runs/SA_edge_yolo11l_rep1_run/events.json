@@ -1,43 +1,43 @@
 {
  "first_detection": {
-  "frame_id": 83,
-  "sensor_frame": 206422,
-  "sim_time": 18.0973,
-  "capture_wall": 1797311136.255251,
-  "dist_centre": 57.12665878683072,
-  "dist_surface": 55.26525669462378,
-  "tgt_x": 70.85942077636719,
-  "dist_centre_at_reply": 56.16014216420406,
-  "dist_surface_at_reply": 54.29843536262564,
-  "iou": 0.7424227435933036,
-  "conf": 0.3504,
-  "e2e_ms": 18.128156661987305
+  "frame_id": 93,
+  "sensor_frame": 59062,
+  "sim_time": 19.7669,
+  "capture_wall": 1797352379.167201,
+  "dist_centre": 51.00056055676068,
+  "dist_surface": 49.13691895407172,
+  "tgt_x": 64.70104217529297,
+  "dist_centre_at_reply": 49.93478752221137,
+  "dist_surface_at_reply": 48.07066898992214,
+  "iou": 0.7827830526369696,
+  "conf": 0.4707,
+  "e2e_ms": 21.615982055664062
  },
  "confirmed_detection": {
-  "frame_id": 99,
-  "sensor_frame": 206534,
-  "sim_time": 19.6989,
-  "capture_wall": 1797311137.860836,
-  "dist_centre": 41.28890198612569,
-  "dist_surface": 39.41942547130478,
-  "tgt_x": 54.918357849121094,
-  "dist_centre_at_reply": 40.03478176651912,
-  "dist_surface_at_reply": 38.16422167557245,
-  "iou": 0.7740012517275285,
-  "conf": 0.637,
-  "e2e_ms": 18.239974975585938,
-  "streak_start_frame_id": 97,
-  "streak_start_dist_centre": 43.31643662702172,
-  "streak_start_dist_surface": 41.448513708455025
+  "frame_id": 95,
+  "sensor_frame": 59069,
+  "sim_time": 19.9588,
+  "capture_wall": 1797352379.364695,
+  "dist_centre": 49.11178919462357,
+  "dist_surface": 47.247280614051206,
+  "tgt_x": 62.80067825317383,
+  "dist_centre_at_reply": 48.061935941602684,
+  "dist_surface_at_reply": 46.19690009404185,
+  "iou": 0.7308561667138819,
+  "conf": 0.3311,
+  "e2e_ms": 16.734838485717773,
+  "streak_start_frame_id": 93,
+  "streak_start_dist_centre": 51.00056055676068,
+  "streak_start_dist_surface": 49.13691895407172
  },
  "run_start": {
-  "snap_frame": 205861,
-  "wall": 1797311127.799067,
-  "sim_time": 9.664012520574033
+  "snap_frame": 58725,
+  "wall": 1797352369.8431435,
+  "sim_time": 10.45861186273396
  },
  "end": {
   "reason": "reached_end_distance",
-  "wall": 1797311141.1021311,
-  "rel_wall_s": 13.302826166152954
+  "wall": 1797352383.4077318,
+  "rel_wall_s": 13.564430236816406
  }
 }

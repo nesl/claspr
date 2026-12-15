@@ -6,29 +6,29 @@ Runs: cloud x5, edge x5. Geometry is provisional (docs/scenarios.md). Distances 
 
 | metric | cloud | edge |
 |---|---|---|
-| first detection, distance to centre at capture (m) | 56.22 +- 3.92 (n=5) | 51.77 +- 5.02 (n=5) |
-| first detection, distance to bbox surface at capture (m) | 54.35 +- 3.92 (n=5) | 49.90 +- 5.02 (n=5) |
-| first detection, distance to centre at reply (m) | 54.84 +- 3.84 (n=5) | 50.79 +- 5.02 (n=5) |
-| confirmed detection, distance to centre at capture (m) | 53.26 +- 3.45 (n=5) | 45.22 +- 2.25 (n=5) |
-| confirmed detection, distance to bbox surface at capture (m) | 51.40 +- 3.45 (n=5) | 43.36 +- 2.25 (n=5) |
-| confirmed detection, distance to centre at reply (m) | 52.15 +- 3.37 (n=5) | 44.20 +- 2.37 (n=5) |
-| speed MAE (m/s) | 0.327 +- 0.206 (n=5) | 0.212 +- 0.114 (n=5) |
-| speed bias (est - true, m/s) | 0.120 +- 0.151 (n=5) | -0.001 +- 0.147 (n=5) |
-| speed estimates per run | 32.4 +- 4.2 (n=5) | 27.4 +- 4.2 (n=5) |
-| processed frames matched to GT | 43.8 +- 4.0 (n=5) | 37.2 +- 3.2 (n=5) |
-| e2e latency mean (ms) | 24.7 +- 0.2 (n=5) | 18.1 +- 0.2 (n=5) |
-| e2e latency p90 (ms) | 26.9 +- 0.9 (n=5) | 20.1 +- 0.4 (n=5) |
-| e2e latency p99 (ms) | 32.2 +- 3.1 (n=5) | 26.1 +- 2.2 (n=5) |
-| server total mean (ms) | 13.2 +- 0.1 (n=5) | 5.6 +- 0.1 (n=5) |
-| server inference mean (ms) | 12.6 +- 0.1 (n=5) | 5.0 +- 0.1 (n=5) |
-| serialise+compress mean (ms) | 41.0 +- 0.8 (n=5) | 42.3 +- 0.9 (n=5) |
-| send fps | 9.85 +- 0.14 (n=5) | 9.97 +- 0.04 (n=5) |
-| frames sent | 129.4 +- 1.8 (n=5) | 131.0 +- 0.7 (n=5) |
-| frames dropped | 2.0 +- 1.6 (n=5) | 0.4 +- 0.5 (n=5) |
-| sim/wall ratio | 1.000 +- 0.000 (n=5) | 1.000 +- 0.000 (n=5) |
-| target speed mean abs deviation from 10 m/s (m/s) | 0.052 +- 0.001 (n=5) | 0.051 +- 0.000 (n=5) |
-| target speed max abs deviation (m/s) | 0.598 +- 0.114 (n=5) | 0.556 +- 0.085 (n=5) |
-| client iteration dt p99 (ms) | 1.6 +- 0.2 (n=5) | 1.5 +- 0.1 (n=5) |
+| first detection, distance to centre at capture (m) | 57.22 +- 1.16 (n=5) | 55.90 +- 3.22 (n=5) |
+| first detection, distance to bbox surface at capture (m) | 55.36 +- 1.16 (n=5) | 54.04 +- 3.23 (n=5) |
+| first detection, distance to centre at reply (m) | 56.09 +- 1.32 (n=5) | 54.89 +- 3.28 (n=5) |
+| confirmed detection, distance to centre at capture (m) | 54.70 +- 0.52 (n=5) | 46.71 +- 6.97 (n=5) |
+| confirmed detection, distance to bbox surface at capture (m) | 52.84 +- 0.52 (n=5) | 44.84 +- 6.97 (n=5) |
+| confirmed detection, distance to centre at reply (m) | 53.75 +- 0.41 (n=5) | 45.68 +- 7.00 (n=5) |
+| speed MAE (m/s) | 0.381 +- 0.201 (n=5) | 0.228 +- 0.126 (n=5) |
+| speed bias (est - true, m/s) | -0.048 +- 0.290 (n=5) | -0.024 +- 0.161 (n=5) |
+| speed estimates per run | 37.0 +- 1.7 (n=5) | 30.0 +- 2.5 (n=5) |
+| processed frames matched to GT | 46.0 +- 1.7 (n=5) | 39.0 +- 2.5 (n=5) |
+| e2e latency mean (ms) | 25.8 +- 0.7 (n=5) | 18.6 +- 0.6 (n=5) |
+| e2e latency p90 (ms) | 28.4 +- 1.1 (n=5) | 20.6 +- 1.2 (n=5) |
+| e2e latency p99 (ms) | 43.5 +- 14.0 (n=5) | 32.2 +- 6.4 (n=5) |
+| server total mean (ms) | 13.4 +- 0.2 (n=5) | 5.7 +- 0.2 (n=5) |
+| server inference mean (ms) | 12.8 +- 0.2 (n=5) | 5.1 +- 0.2 (n=5) |
+| serialise+compress mean (ms) | 50.4 +- 0.8 (n=5) | 51.1 +- 2.6 (n=5) |
+| send fps | 10.03 +- 0.03 (n=5) | 10.01 +- 0.01 (n=5) |
+| frames sent | 134.0 +- 2.9 (n=5) | 133.0 +- 1.4 (n=5) |
+| frames dropped | 0.0 +- 0.0 (n=5) | 0.0 +- 0.0 (n=5) |
+| sim/wall ratio | 1.002 +- 0.002 (n=5) | 1.002 +- 0.001 (n=5) |
+| target speed mean abs deviation from 10 m/s (m/s) | 0.112 +- 0.057 (n=5) | 0.089 +- 0.017 (n=5) |
+| target speed max abs deviation (m/s) | 1.231 +- 0.228 (n=5) | 1.149 +- 0.034 (n=5) |
+| client iteration dt p99 (ms) | 1.5 +- 0.1 (n=5) | 1.4 +- 0.0 (n=5) |
 
 ## Speed error vs distance (centre, m)
 
@@ -36,10 +36,10 @@ Mean |error| (m/s) [n estimates; mean signed error], pooled over reps.
 
 | bin | cloud | edge |
 |---|---|---|
-| 10-20 m | 1.14 [35; +0.91] | 0.48 [41; +0.19] |
-| 20-30 m | 0.13 [50; -0.13] | 0.10 [49; -0.06] |
-| 30-40 m | 0.10 [46; -0.08] | 0.11 [45; -0.11] |
-| 40-50 m | 0.07 [31; -0.07] | 0.02 [2; -0.01] |
+| 10-20 m | 1.00 [40; +0.32] | 0.51 [45; +0.18] |
+| 20-30 m | 0.24 [53; -0.11] | 0.10 [53; -0.10] |
+| 30-40 m | 0.24 [51; -0.24] | 0.12 [45; -0.12] |
+| 40-50 m | 0.16 [41; -0.14] | 0.13 [7; -0.13] |
 | 50-60 m | n/a | n/a |
 | 60-80 m | n/a | n/a |
 | 80-100 m | n/a | n/a |
@@ -51,11 +51,11 @@ Mean |error| (m/s) [n estimates; mean signed error], pooled over reps.
 
 | bin | cloud | edge |
 |---|---|---|
-| 0-1 s | 0.12 [5; -0.12] | 0.10 [5; -0.07] |
-| 1-2 s | 0.08 [44; -0.06] | 0.11 [33; -0.11] |
-| 2-3 s | 0.10 [47; -0.09] | 0.11 [47; -0.07] |
-| 3-4 s | 0.28 [39; -0.03] | 0.26 [39; +0.01] |
-| 4-6 s | 1.24 [27; +1.06] | 0.76 [13; +0.52] |
+| 0-1 s | 0.16 [6; -0.16] | n/a |
+| 1-2 s | 0.15 [46; -0.14] | 0.15 [21; -0.15] |
+| 2-3 s | 0.28 [51; -0.28] | 0.09 [49; -0.09] |
+| 3-4 s | 0.21 [49; -0.07] | 0.13 [49; -0.13] |
+| 4-6 s | 1.18 [33; +0.43] | 0.66 [31; +0.35] |
 | 6-8 s | n/a | n/a |
 | 8-14 s | n/a | n/a |
 
@@ -63,35 +63,39 @@ Mean |error| (m/s) [n estimates; mean signed error], pooled over reps.
 
 | run | first det (m, centre) | confirmed (m) | speed MAE | n_est | e2e ms | end |
 |---|---|---|---|---|---|---|
-| SA_cloud_yolo11x_rep1_run | 57.47 | 55.48 | 0.654 | 33 | 24.6 | reached_end_distance |
-| SA_cloud_yolo11x_rep2_run | 57.34 | 55.34 | 0.299 | 35 | 24.5 | reached_end_distance |
-| SA_cloud_yolo11x_rep3_run | 49.42 | 47.47 | 0.312 | 26 | 24.7 | reached_end_distance |
-| SA_cloud_yolo11x_rep4_run | 57.29 | 55.37 | 0.288 | 37 | 24.6 | reached_end_distance |
-| SA_cloud_yolo11x_rep5_run | 59.56 | 52.63 | 0.082 | 31 | 25.0 | reached_end_distance |
-| SA_edge_yolo11l_rep1_run | 57.13 | 41.29 | 0.112 | 23 | 17.9 | reached_end_distance |
-| SA_edge_yolo11l_rep2_run | 47.42 | 45.42 | 0.320 | 23 | 18.0 | reached_end_distance |
-| SA_edge_yolo11l_rep3_run | 57.37 | 46.52 | 0.350 | 32 | 17.8 | reached_end_distance |
-| SA_edge_yolo11l_rep4_run | 48.48 | 46.41 | 0.116 | 30 | 18.2 | reached_end_distance |
-| SA_edge_yolo11l_rep5_run | 48.45 | 46.48 | 0.164 | 29 | 18.2 | reached_end_distance |
+| SA_cloud_yolo11x_rep1_run | 56.30 | 53.99 | 0.739 | 40 | 26.9 | reached_end_distance |
+| SA_cloud_yolo11x_rep2_run | 56.38 | 55.00 | 0.269 | 36 | 25.2 | reached_end_distance |
+| SA_cloud_yolo11x_rep3_run | 59.17 | 54.31 | 0.291 | 37 | 25.5 | reached_end_distance |
+| SA_cloud_yolo11x_rep4_run | 57.14 | 55.16 | 0.311 | 36 | 25.2 | reached_end_distance |
+| SA_cloud_yolo11x_rep5_run | 57.10 | 55.06 | 0.293 | 36 | 26.0 | reached_end_distance |
+| SA_edge_yolo11l_rep1_run | 51.00 | 49.11 | 0.148 | 30 | 18.8 | reached_end_distance |
+| SA_edge_yolo11l_rep2_run | 57.30 | 46.60 | 0.309 | 33 | 18.9 | reached_end_distance |
+| SA_edge_yolo11l_rep3_run | 54.31 | 42.48 | 0.138 | 26 | 18.3 | reached_end_distance |
+| SA_edge_yolo11l_rep4_run | 58.74 | 56.86 | 0.134 | 31 | 19.4 | reached_end_distance |
+| SA_edge_yolo11l_rep5_run | 58.14 | 38.48 | 0.410 | 30 | 17.7 | reached_end_distance |
 
-## Comparison with the thesis expectations (qualitative)
+## Same-frame RGB/depth (this version) vs the earlier version (depth matched to the next frame)
 
-The thesis reference numbers are not backed by stored code or data (docs/internal/ch3_errata.md), the
-geometry here is provisional and was not tuned to them. Plainly:
+RGB and depth are now spawned in one batch with the same sensor_tick and paired by `image.frame`: all sent
+pairs share image.frame and transform (1334 of 1334); image.timestamp is identical for 1333 of 1334 (one
+pair in edge rep4 has the same frame but timestamps 0.055 s apart). 0 to 1 unpaired frames per run, no
+drops. The depth-timestamp workaround is removed. Mean +- sd, 5 reps each.
 
-- First detection: cloud (YOLO11x) about 56 m, edge (YOLO11l FP16 TensorRT) about 52 m (centre distance at
-  capture). The thesis said cloud > 50 m (consistent) and edge about 38 m (not reproduced: the edge model
-  detects only a few metres later than the cloud model, and the 5 m gap is about one sd). With the
-  3-consecutive-frame confirmation the gap widens to about 8 m (53 m vs 45 m), nearer to the thesis
-  direction but still far from 38 m. The device tier (about 20 m) was not run (TODO, waits for Orin profiling).
-- Speed error: edge MAE 0.21 m/s, cloud 0.33 m/s. The thesis expected edge about 2x cloud and about 1 m/s;
-  here edge is not worse than cloud and both are well below 1 m/s. The difference between tiers is not
-  significant with 5 reps (sd 0.11 to 0.21).
-- Where the error comes from: between about 20 m and 50 m the error is 0.1 m/s for both tiers. Below
-  20 m it grows (cloud 1.1 m/s, edge 0.5 m/s, a few outlier depths) because RGB and depth are captured
-  one sim tick apart (the depth frame is the next frame in 95% of sent frames, +0.033 s; 4.6% of sent frames have no depth within +-1 frame and yield no position), so the central region of the
-  box can fall on background when the target is large and close. This is a property of the specified method and
-  the async world, not tuned away.
-- Detection range is set mostly by target size in pixels (800 px wide, FOV 90: a car is about 6 px wide at
-  140 m and about 15 px at 55 m), so both models first detect at 45 to 60 m; the first-detection spread
-  across reps (sd 4 to 5 m) is the same size as the tier difference.
+| | earlier cloud | now cloud | earlier edge | now edge |
+|---|---|---|---|---|
+| first detection (m) | 56.2 +- 3.9 | 57.2 +- 1.2 | 51.8 +- 5.0 | 55.9 +- 3.2 |
+| confirmed detection (m) | 53.3 +- 3.5 | 54.7 +- 0.5 | 45.2 +- 2.3 | 46.7 +- 7.0 |
+| speed MAE (m/s) | 0.33 +- 0.21 | 0.38 +- 0.20 | 0.21 +- 0.11 | 0.23 +- 0.13 |
+| MAE 10-20 m (m/s) | 1.14 | 1.00 | 0.48 | 0.51 |
+| MAE 20-50 m (m/s) | about 0.1 | 0.16-0.24 | about 0.1 | 0.10-0.13 |
+| target speed mean abs dev (m/s) | 0.052 | 0.112 | 0.051 | 0.089 |
+
+Reading: the near-range (<20 m) speed error did NOT disappear with matched frames (1.0 vs 1.1 m/s cloud,
+0.5 vs 0.5 edge), so the RGB/depth offset was not its main cause. The earlier positive bias at 10-20 m for
+cloud (+0.9 m/s) is now +0.3. The remaining near-range error looks like a property of the method: the ray
+through the box centre hits different parts of the car as it gets close and the camera looks down on it
+(mean estimated point height rises from 1.15-1.2 m at > 30 m to 1.4 m at 10-20 m, lateral scatter doubles),
+so the surface point drifts along the car. No outlier rejection was added. Detection results are unchanged
+within noise. Target speed enforcement is a little worse (mean abs dev 0.09-0.11 m/s, max about 1.2 m/s, vs
+0.05 and 0.6), probably because the 3090 Ti is shared with other CARLA servers and server ticks got longer;
+sim/wall stayed 1.00 +- 0.002.

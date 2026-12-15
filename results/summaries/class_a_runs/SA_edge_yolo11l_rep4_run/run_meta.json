@@ -13,7 +13,7 @@
  "network": "none",
  "emulated": false,
  "git": {
-  "hash": "3802ff09e060f4b8e52930cce46fb3b6dba07a33",
+  "hash": "0af29bac9b6d8de02368dcb456e2c26e86e3f57a",
   "dirty": false
  },
  "end_reason": "reached_end_distance",
@@ -21,7 +21,7 @@
   "image": "carlasim/carla:0.9.15",
   "port": 2200,
   "flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",
-  "settings": "WorldSettings(synchronous_mode=False,no_rendering_mode=False,fixed_delta_seconds=6.98143e-274,substepping=True,max_substep_delta_time=0.01,max_substeps=10,max_culling_distance=0,deterministic_ragdolls=True)"
+  "settings": "WorldSettings(synchronous_mode=False,no_rendering_mode=False,fixed_delta_seconds=9.04738e+121,substepping=True,max_substep_delta_time=0.01,max_substeps=10,max_culling_distance=0,deterministic_ragdolls=True)"
  },
  "gpus": {
   "carla": "device=0 (RTX 3090 Ti)",
