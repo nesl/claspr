@@ -1,0 +1,100 @@
+"""Arbiter: phase -> deadline -> decision table -> switching manager, with per-tick logging."""
+import time
+from typing import Dict, Optional
+
+from runners.sd.arbiter_log import ArbiterLogger
+from runners.sd.deadline import DeadlineParams, deadline_ms
+from runners.sd.network import NetworkState
+from runners.sd.phases import PhaseDetector, PhaseInputs
+from runners.sd.switching import SwitchManager, key_of
+
+
+class Arbiter:
+    def __init__(self, detector: PhaseDetector, table, manager: SwitchManager, net: NetworkState,
+                 deadline_params: Dict[str, DeadlineParams] = None, next_phase: Dict[str, str] = None,
+                 logger: Optional[ArbiterLogger] = None, sticky=True, prewarm=True):
+        self.det, self.table, self.mgr, self.net = detector, table, manager, net
+        self.dp = deadline_params or {}
+        self.next_phase = next_phase or {}
+        self.log = logger
+        self.sticky, self.prewarm = sticky, prewarm
+        self.phase = None
+        self.choice = None
+        self.n = 0
+        self._dropped = 0
+        self._held = 0
+
+    def set_network(self, net: NetworkState):
+        self.net = net
+
+    def _params(self, phase):
+        return self.dp.get(phase) or self.dp.get("*") or DeadlineParams()
+
+    def decide(self, x: PhaseInputs, now):
+        """Phase + deadline + choice, and request the switch. Returns (phase, deadline_ms, choice)."""
+        phase = self.det.update(x)
+        changed = phase != self.phase
+        dl = deadline_ms(x.gap_m, x.ego_speed, x.target_speed, self._params(phase))
+        c = self.table.lookup(phase, self.net, dl)
+        if c is not None:
+            keep = False
+            if self.sticky and not changed and self.choice is not None:
+                cur = self.table.predict_ms(self.choice.rung, self.choice.placement, self.net)
+                keep = cur is not None and cur <= dl      # current choice still meets the deadline: stay
+            if keep:
+                c = self.choice
+            else:
+                self.mgr.request(key_of(c.rung, c.placement), now,
+                                 reason="phase:%s" % phase if changed else "deadline")
+                self.choice = c
+        if changed and self.prewarm and self.next_phase.get(phase):
+            nxt = self.next_phase[phase]
+            nc = self.table.lookup(nxt, self.net, self._params(nxt).d_max_ms)
+            if nc is not None:
+                self.mgr.prewarm(key_of(nc.rung, nc.placement), now)
+        self.phase = phase
+        return phase, dl, c, changed
+
+    def _e2e(self, actual_ms, key):
+        """Measured model latency + client overhead + network RTT p90 (remote placements only)."""
+        remote = self.table.placements[key.split("@")[1]].link == "remote"
+        return actual_ms + self.table.d["overhead_ms"] + (self.net.rtt_p90_ms if remote else 0.0)
+
+    def step(self, x: PhaseInputs, now, frame=None, frame_id=-1, wall=None):
+        """One control tick: decide, route/infer the frame (if given), log. Returns the log row."""
+        phase, dl, c, changed = self.decide(x, now)
+        action, actual, key = "none", None, None
+        if frame is not None:
+            res = self.mgr.infer(frame, frame_id, now)
+            action, key = res.action, res.key
+            if res.action == "infer":
+                actual = res.latency_ms
+                if not res.ok:
+                    action = "error" if not res.stale else "stale"
+            elif res.action == "drop":
+                self._dropped += 1
+            elif res.action == "hold":
+                self._held += 1
+        self.mgr.tick(now)
+        pred = None
+        if key:
+            rung, pl = key.split("@")
+            pred = self.table.predict_ms(rung, pl, self.net)
+        p = self.mgr.pending
+        row = {
+            "tick": self.n, "sim_time": x.t, "wall_time": wall if wall is not None else time.time(),
+            "frame_id": frame_id, "phase": phase, "phase_changed": changed, "ego_speed": x.ego_speed,
+            "gap_m": x.gap_m, "ttc_s": x.ttc_s, "deadline_ms": dl, "net": self.net.name,
+            "net_rtt_p90_ms": self.net.rtt_p90_ms,
+            "rung": c.rung if c else None, "placement": c.placement if c else None,
+            "choice_source": c.source if c else None, "choice_feasible": c.feasible if c else None,
+            "action": action, "pred_p90_ms": pred, "actual_ms": actual,
+            "deadline_met": None if actual is None else self._e2e(actual, key) <= dl,
+            "switch_pending": p is not None, "switch_to": p.to_key if p else None,
+            "frames_dropped_cum": self._dropped, "frames_held_cum": self._held,
+        }
+        self.n += 1
+        if self.log:
+            self.log.tick(row)
+            self.log.switches(self.mgr.events)
+        return row

@@ -1,0 +1,163 @@
+"""Decision table: (phase, network state, deadline) -> (rung, placement), plus the feasibility rule.
+
+Feasibility of a candidate (rung, placement) under deadline D:
+    pred_ms = lat_p90(rung, placement) * safety + rtt_p90(network, placement) + overhead_ms(placement)  <=  D
+rtt is 0 for placements with link: local. overhead_ms covers client JPEG/encode, (de)serialisation and
+frame-age-at-send (client side), default from `defaults.overhead_ms`.
+Choice: most accurate feasible candidate (accuracy metric per phase). Candidates within `acc_tie_eps` of the best
+accuracy are tie-broken by cost (gpu_mem_mb/1000 * placement.cost_factor, a PLACEHOLDER for energy/GPU cost),
+then by lower predicted latency. If nothing is feasible the fastest candidate is returned with feasible=False.
+
+Explicit rows (YAML `rows:`) are matched first-to-last on phase, network, deadline_ms [lo, hi); a matching row
+is accepted only if its choice is feasible when `validate_rows` is on, otherwise the computed choice is used
+(source = "computed_fallback"). With no matching row the computed choice is used (source = "computed").
+"""
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+import yaml
+
+from runners.sd.network import NetworkState
+from runners.sd.profile import ProfileSource
+
+
+@dataclass
+class Placement:
+    name: str
+    link: str = "local"            # local | remote
+    cost_factor: float = 1.0       # placeholder energy/GPU cost multiplier
+    enabled: bool = True
+    source: str = "a6000"          # profile source: a6000 | orin
+    fallback_scale: Optional[float] = None
+    extras_scale: float = 1.0      # latency multiplier for rungs given in YAML extras (Orin emulation)
+    port: Optional[int] = None
+
+
+@dataclass
+class Choice:
+    rung: str
+    placement: str
+    pred_ms: float
+    feasible: bool
+    accuracy: float
+    cost: float
+    source: str                    # row:<i> | computed | computed_fallback | none
+
+
+@dataclass
+class Row:
+    phase: str = "*"
+    network: str = "*"
+    deadline_ms: tuple = (0.0, float("inf"))
+    rung: str = ""
+    placement: str = ""
+
+    def matches(self, phase, net_name, deadline):
+        return (self.phase in ("*", phase) and self.network in ("*", net_name)
+                and self.deadline_ms[0] <= deadline < self.deadline_ms[1])
+
+
+class DecisionTable:
+    def __init__(self, profiles: ProfileSource, placements: Dict[str, Placement], rows: List[Row] = None,
+                 defaults: dict = None, phase_accuracy: dict = None, rung_allow: dict = None):
+        self.profiles = profiles
+        self.placements = placements
+        self.rows = rows or []
+        d = {"overhead_ms": 12.0, "safety": 1.0, "acc_tie_eps": 0.02, "validate_rows": True,
+             "accuracy_metric": "det_rate_visible"}
+        d.update(defaults or {})
+        self.d = d
+        self.phase_accuracy = phase_accuracy or {}   # phase -> {rung: acc} overrides (priors)
+        self.rung_allow = rung_allow or {}           # phase -> list of rungs allowed in that phase
+
+    # ---- construction -------------------------------------------------------------------------
+    @classmethod
+    def from_yaml(cls, path_or_dict, summaries_dir, base_dir=None):
+        cfg = path_or_dict
+        if isinstance(path_or_dict, str):
+            with open(path_or_dict) as fh:
+                cfg = yaml.safe_load(fh)
+        cfg = cfg.get("decision_table", cfg)
+        pl = {k: Placement(name=k, **v) for k, v in cfg["placements"].items()}
+        ps = ProfileSource.from_dir(
+            summaries_dir, {k: {"source": v.source, "fallback_scale": v.fallback_scale, "extras_scale": v.extras_scale} for k, v in pl.items()},
+            extras=cfg.get("rungs", []))
+        rows = []
+        for r in cfg.get("rows", []):
+            r = dict(r)
+            if "deadline_ms" in r:
+                r["deadline_ms"] = tuple(float(x) for x in r["deadline_ms"])
+            rows.append(Row(**r))
+        return cls(ps, pl, rows, cfg.get("defaults"), cfg.get("phase_accuracy"), cfg.get("rung_allow"))
+
+    # ---- evaluation ---------------------------------------------------------------------------
+    def predict_ms(self, rung, placement, net: NetworkState):
+        p = self.profiles.get(rung, placement)
+        pl = self.placements[placement]
+        if p is None or not pl.enabled:
+            return None
+        rtt = net.rtt_p90_ms if pl.link == "remote" else 0.0
+        return p.lat_p90_ms * self.d["safety"] + rtt + self.d["overhead_ms"]
+
+    def accuracy(self, rung, placement, phase):
+        ov = self.phase_accuracy.get(phase, {}).get(rung)
+        if ov is not None:
+            return ov
+        p = self.profiles.get(rung, placement)
+        return p.accuracy.get(self.d["accuracy_metric"], 0.0) if p else 0.0
+
+    def cost(self, rung, placement):
+        p = self.profiles.get(rung, placement)
+        return (p.gpu_mem_mb / 1000.0 if p else 0.0) * self.placements[placement].cost_factor
+
+    def candidates(self, phase, net):
+        out = []
+        for (rung, pl) in self.profiles.profiles:
+            allow = self.rung_allow.get(phase)
+            if allow and rung not in allow:
+                continue
+            pred = self.predict_ms(rung, pl, net)
+            if pred is None:
+                continue
+            out.append(Choice(rung, pl, pred, True, self.accuracy(rung, pl, phase), self.cost(rung, pl), "computed"))
+        return out
+
+    def compute(self, phase, net, deadline_ms) -> Optional[Choice]:
+        cands = self.candidates(phase, net)
+        if not cands:
+            return None
+        feas = [c for c in cands if c.pred_ms <= deadline_ms]
+        if not feas:
+            c = min(cands, key=lambda c: c.pred_ms)
+            c.feasible, c.source = False, "computed"
+            return c
+        best = max(c.accuracy for c in feas)
+        top = [c for c in feas if c.accuracy >= best - self.d["acc_tie_eps"]]
+        return min(top, key=lambda c: (c.cost, c.pred_ms))
+
+    def lookup(self, phase, net: NetworkState, deadline_ms) -> Optional[Choice]:
+        for i, r in enumerate(self.rows):
+            if r.matches(phase, net.name, deadline_ms):
+                pred = self.predict_ms(r.rung, r.placement, net)
+                ok = pred is not None and pred <= deadline_ms
+                if ok or (pred is not None and not self.d["validate_rows"]):
+                    return Choice(r.rung, r.placement, pred, ok, self.accuracy(r.rung, r.placement, phase),
+                                  self.cost(r.rung, r.placement), "row:%d" % i)
+                c = self.compute(phase, net, deadline_ms)
+                if c:
+                    c.source = "computed_fallback"
+                return c
+        return self.compute(phase, net, deadline_ms)
+
+    def compile_rows(self, phases, nets, deadlines):
+        """Materialise the computed choice on a grid as explicit rows (for review/inspection)."""
+        out = []
+        edges = sorted(deadlines)
+        for ph in phases:
+            for n in nets:
+                for lo, hi in zip([0.0] + edges, edges + [float("inf")]):
+                    c = self.compute(ph, n, lo if lo > 0 else (edges[0] / 2))
+                    if c:
+                        out.append({"phase": ph, "network": n.name, "deadline_ms": [lo, hi],
+                                    "rung": c.rung, "placement": c.placement, "feasible": c.feasible})
+        return out

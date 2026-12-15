@@ -1,4 +1,92 @@
-# Composite scenario: placeholder.
+# Composite scenario SD: one drive, three phases, one arbiter choosing rung + placement per phase.
+# Single map (Town01), one straight road, no world reload. Geometry read from the Town01 OpenDRIVE shipped in
+# carlasim/carla:0.9.15 (road 8: reference line x = 394.3, y from 318.5 down to 9.7 in CARLA coordinates,
+# 309 m, straight apart from two arcs shorter than 1 m, lane width 4 m, lane -1 centre x = 396.3 (ego lane,
+# SC spawns here), lane +1 centre x = 392.3 (oncoming)). NOT yet confirmed with the CARLA map API (see docs/sd_design.md).
 name: SD
-description: TBD
-status: placeholder
+description: Follow a leader, avoid a static obstacle, then watch an approaching vehicle from a slow-zone station; arbiter picks rung and placement per phase.
+status: draft          # geometry provisional, arbiter dry run only
+carla: {map: Town01, weather: {cloudiness: 0, precipitation: 0, wind: 0, sun_altitude: 75, sun_azimuth: 0}}
+timing: async          # as SB/SA; the arbiter runs in the client loop
+road: {x_lane_minus1: 396.3, x_lane_plus1: 392.3, y_start: 318.5, y_end: 9.7, heading_yaw_ego: -90.0}
+ego: {blueprint: vehicle.lincoln.mkz_2017, spawn: {x: 396.3, y: 312.0, z: 0.3, yaw: -90}}
+camera: {type: rgb, width: 800, height: 600, fov: 60, fps: 10, pose: {x: 2.5, y: 0.0, z: 1.8, pitch: -10}}
+phases:                # scripted event order; `zone` is the context prior handed to the phase detector
+  - name: follow
+    zone: follow
+    expect: FOLLOW
+    leader: {blueprint: vehicle.nissan.patrol, ahead_m: 30.0, speed_mps: 5.0, physics: false, remove_at_y: 240.0}
+    ego_target_speed_mps: 10.0
+    ends: leader removed (stands in for the leader turning off at a side street)
+  - name: obstacle
+    zone: hazard
+    expect: EMERGENCY
+    obstacle: {blueprint: vehicle.tesla.model3, x: 396.3, y: 150.0, z: 0.1, yaw: -90, physics: false}   # SB obstacle, same lane
+    ego_cruise_speed_mps: 14.0          # after the leader is gone (about 31 mph; SB runs 20-60 mph)
+    brake: {target_decel: 7.0, max_decel: 7.3, kp: 0.2, max_ramp: 0.05}     # SB audi.tt values
+    ends: ego speed < 0.1 for 2 s, then the obstacle is destroyed (Ch3 destroyed it on the brake command)
+  - name: surveil
+    zone: surveil
+    expect: SURVEIL
+    ego_creep_speed_mps: 2.5
+    station: {y: 135.0}                 # ego parks here, facing -y, camera looks down the road
+    target: {blueprint: vehicle.audi.a2, spawn: {x: 392.3, y: 12.0, z: 0.5, yaw: 90.0}, speed_mps: 10.0, end_distance_m: 10.0}   # SA target, oncoming lane, about 123 m away
+    ends: target within 10 m of the ego (3D centre distance), or max_phase_s
+max_total_s: 90
+send_policy: latest_only
+video_every_n_frames: 5
+detector:                # same detection test as SB for the hazard flag fed to the phase detector
+  classes: [car, motorcycle, bicycle, person, truck]
+  roi_center_x_px: [300, 500]
+  conf: 0.3
+
+arbiter:
+  net_default: wifi
+  deadline:                              # DeadlineParams per phase, formula in runners/sd/deadline.py
+    FOLLOW:    {decel: 4.0, margin_m: 5.0, alpha: 0.5, d_min_ms: 80,  d_max_ms: 500, v_eps: 0.3}
+    EMERGENCY: {decel: 6.0, margin_m: 3.0, alpha: 0.5, d_min_ms: 40,  d_max_ms: 250, v_eps: 0.3}
+    SURVEIL:   {decel: 4.0, margin_m: 5.0, alpha: 0.5, d_min_ms: 100, d_max_ms: 1000, v_eps: 0.3}
+  phase_detector:
+    ttc_enter_s: 4.0
+    ttc_exit_s: 8.0
+    gap_enter_m: 15.0
+    enter_n: 2
+    exit_hold_s: 1.0
+    min_dwell_s: 2.0
+    slow_speed_mps: 2.0
+    fast_speed_mps: 4.0
+    surveil_hold_s: 2.0
+  next_phase: {FOLLOW: EMERGENCY, EMERGENCY: SURVEIL}   # standby prewarm target on phase entry
+  switching: {k_warm: 2, gap_policy: continue_old, inflight_policy: drain, handoff_ms: 2.0, free_old_on_load: false}
+
+decision_table:
+  version: 1
+  defaults:
+    overhead_ms: 12.0          # client JPEG/encode + (de)serialisation + frame age at send; to be measured
+    safety: 1.0
+    acc_tie_eps: 0.02
+    validate_rows: true
+    accuracy_metric: det_rate_visible
+  placements:
+    device_orin:   {link: local,  cost_factor: 0.6, enabled: true, source: orin, fallback_scale: 8.0, extras_scale: 8.0}
+      # no Orin profile yet (access blocked): A6000 latency x 8 (Orin YOLO11m 72 ms padded sample vs 7 ms) -> EMULATED
+    edge_a6000:    {link: remote, cost_factor: 1.0, enabled: true, source: a6000, port: 10000}
+    cloud:         {link: remote, cost_factor: 1.5, enabled: true, source: a6000, port: 10100}
+      # E0 cloud = A6000 plus the public_cloud/5g delay profile
+  rungs:                       # rungs missing from profiling_rungs.csv, or extra fields for CSV rungs
+    - {rung: yolo11n, placements: [device_orin, edge_a6000, cloud], lat_p50_ms: 4.0, lat_p90_ms: 5.0, gpu_mem_mb: 120,
+       accuracy: {det_rate_visible: 0.12}, cold_start_ms: 630, load_ms: 1200}      # ESTIMATE, not profiled
+    - {rung: simlingo_action_only, placements: [device_orin, edge_a6000, cloud], lat_p50_ms: 97.0, lat_p90_ms: 125.0, gpu_mem_mb: 2100,
+       accuracy: {det_rate_visible: 0.0}, cold_start_ms: 1100, load_ms: 30000}     # docs/simlingo_integration.md sec 9 (75 ms model + 22 ms preprocess)
+    - {rung: yolo11m, cold_start_ms: 630}
+    - {rung: yolo11x, cold_start_ms: 630}
+  phase_accuracy:              # priors overriding the CSV accuracy where the CSV metric does not apply
+    EMERGENCY: {simlingo_action_only: 0.0, qwen3b_decision: 0.0}
+  rung_allow:                  # which rungs may be chosen in which phase
+    FOLLOW:    [yolo11n, yolo11m, yolo11x, simlingo_action_only]
+    EMERGENCY: [yolo11n, yolo11m, yolo11x, yoloworld]
+    SURVEIL:   [yolo11m, yolo11x, yoloworld, gdino_tiny, qwen3b_grounding, qwen3b_decision]
+  rows:                        # explicit rows, matched first to last; unmatched cases use the computed choice
+    - {phase: EMERGENCY, network: "*", deadline_ms: [0, 60],   rung: yolo11n, placement: device_orin}
+    - {phase: EMERGENCY, network: wifi, deadline_ms: [60, 250], rung: yolo11x, placement: edge_a6000}
+    - {phase: SURVEIL,   network: "*", deadline_ms: [0, 1e9],   rung: gdino_tiny, placement: edge_a6000}
