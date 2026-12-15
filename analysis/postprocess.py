@@ -201,5 +201,14 @@ def postprocess(out, scn, video_every=5):
     except Exception as e:  # video is best-effort
         summary["video_error"] = str(e)
 
+    # ---- phantom brake (rule A: a firing-set frame has no GT-matching detection), see analysis/phantom.py ----
+    try:
+        from analysis import phantom
+        _m, _fr, ph = phantom.run_phantom(out)
+        if ph:
+            summary.update({"phantom_brake": ph["phantom_nomatch"], "phantom_n_fire_matched": ph["n_fire_matched"],
+                            "phantom_n_fire_unmatched": ph["n_fire_unmatched"]})
+    except Exception as e:                          # needs run_meta.json, frames.csv, server_frames.csv
+        summary["phantom_error"] = str(e)
     json.dump(summary, open(os.path.join(out, "summary.json"), "w"), indent=1)
     return summary

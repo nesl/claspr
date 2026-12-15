@@ -19,6 +19,7 @@ import re
 
 import numpy as np
 
+from analysis import phantom as PH
 from runners.trigger import Trigger
 
 RULES = [(3, 0.3), (3, 0.5), (2, 0.3), (2, 0.5), (1, 0.5)]   # (k, W); (3, 0.3) is the rule the screen2 runs used
@@ -74,6 +75,7 @@ def process_run(d, rules=RULES):
     stop_gap = ev["stopped"].get("bumper_gap_m")
     if stop_gap is None:
         stop_gap = sm.get("stop_bumper_gap_m")
+    th = {x["frame_id"]: x["true_hit"] for x in PH.run_frames(d)[1]}
     seq = [(i, f(fr[i]["capture_wall"]), sv[i]["hit"] == "1") for i in sorted(sv) if i in fr and i <= trig_fid]
     out = []
     for k, W in rules:
@@ -91,7 +93,7 @@ def process_run(d, rules=RULES):
         ys, gap = est_stop(y_b, y_logged, y_stop, obs_y, stop_gap)
         row.update({"censored": 0, "fire_frame": fid, "first_det_frame": first, "first_det_m": f(fr[first]["capture_y"]) - obs_y,
                     "brake_rx_m": y_b - obs_y, "t_det_to_brake_s": t_b - f(fr[first]["capture_wall"]),
-                    "stop_m_est": ys - obs_y, "stop_gap_est": gap, "collided_est": int(gap < 0), "unsafe_est": int(gap < 5)})
+                    "phantom_A": int(PH.phantom_flags(hits, th)["phantom_nomatch"]), "stop_m_est": ys - obs_y, "stop_gap_est": gap, "collided_est": int(gap < 0), "unsafe_est": int(gap < 5)})
         out.append(row)
     return meta, out
 
@@ -156,7 +158,7 @@ def main():
     groups = {}
     for o in rows:
         groups.setdefault((o["obstacle"], o["speed"], o["cfg"], o["network"], o["k"], o["W"]), []).append(o)
-    cols = ["first_det_m", "brake_rx_m", "t_det_to_brake_s", "stop_m_est", "collided_est", "unsafe_est"]
+    cols = ["first_det_m", "brake_rx_m", "t_det_to_brake_s", "stop_m_est", "collided_est", "unsafe_est", "phantom_A"]
     res = []
     for key in sorted(groups, key=lambda k: (k[0] != "car", k[1], k[2] != "device", k[3], k[4], k[5])):
         g = [x for x in groups[key] if not x["censored"]]
@@ -181,11 +183,11 @@ def main():
          "re-simulated. Live validation: see the section at the end. Tiers: device = padded YOLO11m, cloud = YOLO11x. "
          "Pedestrian collision here is est. stop gap < 0.", ""]
     for ob in ("car", "person"):
-        L += ["## " + ob, "", "| mph | tier | net | k | W (s) | first det (m) | brake rx (m) | det to brake (s) | stop (m, est) | collision (est) | unsafe (est) |", "|" + "---|" * 11]
+        L += ["## " + ob, "", "| mph | tier | net | k | W (s) | first det (m) | brake rx (m) | det to brake (s) | stop (m, est) | collision (est) | unsafe (est) | phantom A rate |", "|" + "---|" * 12]
         for r in [x for x in res if x["obstacle"] == ob]:
-            L.append("| %d | %s | %s | %d | %.1f | %.1f | %.1f (%.1f) | %.2f | %.1f (%.1f) | %.2f | %.2f |" % (
+            L.append("| %d | %s | %s | %d | %.1f | %.1f | %.1f (%.1f) | %.2f | %.1f (%.1f) | %.2f | %.2f | %.2f |" % (
                 r["speed_mph"], r["tier"], r["network"], r["k"], r["W_s"], r["first_det_m_mean"], r["brake_rx_m_mean"], r["brake_rx_m_sd"],
-                r["t_det_to_brake_s_mean"], r["stop_m_est_mean"], r["stop_m_est_sd"], r["collided_est_mean"], r["unsafe_est_mean"]))
+                r["t_det_to_brake_s_mean"], r["stop_m_est_mean"], r["stop_m_est_sd"], r["collided_est_mean"], r["unsafe_est_mean"], r["phantom_A_mean"]))
         L.append("")
     L += live_section(a.live_root, res)
     open(a.out_prefix + ".md", "w").write("\n".join(L))

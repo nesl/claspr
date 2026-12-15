@@ -1,0 +1,42 @@
+{
+ "car": {
+  "type_id": "vehicle.tesla.model3",
+  "location": [
+   0.029218750074505806,
+   0.0,
+   0.7358605265617371
+  ],
+  "extent": [
+   2.3958897590637207,
+   1.081725001335144,
+   0.7438300251960754
+  ]
+ },
+ "person": {
+  "type_id": "walker.pedestrian.0001",
+  "location": [
+   0.0,
+   0.0,
+   0.93
+  ],
+  "extent": [
+   0.18767888844013214,
+   0.18767888844013214,
+   0.9300000071525574
+  ],
+  "note": "CARLA reports location z=0 for walkers, but the actor origin is at the feet: box centre z = extent z (validated: projected box matches YOLO person boxes)"
+ },
+ "bike": {
+  "type_id": "vehicle.kawasaki.ninja",
+  "location": [
+   0.0,
+   7.629394360719743e-08,
+   0.7688607573509216
+  ],
+  "extent": [
+   1.021842122077942,
+   0.3984561562538147,
+   0.761595606803894
+  ]
+ }
+}

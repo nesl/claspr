@@ -62,13 +62,19 @@ def main():
         r["pre_p50"] = float(np.median(col(sf, "preprocess_ms"))) if col(sf, "preprocess_ms") else None
         r["model_p50"] = float(np.median(col(sf, "model_ms"))) if col(sf, "model_ms") else None
         r["total_p50"] = float(np.median(col(sf, "total_ms"))) if col(sf, "total_ms") else None
+        try:
+            from analysis import phantom
+            ph = phantom.run_phantom(d)[2]
+            r["phantom_A"] = None if ph is None else float(ph["phantom_nomatch"])
+        except Exception:
+            r["phantom_A"] = None
         r["n_hit"] = int(sum(col(sf, "hit")))
         k = (meta["model"], int(meta["speed_mph"]), meta["obstacle"], meta["tier"], meta["network"], meta.get("trigger_k", 2))
         groups.setdefault(k, []).append(r)
     keys = ["first_detection_distance_m", "brake_received_distance_m", "stop_distance_m", "collided", "stop_in_unsafe_zone",
             "impact_speed_mps", "e2e_ms_p50", "e2e_ms_p90", "pre_p50", "model_p50", "total_p50", "server_queue_wait_ms_p90",
             "delay_up_ms_mean", "delay_down_ms_mean", "frames_dropped", "frames_sent", "frames_captured", "braked",
-            "cap_fired", "n_hit", "min_bumper_gap_m"]
+            "cap_fired", "n_hit", "phantom_A", "min_bumper_gap_m"]
     rows = []
     order = {"yoloworld": 0, "gdino_tiny": 1, "qwen3b_grounding": 2}
     for k in sorted(groups, key=lambda k: (order.get(k[0], 9), k[2] != "car", k[1], k[3], k[4], k[5])):
@@ -92,16 +98,16 @@ def main():
          "`--pad-file` for Orin samples). Distances: m before the obstacle (positive); brake rx / stop are averaged over runs that "
          "braked (braked = fraction of runs where the brake command arrived). Per-run cap 150 s (cap = runs ended by it). "
          "Stages are server medians: preprocess, model (prefill + decode for the VLM), total including the 13 ms parity sleep. "
-         "Means (sd) over reps.", ""]
-    L += ["| rung | mph | obstacle | placement | net | k | n | braked | first det (m) | brake rx (m) | stop (m) | collision | unsafe stop | e2e p50/p90 (ms) | pre / model / total p50 (ms) | queue p90 (ms) | dropped / sent | cap |",
-          "|" + "---|" * 18]
+         "Means over reps. phantom A rate = share of braked runs whose firing frames include one with no IoU>=0.3 GT match (analysis/phantom.py; details in phantom_brake.md).", ""]
+    L += ["| rung | mph | obstacle | placement | net | k | n | braked | first det (m) | brake rx (m) | stop (m) | collision | unsafe stop | e2e p50/p90 (ms) | pre / model / total p50 (ms) | queue p90 (ms) | dropped / sent | cap | phantom A rate |",
+          "|" + "---|" * 19]
     for r in rows:
-        L.append("| %s | %d | %s | %s | %s | %d | %d | %s | %s | %s | %s | %s | %s | %s / %s | %s / %s / %s | %s | %s / %s | %s |" % (
+        L.append("| %s | %d | %s | %s | %s | %d | %d | %s | %s | %s | %s | %s | %s | %s / %s | %s / %s / %s | %s | %s / %s | %s | %s |" % (
             r["rung"], r["speed_mph"], r["obstacle"], r["tier"], r["network"], r["k"], r["n"], fmt(r["braked_mean"], 2),
             fmt(r["first_detection_distance_m_mean"]), fmt(r["brake_received_distance_m_mean"]), fmt(r["stop_distance_m_mean"]),
             fmt(r["collided_mean"], 2), fmt(r["stop_in_unsafe_zone_mean"], 2), fmt(r["e2e_ms_p50_mean"], 0), fmt(r["e2e_ms_p90_mean"], 0),
             fmt(r["pre_p50_mean"], 0), fmt(r["model_p50_mean"], 0), fmt(r["total_p50_mean"], 0), fmt(r["server_queue_wait_ms_p90_mean"], 0),
-            fmt(r["frames_dropped_mean"], 0), fmt(r["frames_sent_mean"], 0), fmt(r["cap_fired_mean"], 2)))
+            fmt(r["frames_dropped_mean"], 0), fmt(r["frames_sent_mean"], 0), fmt(r["cap_fired_mean"], 2), fmt(r["phantom_A_mean"], 2)))
     open(a.out_prefix + ".md", "w").write("\n".join(L) + "\n")
     print(len(rows), "groups")
 
