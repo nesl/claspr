@@ -7,7 +7,6 @@ GPU memory: nvidia-smi does not report on Jetson; gpu_mem_torch_peak_mb is torch
 Power is the sum of the tegrastats rails VDD_GPU_SOC + VDD_CPU_CV + VIN_SYS_5V0; means include the model-load phase. Idle (10 s before each run): about 9.7 W, GPU 42 C.
 Detection parity with flash on 248 frames (match = IoU>=0.5, same class, conf>0.3): YOLO11m torch fp32 99.4 %, fp16 99.4 %, TRT FP16 96.0 % (mean conf diff 0.06; static letterbox vs rectangular inference), YOLO11n TRT 88 %, YOLO-World 100 %, GDINO 96 %, Qwen decision same yes/no on 98 % of frames.
 Raw per-rung files: results/summaries/orin_profiling/<rung>/. Latency samples: configs/latency/orin_*.txt (PROVENANCE.md).
-# Jetson AGX Orin profiling (batch 1, same saved frames as flash 4c)
 
 ## Latency (ms) from the 200-frame sample after warm-up
 

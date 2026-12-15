@@ -1,10 +1,37 @@
-# Orin report: blocked at access
+# Orin report
 
-Status: no Orin work done. SSH to 172.17.13.100 is refused.
+Access works (nesl@172.17.13.100 with flash's key). Everything below is measured on the real Jetson AGX Orin dev kit (L4T R36.5, JetPack 6.x, CUDA 12.6, TensorRT 10.3, power mode MAXN unchanged, GPU 1300.5 MHz). Details: docs/orin_bringup.md; tables: results/summaries/orin_profiling.md/.csv and orin_sb_device.md/.csv; latency samples: configs/latency/orin_*.txt (PROVENANCE.md).
 
-- No Host entry for the Orin in ~/.ssh/config.
-- Keys on flash (id_ed25519, fmnet_ed25519, cadet_*) are not accepted. The server offers only publickey and password.
-- Users tried with BatchMode: pragya and nesl (nesl@172.17.13.100 appears in shell history). Both give "Permission denied (publickey,password)".
-- Password auth is not attempted (rules).
+## Offline profiling (same 248 frames as flash 4c, batch 1), total p50 / p95 / p99 in ms and Orin/flash p50 ratio
 
-Needed from the user: either append a flash public key (~/.ssh/id_ed25519.pub) to the Orin account's authorized_keys, or give the correct username plus a key to use. Then the full brief can proceed.
+| rung | runtime | p50 / p95 / p99 | ratio |
+|---|---|---|---|
+| YOLO11n | TensorRT FP16 (engine built on Orin) | 7.9 / 8.9 / 9.1 | 1.4x |
+| YOLO11m | TensorRT FP16 | 11.7 / 12.6 / 12.9 | 1.7x |
+| YOLO11m | torch fp16 / fp32 | 29.2 / 28.0 | 4.2x / 4.0x |
+| YOLO-World yolov8x-worldv2 | torch fp32 (x fits) | 44.0 / 45.5 / 45.6 | 3.3x |
+| Grounding DINO tiny | HF fp32 | 590 / 594 / 598 | 3.6x |
+| Qwen2.5-VL-3B decision | vLLM 0.20 bf16, no quantisation | 508 / 511 / 512 (TTFT 427 + decode 38) | 2.9x |
+| Qwen2.5-VL-3B grounding | same | 10269 / 10275 / 10276 (TTFT 427 + decode 9800, 216 tokens) | 3.3x |
+| SimLingo action-only (model call only) | torch 2.11 bf16 eager / merged LoRA + sdpa | 299 / 151 | 4.2x / 3.8x |
+
+Power (rail sum, includes load phase) and GPU temperature: YOLO TRT 15 to 18 W and 46 C; YOLO-World 22 W / 53 C; GDINO, Qwen, SimLingo 30 to 41 W (max 43 to 53 W) / 54 to 62 C (max 65). Idle about 9.7 W / 42 C. No thermal throttling seen (GPU clock stayed 1300.5 MHz).
+
+## Real Orin as the SB device tier (YOLO11m TRT on the Orin, CARLA + client on flash, 40 mph car, 5 reps)
+
+| | real Orin TRT | padded emulation (72 ms) | cloud A6000 |
+|---|---|---|---|
+| e2e p50 (ms) | 33.2 | 72.8 | 31.9 |
+| first detection / brake received / stop (m) | 94.3 / 90.0 / 72.0 | 91.8 / 83.9 / 65.8 | 99.3 / 92.9 / 75.1 |
+| frames sent / dropped | 84 / 39 | 66 / 59 | 90 / 31 |
+
+The Ch3 72 ms Orin samples are not reproduced by a TRT FP16 engine (about 18 ms server time without the 13 ms sleep); use configs/latency/orin_yolo11m_trt_server_time_ms.txt for device emulation. Other cells (60 mph car, 20 mph person, wifi, 5g) in orin_sb_device.md: no collision in 35 runs.
+
+## Decisions, caveats, anomalies
+* Orin root has only 2.3 GB free: no jetson-containers; the unmodified venv of another study (torch 2.11, vLLM 0.20) is used read-only with our pip --target libs; large weights are in RAM tmpfs that something else on the Orin wipes periodically (frames were moved to disk).
+* GPU memory is not available from nvidia-smi on Jetson (torch peak and tegrastats RAM only). TRT engine sizes: n 8 MB, m 40 MB.
+* Qwen grounding latency sample is 125 (not 200) frames (45 min per run on the Orin); SimLingo uses saved real model inputs (3 dumps) and excludes image preprocessing and torch.compile.
+* Real SB runs were done without the A6000 lock (lead's instruction; inference on the Orin). e2e on these runs is model-based (clocks not synchronised); the client-clock trigger e2e (about 33 ms) agrees.
+* YOLO11n TRT detections match flash on 88 % of boxes, YOLO11m TRT 96 % (FP16, static letterbox); torch and YOLO-World match 99 to 100 %.
+* Not done: SimLingo closed-loop on the Orin, torch.compile on the Orin, jetson-containers images, TensorRT for YOLO-World / other rungs, Qwen quantisation (AWQ/GGUF) runs.
+* Phantom-brake metric: not computed by me (run dirs contain the standard files, including frames for the 40 mph car none cell with --save-frames in results/real_screen/frames).

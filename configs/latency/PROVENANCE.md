@@ -19,7 +19,7 @@ distribution over runs, not over frames.
 
 ## Real Orin measurements (2026-12-15, Jetson AGX Orin dev kit, L4T R36.5 / JetPack 6.x, MAXN, GPU 1300.5 MHz)
 
-Files `orin_<rung>_ms.txt` (one value per line, ms). Source: `runners/orin/profile_orin.py` on the Orin
+Files `orin_<rung>_ms.txt` (one value per line, ms). Source (except where stated): `runners/orin/profile_orin.py` on the Orin
 (driver `runners/orin/run_one.sh`), batch 1, the same saved SB frames as the flash profiling
 (cloud-none rep1 + device-none rep1, 40 mph car, screen2; 200 frames sampled evenly across both runs
 after 10 warm-up calls). Raw data in `results/summaries/orin_profiling/` (see `docs/orin_bringup.md`).
@@ -34,7 +34,8 @@ For VLM rungs the value is the whole request (prefill + decode). SimLingo files 
 
 | file | n | runtime / precision |
 |---|---|---|
-| `orin_yolo11m_trt_server_time_ms.txt` | 200 | ultralytics + TensorRT 10.3 engine built on the Orin, FP16, 640 static |
+| `orin_yolo11m_trt_server_time_ms.txt` | 370 | REAL SERVER, 4 runs of `runners/orin/server_orin.py` (40 mph car, none, reps 1-4, first frame of each run dropped): per frame `total_ms - extra_ms` = t_start (frame decoded, after receive) to t_reply minus the 13 ms sleep; includes unpickle of the frame, ultralytics predict (TRT FP16 engine built on the Orin), box extraction, trigger update; excludes the 13 ms sleep and network. p50 18.4, p90 19.5, p99 20.5 ms. Add 13 ms for a with-sleep server time. |
+| `orin_yolo11m_trt_ms.txt` | 200 | profiling harness (detect() only, same frames as flash): p50 11.7 ms; the server number above is higher by unpickle + box loop + trigger (about 7 ms) |
 | `orin_yolo11n_trt_ms.txt` | 200 | same, YOLO11n |
 | `orin_yolo11m_pt16_ms.txt`, `orin_yolo11m_pt32_ms.txt`, `orin_yolo11n_pt16_ms.txt` | 200 | PyTorch 2.11 fp16 / fp32 |
 | `orin_yoloworld_x_ms.txt` | 200 | yolov8x-worldv2, PyTorch fp32 (ultralytics) |

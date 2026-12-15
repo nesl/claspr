@@ -42,7 +42,7 @@ cd ~/claspr/repo
 python -m runners.orin.build_engine yolo11n ; python -m runners.orin.build_engine yolo11m     # ~5 and ~9 min, FP16, 640, workspace 2 GB
 bash runners/orin/run_one.sh yolo11m_trt        # also yolo11n_trt, *_pt16, *_pt32, yoloworld_x, gdino_tiny
 QWEN_EAGER=0 bash runners/orin/run_one.sh qwen3b_decision --warmup 5
-QWEN_EAGER=0 bash runners/orin/run_one.sh qwen3b_grounding --warmup 3 --stride 4 --lat-n 62
+QWEN_EAGER=0 bash runners/orin/run_one.sh qwen3b_grounding --warmup 3 --stride 2 --lat-n 200   # 125 samples, about 45 min
 bash runners/orin/sl_run.sh base ; bash runners/orin/sl_run.sh merge_sdpa
 # back on flash
 rsync -a nesl@172.17.13.100:claspr/results/ results/orin_raw/ ; python -m analysis.profiling.analyze ... ; python -m runners.orin.make_summary
@@ -77,3 +77,13 @@ rsync -a nesl@172.17.13.100:claspr/results/ results/orin_raw/ ; python -m analys
 * Same frames, same prompts, same parse and same measurement points (`run_profile.py`: preprocess / model / postprocess, VLM prefill = TTFT and decode by manual engine stepping, wall_ms for the total).
 * ultralytics is 8.3.253 on both; torch is 2.11 (Orin) versus 2.2 (flash); vLLM differs (0.20 on Orin; the flash numbers came from the claspr-vlm env). The Orin YOLO TRT rows use a static 640x640 engine while the flash rows are PyTorch fp32 with rectangular 640x480 inference, so the TRT detections are not bit-identical (parity table in `orin_profiling.md`).
 * Power in the tables is the sum of the tegrastats rails VDD_GPU_SOC + VDD_CPU_CV + VIN_SYS_5V0 (the dev kit exposes no VDD_IN); it is a module-level estimate, not wall power. Means include the model-load phase of each process (up to 65 s for Qwen), so they understate the steady-state loaded power; the max column and GR3D load are the better steady-state indicators.
+
+## Real Orin as the SB device tier
+
+```
+# flash: engine already built on the Orin (build_engine.py yolo11m); copy repo to the Orin (rsync above), then
+bash runners/orin/run_real_batch.sh $PWD/results/real_screen      # 35 runs: 40/60 mph car, 20 mph person, none; 40 mph car wifi and 5g; 5 reps each
+python -m runners.orin.clockfix results/real_screen/SB/*/          # model-based e2e (clocks of flash and Orin are not synchronised)
+python -m runners.orin.sb_summary --real results/real_screen --ref /home/pragya/claspr/results --out results/summaries
+```
+`runners/orin/run_experiment_orin.py` is `runners/run_experiment.py` with the model server started over ssh on the Orin (`runners/orin/server_orin.py --weights ~/claspr/models/yolo11m_fp16_orin.engine --host 0.0.0.0 --port 10500`, tegrastats logged to `server.tegra` and copied back). It adds to `run_meta.json`: `orin` (L4T/JetPack/CUDA/TensorRT/torch versions, power mode, tegrastats summary of the server process, flash<->Orin ping RTT) and `emulated=false`. Port 10500 is reachable from flash without changes on the Orin. CARLA runs on the 3090 Ti (port 2500). Results and comparison: results/summaries/orin_sb_device.md.
