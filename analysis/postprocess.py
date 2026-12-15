@@ -73,6 +73,30 @@ def postprocess(out, scn, video_every=5):
     if "stopped" in ev:
         events["stopped"] = {**ev["stopped"], "distance_m": ev["stopped"]["y"] - obs_y}
         summary["stop_distance_m"] = ev["stopped"]["y"] - obs_y
+    # ---- time-based metrics (independent of ego speed differences) -------
+    fev = ev.get("frames", {})
+    summary.update({"send_policy": fev.get("policy"), "camera_fps": fev.get("camera_fps"),
+                    "frames_captured": fev.get("captured"), "frames_sent": fev.get("sent"),
+                    "frames_dropped": fev.get("dropped")})
+    ages = [_f(r.get("age_at_send_ms")) for r in frames.values() if r.get("age_at_send_ms") not in (None, "")]
+    summary["frame_age_at_send_ms_p50"], summary["frame_age_at_send_ms_p90"] = _pct(ages, 50), _pct(ages, 90)
+    if trig is not None and trig in frames:
+        fr = frames[trig]
+        summary["frame_age_at_actuation_ms"] = (br["wall_time"] - _f(fr["capture_wall"])) * 1000.0
+        summary["ego_speed_mph_at_trigger_frame_send"] = _f(fr["speed_mph"])
+        if "first_detection" in events:
+            fd0 = events["first_detection"]
+            summary["time_first_detection_to_brake_wall_s"] = br["wall_time"] - fd0["capture_wall"]
+            summary["time_first_detection_to_brake_sim_s"] = br["sim_time"] - fd0["capture_sim"]
+            summary["ego_speed_mph_at_first_detection"] = _f(frames[fd0["frame_id"]]["speed_mph"])
+        prev = [r for r in ticks if _f(r["wall_time"]) <= br["wall_time"] and r["bumper_gap"] != ""]
+        if prev:
+            g, v = _f(prev[-1]["bumper_gap"]), _f(prev[-1]["ego_speed"])
+            summary["bumper_gap_at_brake_m"] = g
+            summary["ttc_at_brake_s"] = g / v if v and v > 0.1 else None
+    sm = os.path.join(out, "server_meta.json")
+    if os.path.exists(sm):
+        summary["warmup_ms"] = json.load(open(sm)).get("warmup_ms")
     json.dump(events, open(os.path.join(out, "events.json"), "w"), indent=1)
 
     # ---- per-frame statistics -----------------------------------------

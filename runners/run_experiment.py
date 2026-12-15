@@ -55,6 +55,9 @@ def main():
     ap.add_argument("--server-port", type=int, default=10000)
     ap.add_argument("--model-gpu", type=int, default=1)       # nvidia-smi index (A6000)
     ap.add_argument("--pad-orin", action="store_true")        # device emulation: pad to Ch3 Orin server-time samples
+    ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
+    ap.add_argument("--camera-fps", type=float, default=None)
+    ap.add_argument("--warmup", type=int, default=None)
     ap.add_argument("--label", default="")
     ap.add_argument("--timeout-s", type=float, default=120)
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
@@ -85,7 +88,8 @@ def main():
            "--out-dir", out, "--extra-delay-ms", str(scn["detector"]["server_extra_delay_ms"]),
            "--roi", *[str(v) for v in scn["detector"]["roi_center_x_px"]], "--conf", str(scn["detector"]["conf"]),
            "--consecutive", str(scn["detector"]["consecutive_hits"]), "--ready-file", ready,
-           "--pad-seed", str(a.seed)]
+           "--pad-seed", str(a.seed),
+           "--warmup", str(a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0))]
     if pad_file:
         cmd += ["--pad-file", pad_file]
     srv_log = open(os.path.join(out, "server.log"), "w")
@@ -117,6 +121,8 @@ def main():
     meta = {
         "run_id": run_id, "scenario": a.scenario, "tier": a.tier, "network": a.network, "model": a.model,
         "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph, "vehicle": a.vehicle, "obstacle": a.obstacle,
+        "send_policy": cl.policy, "camera_fps": cl.camera_fps,
+        "warmup_calls": a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0),
         "emulated": bool(a.pad_orin), "emulation": "orin_yolo11m_server_time_padding" if a.pad_orin else None,
         "pad_file": pad_file, "trace": trace_path, "trace_start_index": trace.start,
         "git": git_info(), "end_reason": reason,

@@ -21,7 +21,7 @@ def test_postprocess_basic():
         "pad_ms", "total_ms", "hit", "consecutive", "detections"],
        [[i, 100 + i * 0.09 + 0.01, 0, 0, 13, 10, 0, 0, 25, int(i >= 2), max(0, i - 1), "[]"] for i in range(5)])
     json.dump({"brake_received": {"frame_id": 4, "rel_time": 0.5, "y": 10.0, "server_processing_time": 0.025,
-                                  "t_server_reply_recv": 100.45, "wall_time": 100.5},
+                                  "t_server_reply_recv": 100.45, "wall_time": 100.5, "sim_time": 0.5},
                "stopped": {"y": -50.0}, "end": {"reason": "stopped"}}, open(d + "/client_events.json", "w"))
     s = postprocess(d, SCN)
     assert abs(s["first_detection_distance_m"] - (18 + 122.393723)) < 1e-6   # frame 2 is first of the streak

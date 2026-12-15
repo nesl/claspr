@@ -42,6 +42,7 @@ def main():
     ap.add_argument("--pad-file", default=None)           # samples (ms), one per line
     ap.add_argument("--pad-seed", type=int, default=0)
     ap.add_argument("--annotate", type=int, default=1)    # write annotated jpg per frame (Ch3 behaviour)
+    ap.add_argument("--warmup", type=int, default=0)      # inference calls before accept; not logged as frames
     ap.add_argument("--ready-file", default=None)
     a = ap.parse_args()
 
@@ -55,6 +56,18 @@ def main():
     target_ids = [k for k, v in names.items() if any(t in v.lower() for t in TARGET_CLASSES)]
     samples = load_samples(a.pad_file) if a.pad_file else None
     rng = random.Random(a.pad_seed)
+
+    warm_ms = None
+    if a.warmup > 0:
+        # one predict is the cold start (CUDA/cuDNN init, kernels); the rest settle the clocks
+        dummy = np.full((600, 800, 3), 114, np.uint8)
+        t0w = time.time()
+        for _ in range(a.warmup):
+            model.predict(dummy, verbose=False)
+        warm_ms = (time.time() - t0w) * 1000.0
+    json.dump({"model": a.model, "warmup_calls": a.warmup, "warmup_ms": warm_ms,
+               "pad_file": a.pad_file, "pad_seed": a.pad_seed, "extra_delay_ms": a.extra_delay_ms},
+              open(os.path.join(a.out_dir, "server_meta.json"), "w"))
 
     sock = socket.socket()
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -120,6 +133,7 @@ def main():
                 send_msg(conn, pack({"brake": True, "server_processing_time": total_ms / 1000.0,
                                      "frame_id": frame_id}))
                 break
+            send_msg(conn, pack({"ack": frame_id, "server_processing_time": total_ms / 1000.0}))
             if a.annotate:
                 img = frame.copy()
                 for d in dets:

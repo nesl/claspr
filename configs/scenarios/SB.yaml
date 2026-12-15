@@ -19,6 +19,7 @@ camera:
   width: 800
   height: 600
   fov: 60
+  fps: 10                 # sensor rate (sensor_tick = 1/fps); Ch3 client sent about 11 fps
   pose: {x: 2.5, y: 0.0, z: 1.8, pitch: -10}
 detector:
   classes: [car, motorcycle, bicycle, person]
@@ -26,6 +27,12 @@ detector:
   conf: 0.3
   consecutive_hits: 3
   server_extra_delay_ms: 13      # Ch3 server sleep(0.013); kept for parity
+  warmup_calls: 10               # inference calls before the run starts; excluded from metrics (Ch3: 0)
+client:
+  # latest_only: at most one frame in flight (next frame sent on the ack of the previous one);
+  #              frames captured meanwhile are dropped except the newest.  CLASPR default.
+  # fifo_all:    send every frame in order, Ch3 behaviour (10-slot queue, new frames dropped when full).
+  send_policy: latest_only
 brake:
   audi.tt:               {target_decel: 7.0, max_decel: 7.3, kp: 0.2,  max_ramp: 0.05}
   carlamotors.carlacola: {target_decel: 3.0, max_decel: 3.0, kp: 0.45, max_ramp: 0.15}

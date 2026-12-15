@@ -33,7 +33,13 @@ class SBClient:
         self.brake_cfg = scn["brake"][self.veh_name]
         self.client = carla.Client(args.carla_host, args.carla_port)
         self.client.set_timeout(30.0)
-        self.q = Queue(maxsize=scn["frame_queue"])
+        self.policy = args.send_policy or scn.get("client", {}).get("send_policy", "latest_only")
+        assert self.policy in ("latest_only", "fifo_all"), self.policy
+        self.q = Queue(maxsize=scn["frame_queue"] if self.policy == "fifo_all" else 1)
+        self.slot_lock = threading.Lock()
+        self.in_flight = None          # frame id awaiting ack (latest_only)
+        self.frames_dropped = 0
+        self.frames_captured = 0
         self.cmd_q = Queue()
         self.frame_counter = 0
         self.frames = {}
@@ -82,6 +88,9 @@ class SBClient:
         bp.set_attribute("image_size_x", str(cam["width"]))
         bp.set_attribute("image_size_y", str(cam["height"]))
         bp.set_attribute("fov", str(cam["fov"]))
+        self.camera_fps = float(self.args.camera_fps or cam.get("fps", 10))
+        if self.camera_fps > 0:
+            bp.set_attribute("sensor_tick", "%.6f" % (1.0 / self.camera_fps))
         p = cam["pose"]
         self.camera = self.world.spawn_actor(
             bp, carla.Transform(carla.Location(x=p["x"], y=p["y"], z=p["z"]), carla.Rotation(pitch=p["pitch"])),
@@ -93,10 +102,21 @@ class SBClient:
         try:
             if len(image.raw_data) != image.height * image.width * 4:
                 return
-            loc = self.ego.get_location()
-            self.q.put_nowait((image, loc, time.time(), image.timestamp))
-        except Full:
-            pass
+            item = (image, self.ego.get_location(), time.time(), image.timestamp)
+            self.frames_captured += 1
+            if self.policy == "fifo_all":
+                try:
+                    self.q.put_nowait(item)          # Ch3: new frame dropped when the queue is full
+                except Full:
+                    self.frames_dropped += 1
+            else:
+                with self.slot_lock:                 # latest_only: keep only the newest unsent frame
+                    try:
+                        self.q.get_nowait()
+                        self.frames_dropped += 1
+                    except Empty:
+                        pass
+                    self.q.put_nowait(item)
         except Exception:
             pass
 
@@ -122,6 +142,11 @@ class SBClient:
                     break
                 t = time.time()
                 cmd = unpack(m)
+                if "ack" in cmd:
+                    if self.direct:
+                        self._on_ack(cmd)
+                    else:
+                        self.pipe_down.put((cmd, t), msg_id="ack%s" % cmd["ack"])
                 if cmd.get("brake"):
                     if self.direct:
                         self._deliver_cmd((cmd, t))
@@ -130,8 +155,15 @@ class SBClient:
             except Exception:
                 break
 
+    def _on_ack(self, cmd):
+        if self.in_flight == cmd.get("ack"):
+            self.in_flight = None
+
     def _deliver_cmd(self, item):
         cmd, t_arrive_raw = item
+        if "ack" in cmd:
+            self._on_ack(cmd)
+            return
         cmd["_t_server_reply_recv"] = t_arrive_raw
         cmd["_t_deliver"] = time.time()
         self.cmd_q.put(cmd)
@@ -233,9 +265,10 @@ class SBClient:
                 break
 
             sent = -1
-            if self.transmit and not self.q.empty():
+            if self.transmit and not self.q.empty() and (self.policy == "fifo_all" or self.in_flight is None):
                 try:
-                    image, cap_loc, cap_wall, cap_sim = self.q.get_nowait()
+                    with self.slot_lock:
+                        image, cap_loc, cap_wall, cap_sim = self.q.get_nowait()
                 except Empty:
                     image = None
                 if image is not None:
@@ -249,7 +282,10 @@ class SBClient:
                         "frame_id": fid, "capture_wall": cap_wall, "capture_sim": float(cap_sim),
                         "capture_x": cap_loc.x, "capture_y": cap_loc.y, "capture_z": cap_loc.z,
                         "send_wall": send_wall, "send_rel": send_wall - self.t0, "send_y": sl.y,
-                        "speed_mph": speed / MPH, "bytes": len(ser)}
+                        "speed_mph": speed / MPH, "bytes": len(ser), "age_at_send_ms": (send_wall - cap_wall) * 1000.0,
+                        "policy": self.policy}
+                    if self.policy == "latest_only":
+                        self.in_flight = fid
                     if self.direct:
                         try:
                             send_msg(self.sock, ser)
@@ -281,6 +317,9 @@ class SBClient:
                              "%.3f" % throttle, "%.3f" % steer, "%.3f" % brake, int(sent >= 0)])
         tk.close()
         self.events["end"] = {"reason": stop_reason, "rel_time": time.time() - self.t0}
+        self.events["frames"] = {"policy": self.policy, "camera_fps": self.camera_fps,
+                                 "captured": self.frames_captured, "sent": self.frame_counter,
+                                 "dropped": self.frames_dropped}
         self.events["run_wall_start"] = self.t0
         return stop_reason
 
