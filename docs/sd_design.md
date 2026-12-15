@@ -280,3 +280,40 @@ Reading:
   with D < 210 ms the device YOLO11n (20 ms) is chosen. The emulation had put YOLO11x on the device at 110 ms.
 - SURVEIL: unchanged at long deadlines (GDINO tiny / base on the edge); at short deadlines the device YOLO-World replaces the edge one.
 - Qwen3B on the Orin (508 ms decision, 10.3 s grounding) and GDINO tiny (590 ms) never fit a control-loop deadline on the device.
+
+## 11. Timed episode protocol (arbiter versus baselines)
+
+Goal: first timed SD episodes, wifi, 3 reps of each of 4 policies (12 episodes), `timed=true`.
+
+| policy | definition |
+|---|---|
+| arbiter | decision table per phase and deadline, sticky, prewarm of the next phase's model (`runners/sd/policies.py`) |
+| always_edge | yolo11x on the edge A6000 for the whole drive (config `arbiter.policies.always_edge`) |
+| always_device | yolo11m TensorRT on the real Orin for the whole drive (`always_device`) |
+| static_phase | best fixed choice per phase from the same profile table at a nominal deadline per phase (FOLLOW 500, EMERGENCY 150, SURVEIL 1000 ms); changes model only when the phase label changes, no prewarm, no deadline adaptation (interpretation of "best static per phase"; a single fixed best-for-the-tightest-deadline choice is the alternative) |
+
+All policies load their first model before the episode starts (warm start). Live rungs: edge yolo11m, yolo11x, yoloworld
+(`runners/sd/server.py`, persistent, started once by `run_batch`), device yolo11m TRT (Orin service on :10500, `runners/orin/service.py`
+via `svc.sh`; must run with `--trigger frames_3 --k 1000000` or the client reconnects after every brake reply, which the TCP backend
+handles but costs a reconnect). Edge placement gets the wifi RTT trace (sleep RTT/2 each way inside the backend, so the measured latency
+includes it); the device placement is the real LAN, no emulation. Cold-load cost of a non-resident model is emulated as the measured
+`load_s` (the server processes stay resident; the manager clock waits `load_ms` before a slot becomes WARM).
+
+Procedure: `flock -x /tmp/claspr_a6000.lock python -m runners.sd.run_batch --live --net wifi --reps 3` holds the lock for the whole batch
+(servers, CARLA scene, episodes). Episodes are rep-major with the policy order rotated each rep. Each episode reloads Town01, spawns the
+scripted scene (`SD.yaml`), warm-starts the policy's model, runs at 10 Hz wall clock until the target is within 10 m (or 90 s).
+Perception coupling: the served detections decide (hazard in ROI, 2 hits within 0.5 s triggers the brake, as SB); the in-lane gap given
+to the phase detector and deadline formula is ground truth (stand-in for a range sensor). Only one frame in flight (synchronous), newest
+frame each tick.
+
+Per-episode outputs (`results/SD/<batch>/<policy>_<net>_rep<k>/`): `ticks.csv`, `arbiter_ticks.csv`, `arbiter_switches.csv`,
+`arbiter_meta.json`, `events.json`, `run_meta.json`; batch `summary.csv` from `runners/sd/metrics.py`:
+collided, min gap to the obstacle, min TTC, impact speed, stop gap, brake trigger gap and time, per phase (n ticks, deadline miss rate,
+latency p50/p90, rungs used), number of switches, total switch duration, service gap, held and dropped frames, cold switches.
+Energy proxy: tegrastats on the Orin per connection (`server.tegra`, 200 ms) for the device policy; GPU power on the A6000 via nvidia-smi
+sampling is not part of the first batch.
+
+Known limits of the first batch: wifi only; 3 reps (no confidence intervals beyond min/max); the phase detector sees ground-truth gap;
+JPEG framing not used until it lands on main (`--framing jpeg`; the TCP backend selects it when `runners.framing` provides
+`pack_frame`/`unpack_reply`, otherwise it records `pickle(jpeg unavailable)`); a rung run on a different Python env (yoloworld) is only
+available if it loads in the env of `run_batch`.
