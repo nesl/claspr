@@ -1,6 +1,6 @@
-"""Aggregate the stage-1 screen: results/SB/*_screen1/summary.json -> screen_stage1.{csv,md}.
+"""Aggregate the stage-1 screen: results/SB/*_screen2/summary.json -> screen_stage1.{csv,md}.
 
-    python -m analysis.screen_summary [--root results] [--label screen1]
+    python -m analysis.screen_summary [--root results] [--label screen2]
 
 Also copies the per-run summary.json / events.json / run_meta.json into
 results/summaries/screen_stage1_runs/<run_id>/.
@@ -72,7 +72,7 @@ def fmt(mu, sd, nd=1):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--label", default="screen1")
+    ap.add_argument("--label", default="screen2")
     a = ap.parse_args()
     runs, failed = load(a.root, a.label)
     outdir = os.path.join(a.root, "summaries", "screen_stage1_runs")

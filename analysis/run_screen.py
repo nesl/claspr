@@ -22,7 +22,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCK = "/tmp/claspr_a6000.lock"
-LABEL = "screen1"
+LABEL = "screen2"      # screen1 = earlier frames_3 trigger runs (moved to results/_SB_screen_frames3_old)
 CONFIGS = [  # (name, tier, model, network, pad_orin)
     ("device", "device_emul", "yolo11m", "none", True),
     ("cloud_none", "cloud_a6000", "yolo11x", "none", False),
@@ -49,17 +49,31 @@ def build_matrix(reps=5, speeds=(20, 40, 60)):
     return runs
 
 
+def build_1b(reps=5):
+    """Device YOLO11m (padded), 40 mph car: send-policy / trigger comparison, run before the screen."""
+    runs = []
+    for rep in range(1, reps + 1):
+        for label, policy, trig in (("tw_latest", "latest_only", "time_window"), ("tw_fifo", "fifo_all", "time_window"),
+                                    ("f3_latest", "latest_only", "frames_3")):
+            runs.append({"speed": 40, "obstacle": "car", "rep": rep, "seed": 1000 + rep, "config": "device",
+                         "tier": "device_emul", "model": "yolo11m", "network": "none", "pad": True,
+                         "save_frames": False, "label": label, "policy": policy, "trigger": trig})
+    return runs
+
+
 def run_id(r):
     return "SB_%s_%s_%dmph_%s_%s_rep%d_%s" % (r["tier"], r["model"], r["speed"], r["obstacle"], r["network"],
-                                              r["rep"], LABEL)
+                                              r["rep"], r.get("label", LABEL))
 
 
 def run_cmd(r, py, out_root, port):
     cmd = [py, "-m", "runners.run_experiment", "--tier", r["tier"], "--model", r["model"], "--network", r["network"],
            "--speed-mph", str(r["speed"]), "--obstacle", r["obstacle"], "--rep", str(r["rep"]),
-           "--seed", str(r["seed"]), "--label", LABEL, "--send-policy", "latest_only", "--camera-fps", "10",
+           "--seed", str(r["seed"]), "--label", r.get("label", LABEL), "--send-policy", r.get("policy", "latest_only"), "--camera-fps", "10",
            "--warmup", "10", "--vehicle", "audi.tt", "--carla-port", str(port), "--server-port", "10000",
            "--out-root", out_root]
+    if r.get("trigger"):
+        cmd += ["--trigger", r["trigger"]]
     if r["pad"]:
         cmd.append("--pad-orin")
     if r["save_frames"]:
@@ -129,6 +143,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=420)
     ap.add_argument("--stop-after", default=None, help="HH:MM local time: stop starting runs after this")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
+    ap.add_argument("--matrix", default="screen", choices=["screen", "1b"])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--exec-one", default=None)
     ap.add_argument("--state", default="/tmp/claspr_t1_carla_state.json")
@@ -136,7 +151,7 @@ def main():
     if a.exec_one:
         sys.exit(exec_one(a.exec_one, a.state))
 
-    runs = build_matrix(a.reps)
+    runs = build_1b(a.reps) if a.matrix == "1b" else build_matrix(a.reps)
     if a.only:
         keep = {tuple(x.split(":")) for x in a.only.split(",")}
         runs = [r for r in runs if (str(r["speed"]), r["obstacle"]) in keep]
