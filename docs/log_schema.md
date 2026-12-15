@@ -163,3 +163,33 @@ server times (`infer_latency_ms` = detector incl. padding, `infer_raw_ms` = unpa
 ### events.json
 `phases` (leader behaviour phases with sim and wall time), `first_detection`, `first_control`, `run_start`, `end`
 (reason: which scenario end condition fired, or `max_sim_time`), `sim_stats` (ticks, deadline misses, sim/wall ratio), `error`.
+
+## Class D (SD composite), `results/SD/<run_id>/`
+Written by `runners/sd/` (arbiter) next to the usual run files (`ticks.csv`, `events.json`, `run_meta.json`).
+Join the arbiter logs to `ticks.csv` on `sim_time` (and `frame_id` when a frame was handled).
+
+### arbiter_ticks.csv (one row per arbiter step)
+| column | unit | meaning |
+|---|---|---|
+| tick, sim_time, wall_time, frame_id | | step counter, sim time, wall clock, frame handled (-1 if none) |
+| phase, phase_changed | | FOLLOW / EMERGENCY / SURVEIL from the phase detector; 1 on the step the label changed |
+| ego_speed, gap_m, ttc_s | m/s, m, s | detector inputs (gap and ttc empty/inf when no target) |
+| deadline_ms | ms | control-loop deadline from `runners/sd/deadline.py` (formula in docs/sd_design.md) |
+| net, net_rtt_p90_ms | | network profile name and its RTT p90 used for the decision |
+| rung, placement, choice_source, choice_feasible | | decision table choice (`row:<i>`, `computed`, `computed_fallback`); feasible = predicted latency fits the deadline |
+| action | | `infer` (frame served), `hold` (no model serving, caller holds last command), `drop` (frame discarded during a switch), `stale` (reply from a slot dropped by a switch), `error`, `none` (no frame this step) |
+| pred_p90_ms | ms | predicted latency of the serving model: profile p90 + RTT p90 (remote) + client overhead |
+| actual_ms | ms | measured round trip of the served frame at the backend (model + transport; excludes emulated network delay unless the backend added it) |
+| deadline_met | 0/1 | actual_ms + overhead + RTT p90 (remote) <= deadline_ms |
+| switch_pending, switch_to | | a switch was requested and is not yet active |
+| frames_dropped_cum, frames_held_cum | | cumulative frames lost to switches |
+
+### arbiter_switches.csv (one row per completed or superseded switch)
+`t_request, from_key, to_key` (`rung@placement`), `was_warm` (target resident at request time), `t_ready`
+(target warm), `t_active`, `duration_ms` (t_active - t_request), `load_ms` (cold load measured from the backend,
+0 if warm), `handoff_ms`, `service_gap_ms` (time with no model serving, 0 under `continue_old`), `frames_held`,
+`frames_dropped`, `inflight_dropped`, `reason` (`phase:<P>`, `deadline`, `|superseded`).
+
+### arbiter_meta.json
+Resolved arbiter config: switching policy, deadline parameters, phase detector parameters, decision table
+(rows, defaults), profile files read (with `emulated` placements), network state.

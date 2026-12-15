@@ -4,8 +4,10 @@ Phases: FOLLOW (cruise or follow a leader, SC-like), EMERGENCY (obstacle/hazard 
 SURVEIL (slow-zone inspection / watching a target, SA-like).
 
 Default rule detector (RuleDetector), priority EMERGENCY > SURVEIL > FOLLOW:
-  EMERGENCY enter : for `enter_n` consecutive ticks: ttc < ttc_enter_s, or a hazard detection inside the ROI
-                    with (gap < gap_enter_m while closing, or ttc < ttc_hazard_s), or brake_cmd >= brake_hard while moving.
+  EMERGENCY enter : for `enter_n` consecutive ticks: ttc < ttc_enter_s, or the deceleration needed to stop short
+                    of the target exceeds decel_enter (3 m/s^2, a following car at a steady gap needs about 0),
+                    or a hazard detection inside the ROI with gap < gap_enter_m while closing, or
+                    brake_cmd >= brake_hard while moving.
   EMERGENCY exit  : (ttc > ttc_exit_s or ego stopped) for >= exit_hold_s AND dwell >= min_dwell_s.
   SURVEIL enter   : ctx zone == "surveil", or ego_speed < slow_speed_mps with no leader/hazard for
                     >= surveil_hold_s. Exit when ego_speed > fast_speed_mps (hysteresis band) or zone changes.
@@ -40,13 +42,20 @@ class PhaseInputs:
     def ttc_s(self):
         return ttc(self.gap_m, self.ego_speed, self.target_speed)
 
+    def req_decel(self, margin_m=3.0):
+        """Constant deceleration (m/s^2) needed to stop `margin_m` short of the target; 0 if not closing."""
+        vc = closing_speed(self.ego_speed, self.target_speed)
+        if self.gap_m is None or vc < 0.3:
+            return 0.0
+        return vc * vc / (2.0 * max(self.gap_m - margin_m, 0.5))
+
 
 @dataclass
 class PhaseParams:
     ttc_enter_s: float = 4.0
     ttc_exit_s: float = 8.0
     gap_enter_m: float = 15.0
-    ttc_hazard_s: float = 12.0   # hazard seen in the ROI and closing within this TTC
+    decel_enter: float = 3.0     # required deceleration (m/s^2) that makes a closing target an emergency
     enter_n: int = 2
     exit_hold_s: float = 1.0
     min_dwell_s: float = 2.0
@@ -94,9 +103,9 @@ class RuleDetector(PhaseDetector):
             self.t_enter = x.t
         dwell = x.t - self.t_enter
         closing = closing_speed(x.ego_speed, x.target_speed) > 0.3
-        danger = (x.ttc_s < p.ttc_enter_s or (x.brake_cmd >= p.brake_hard and x.ego_speed > p.stopped_mps) or (
-            x.hazard_in_roi and ((x.gap_m is not None and x.gap_m < p.gap_enter_m and closing)
-                                 or x.ttc_s < p.ttc_hazard_s)))
+        danger = (x.ttc_s < p.ttc_enter_s or x.req_decel() > p.decel_enter
+                  or (x.brake_cmd >= p.brake_hard and x.ego_speed > p.stopped_mps)
+                  or (x.hazard_in_roi and x.gap_m is not None and x.gap_m < p.gap_enter_m and closing))
         self._emerg_n = self._emerg_n + 1 if danger else 0
         zone = x.ctx.get("zone")
 

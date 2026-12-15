@@ -12,12 +12,14 @@ from runners.sd.switching import SwitchManager, key_of
 class Arbiter:
     def __init__(self, detector: PhaseDetector, table, manager: SwitchManager, net: NetworkState,
                  deadline_params: Dict[str, DeadlineParams] = None, next_phase: Dict[str, str] = None,
-                 logger: Optional[ArbiterLogger] = None, sticky=True, prewarm=True):
+                 logger: Optional[ArbiterLogger] = None, sticky=True, prewarm=True, zone_prewarm: Dict[str, str] = None):
         self.det, self.table, self.mgr, self.net = detector, table, manager, net
         self.dp = deadline_params or {}
         self.next_phase = next_phase or {}
         self.log = logger
         self.sticky, self.prewarm = sticky, prewarm
+        self.zone_prewarm = zone_prewarm or {}     # scenario zone prior -> phase whose model to warm early
+        self._zones_done = set()
         self.phase = None
         self.choice = None
         self.n = 0
@@ -50,6 +52,12 @@ class Arbiter:
         if changed and self.prewarm and self.next_phase.get(phase):
             nxt = self.next_phase[phase]
             nc = self.table.lookup(nxt, self.net, self._params(nxt).d_max_ms)
+            if nc is not None:
+                self.mgr.prewarm(key_of(nc.rung, nc.placement), now)
+        z = x.ctx.get("zone")
+        if self.prewarm and z in self.zone_prewarm and z not in self._zones_done:
+            self._zones_done.add(z)
+            nc = self.table.lookup(self.zone_prewarm[z], self.net, self._params(self.zone_prewarm[z]).d_max_ms)
             if nc is not None:
                 self.mgr.prewarm(key_of(nc.rung, nc.placement), now)
         self.phase = phase

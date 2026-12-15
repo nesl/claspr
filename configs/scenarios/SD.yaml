@@ -28,7 +28,7 @@ phases:                # scripted event order; `zone` is the context prior hande
   - name: surveil
     zone: surveil
     expect: SURVEIL
-    ego_creep_speed_mps: 2.5
+    ego_creep_speed_mps: 3.5
     station: {y: 135.0}                 # ego parks here, facing -y, camera looks down the road
     target: {blueprint: vehicle.audi.a2, spawn: {x: 392.3, y: 12.0, z: 0.5, yaw: 90.0}, speed_mps: 10.0, end_distance_m: 10.0}   # SA target, oncoming lane, about 123 m away
     ends: target within 10 m of the ego (3D centre distance), or max_phase_s
@@ -50,6 +50,7 @@ arbiter:
     ttc_enter_s: 4.0
     ttc_exit_s: 8.0
     gap_enter_m: 15.0
+    decel_enter: 3.0
     enter_n: 2
     exit_hold_s: 1.0
     min_dwell_s: 2.0
@@ -57,7 +58,8 @@ arbiter:
     fast_speed_mps: 4.0
     surveil_hold_s: 2.0
   next_phase: {FOLLOW: EMERGENCY, EMERGENCY: SURVEIL}   # standby prewarm target on phase entry
-  switching: {k_warm: 2, gap_policy: continue_old, inflight_policy: drain, handoff_ms: 2.0, free_old_on_load: false}
+  zone_prewarm: {hazard: EMERGENCY, surveil: SURVEIL}   # scenario zone prior -> phase whose model is warmed on zone entry
+  switching: {k_warm: 3, gap_policy: continue_old, inflight_policy: drain, handoff_ms: 2.0, free_old_on_load: false}
 
 decision_table:
   version: 1
