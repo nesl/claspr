@@ -104,7 +104,13 @@ def main():
                             v = iou((d["x1"], d["y1"], d["x2"], d["y2"]), gtb) if vis else 0.0
                             best = max(best, v)
                     det = int(best >= IOU_THR)
-                acc_rows.append({"tag": tag, "cap_idx": r.cap_idx, "dist": float(gr.dist_cam_surface_m),
+                fp = 0
+                if not decision:
+                    for d in r.dets:
+                        if d["cls"].lower() in TARGET and d["conf"] > thr:
+                            if not vis or iou((d["x1"], d["y1"], d["x2"], d["y2"]), gtb) < 0.1:
+                                fp += 1
+                acc_rows.append({"fp": fp, "tag": tag, "cap_idx": r.cap_idx, "dist": float(gr.dist_cam_surface_m),
                                  "gap": float(gr.bumper_gap_m), "t": float(gr.capture_wall), "visible": vis, "det": det, "iou": best})
         lat = dfall[dfall.phase == "lat"]
         A = pd.DataFrame(acc_rows)
@@ -132,6 +138,7 @@ def main():
         if len(A):
             vis = A[A.visible == 1]
             row["n_acc_frames"] = len(A)
+            row["false_pos_per_frame"] = float("nan") if m.endswith("decision") else float(A.fp.mean())
             row["n_visible"] = len(vis)
             row["det_rate_visible"] = float(vis.det.mean()) if len(vis) else float("nan")
             row["mean_iou_visible"] = float(vis.iou.mean()) if len(vis) and not vis.iou.isna().all() else float("nan")
@@ -199,7 +206,8 @@ def main():
     with open(os.path.join(a.out, "profiling_rungs.md"), "w") as fh:
         fh.write("# Offline rung profiling (A6000, batch 1)\n\n")
         fh.write("Latency: total/preprocess/model(prefill=TTFT,decode for VLMs) from the 200-frame sample after warm-up.\n")
-        fh.write("Accuracy: IoU>=%.1f vs projected CARLA GT box on visible frames; first-detection distance per run (A/B).\n\n" % IOU_THR)
+        fh.write("Accuracy: IoU>=%.1f vs projected CARLA GT box on visible frames; first-detection distance per run (cloud/device).\n" % IOU_THR)
+        fh.write("false_pos_per_frame: target-class boxes with conf>0.3 and IoU<0.1 vs the GT box (any box if GT not visible), mean over all accuracy frames (nan for decision mode).\n\n")
         fh.write(S.to_markdown(index=False, floatfmt=".1f") + "\n")
     print(S.to_string())
 

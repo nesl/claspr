@@ -23,3 +23,6 @@ For comparison: Qwen 3B decision 174.0/184.7/192.7/208.4 (k2: 68.7/never), 3B gr
 
 ## Open items
 None blocking. Ranked questions: (1) extend frames to closer ranges to measure close-range accuracy; (2) whether GDINO base's very early detections should be validated on empty-scene frames for false positives.
+
+## Follow-up: GDINO base scoring check
+Overlays of GT (red) vs detector (green) on frames at 221/150/100/70 m (results/summaries/profiling/overlay_*.png) show GDINO base's early detections are genuine: the car is about 15x4 px at 221 m and the box matches it (IoU about 0.7); no huge or off-target boxes, no prompt artefact. No scoring bug; no earlier numbers change (GDINO tiny 157.6/160.6 m and YOLO-World 142.9/133.5 m stand). New column false_pos_per_frame (target-class boxes, conf>0.3, IoU<0.1 vs GT): GDINO base 0.21, GDINO tiny 0.47, YOLO-World 0.00, DETR 0.17, YOLO11m 0.01, YOLO11x 0.00, Qwen 3B/7B grounding 4.8/4.6 (repeated and hallucinated boxes). The GDINO base first-detection distance is still limited by the first frame at 220.9 m.
