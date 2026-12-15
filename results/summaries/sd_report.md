@@ -79,3 +79,25 @@ Pending from the coordinator: switch the profile reader to p90 when w-pf lands t
 - static_phase = per-phase best fixed choice from the profile table at nominal deadlines (FOLLOW 500, EMERGENCY 150, SURVEIL 1000 ms), model changes only when the phase label changes, no prewarm, no deadline adaptation. Alternative reading (documented, not run): one single fixed choice for the whole drive, the best feasible under the tightest phase deadline.
 - The trigger-arming fix (brake trigger armed 0.8 s after the leader is removed) is validated live for the first time in the first episode of the timed batch (timed=true).
 - Orin tegrastats (`server.tegra` per connection) is read read-only after the episodes.
+
+## Timed batch (wifi, 3 reps x 4 policies, timed=true)
+
+Run: results/SD/timed1_wifi_1215_140318 (summary.csv, per-episode dirs, server logs), started 14:03, finished about 14:13, 12/12 episodes completed, lock held per episode (acquired immediately each time), JPEG framing, edge servers on the A6000 (yolo11m/11x/yoloworld), real Orin yolo11m TRT service on :10500. CARLA 2600 removed afterwards, no processes of mine left.
+
+Trigger-arming fix: re-validated live in episode 1 and all later ones. No brake on the leader or on stale frames; every episode braked at the obstacle (trigger gap 93 to 110 m) and none collided.
+
+Means over 3 reps (m = metres, from summary.csv):
+
+| policy | min gap m | trigger gap m | min TTC s | switches | switch cost ms |
+|---|---|---|---|---|---|
+| arbiter | 71.5 | 109.4 | 4.69 | 1 | 2.0 |
+| always_edge | 59.1 | 100.5 | 4.06 | 0 | 0 |
+| always_device | 62.8 | 102.7 | 4.25 | 0 | 0 |
+| static_phase | 61.4 | 102.8 | 4.16 | 1 | 3517.6 |
+
+Rungs: FOLLOW arbiter/static_phase yolo11x@edge, EMERGENCY arbiter/static_phase yoloworld@edge (always_edge yolo11x, always_device yolo11m@orin), SURVEIL yoloworld@edge. EMERGENCY latency p90 about 104 to 117 ms (arbiter), 93 to 95 (device), 100 to 110 (edge). Deadline-miss rate 0.0 in all phases for all policies. No held or dropped frames, no cold switches except the static_phase phase switch, whose unprepared load cost 3.5 s versus 2 ms for the arbiter (warm standby, prewarm of next phase).
+
+Reading and caveats:
+- n=3 per policy, no collisions anywhere, so no safety difference can be claimed. The arbiter's larger min gap and trigger gap (earlier detection, yoloworld/yolo11x accuracy) are consistent across its 3 reps but the spread between always_edge reps (52 to 64 m) is as large as the policy gaps; treat as indicative only.
+- Min gap is large because the trigger fires at about 100 m from the obstacle at 24 m/s cruise; the scenario is not near-critical at these speeds, so deadline misses did not occur. A harder variant (shorter sight range or higher speed) would be needed to stress the deadline formula.
+- The Orin power proxy (server.tegra) was not collected.

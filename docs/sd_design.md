@@ -317,3 +317,7 @@ Known limits of the first batch: wifi only; 3 reps (no confidence intervals beyo
 JPEG framing is available (`run_batch --framing jpeg`, TCP backend uses `runners.framing.pack(msg, framing="jpeg")`; persistent servers must be
 started after that change, the Orin service must be restarted by the orin agent); a rung run on a different Python env (yoloworld) is only
 available if it loads in the env of `run_batch`.
+
+## 12. First timed results
+
+First timed batch (wifi, 3 reps x 4 policies, JPEG, per-episode A6000 lock) completed 12/12 with no collisions and no deadline misses; see results/summaries/sd_report.md. `run_batch --lock-per-episode` takes the lock around server start and each episode.
