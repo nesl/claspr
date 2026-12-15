@@ -1,0 +1,830 @@
+{
+ "base": {
+  "carla_port": 2300,
+  "server_port": 10200,
+  "cloud_port": 10201,
+  "gpu": "1",
+  "timeout_s": 600,
+  "stop_for_vehicles": true,
+  "leader_mode": "profile",
+  "leader_profile": {
+   "start_y": 308.0,
+   "launch_accel": 3.0,
+   "cruise_speed": 10.0,
+   "cruise_s": 10.0,
+   "decel": 1.5,
+   "low_speed": 5.0,
+   "hold_low_s": 8.0,
+   "accel": 1.0,
+   "high_speed": 12.0
+  },
+  "scenario_end": "fixed",
+  "max_sim_s": 34,
+  "gap_d0": 15.0,
+  "gap_h": 1.5,
+  "gap_kg": 0.6,
+  "speed_cap": 15.0,
+  "tracker": "sort",
+  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+ },
+ "runs": [
+  {
+   "run_id": "v3_pid_dd_none_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_none_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_none_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_none_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_dd_wifi_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_wifi_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_wifi_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_wifi_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_dd_5g_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_5g_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_5g_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_5g_sort_r0",
+   "seed": 1000,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_dd_none_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_none_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_none_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_none_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_dd_wifi_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_wifi_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_wifi_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_wifi_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_dd_5g_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_5g_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_5g_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_5g_sort_r1",
+   "seed": 1001,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_dd_none_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_none_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_none_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_none_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_dd_wifi_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_wifi_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_wifi_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_wifi_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_dd_5g_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "device",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_dc_5g_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "device",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid_cd_5g_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid_cc_5g_sort_r2",
+   "seed": 1002,
+   "controller": "pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_none_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_none_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_none_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_none_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_wifi_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_wifi_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_wifi_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_wifi_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_5g_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_5g_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_5g_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_5g_sort_r0",
+   "seed": 1000,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_none_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_none_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_none_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_none_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_wifi_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_wifi_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_wifi_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_wifi_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_5g_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_5g_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_5g_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_5g_sort_r1",
+   "seed": 1001,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_none_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_none_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_none_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_none_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_wifi_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_wifi_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_wifi_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_wifi_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "wifi",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_dd_5g_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_dc_5g_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "device",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_mpc_cd_5g_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "device",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_mpc_cc_5g_sort_r2",
+   "seed": 1002,
+   "controller": "mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "5g",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid21_cc_none_sort_r0",
+   "seed": 1000,
+   "controller": "pid21",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid21_dd_none_sort_r0",
+   "seed": 1000,
+   "controller": "pid21",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid21_cc_none_sort_r1",
+   "seed": 1001,
+   "controller": "pid21",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid21_dd_none_sort_r1",
+   "seed": 1001,
+   "controller": "pid21",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_pid21_cc_none_sort_r2",
+   "seed": 1002,
+   "controller": "pid21",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_pid21_dd_none_sort_r2",
+   "seed": 1002,
+   "controller": "pid21",
+   "perception": "device",
+   "control": "device",
+   "network": "none",
+   "tracker": "sort",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "v3_ch3_parity_pid_cc_none_sort_r0",
+   "seed": 1000,
+   "controller": "ch3_parity_pid",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  },
+  {
+   "run_id": "v3_ch3_parity_mpc_cc_none_sort_r0",
+   "seed": 1000,
+   "controller": "ch3_parity_mpc",
+   "perception": "cloud",
+   "control": "cloud",
+   "network": "none",
+   "tracker": "sort"
+  }
+ ]
+}

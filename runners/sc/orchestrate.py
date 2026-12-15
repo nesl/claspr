@@ -29,7 +29,7 @@ def carla_ok(port, timeout=15):
 def restart_carla(port):
     subprocess.run(["docker", "rm", "-f", "claspr-carla-%d" % port], capture_output=True)
     time.sleep(2)
-    subprocess.run([os.path.join(REPO, "runners", "launch_carla.sh"), str(port), "0"], check=True, capture_output=True)
+    subprocess.run([os.path.join(REPO, "runners", "launch_carla.sh"), str(port), os.environ.get("CLASPR_CARLA_GPU", "1")], check=True, capture_output=True)
     for _ in range(60):
         time.sleep(3)
         if carla_ok(port, 5):

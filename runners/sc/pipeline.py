@@ -4,6 +4,7 @@ The stage order and every call mirror Ch3 local_server.py / cloud_server.py:
 detector -> tracker -> location history (depth) -> linear prediction -> planner (perception side),
 controller (control side).
 """
+import pickle
 import time
 import zlib
 
@@ -19,16 +20,26 @@ from control.controller import Controller
 from prediction.predictor import get_predictions
 
 
+_POOL = None
+
+
 def encode_frames(frame, depth, encoding, quality=90):
     """Client side. zlib = Ch3 (raw RGB uint8 + raw float32 depth). jpeg = JPEG(quality) RGB + 16-bit PNG depth
     (normalised depth * 65535, 1.5 cm resolution at the 1000 m far plane, lossless PNG, compression level 1)."""
     if encoding == 'zlib':
         return zlib.compress(frame), zlib.compress(depth)
     import cv2
-    ok, jb = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
-    d16 = np.clip(np.rint(depth * 65535.0), 0, 65535).astype(np.uint16)
-    ok2, pb = cv2.imencode('.png', d16, [cv2.IMWRITE_PNG_COMPRESSION, 1])
-    return jb.tobytes(), pb.tobytes()
+    global _POOL
+    if _POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _POOL = ThreadPoolExecutor(max_workers=1)
+
+    def _depth():
+        d16 = np.clip(np.rint(depth * 65535.0), 0, 65535).astype(np.uint16)
+        return cv2.imencode('.png', d16, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
+    fut = _POOL.submit(_depth)   # cv2 releases the GIL: RGB JPEG and depth PNG encode in parallel
+    jb = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
+    return jb, fut.result()
 
 
 def decode_sensor(msg):
@@ -41,6 +52,7 @@ def decode_sensor(msg):
                                            (params.camera_image_height, params.camera_image_width))
     else:
         import cv2
+        msg.frame_jpeg = msg.frame.frame
         msg.frame.frame = cv2.imdecode(np.frombuffer(msg.frame.frame, dtype=np.uint8), cv2.IMREAD_COLOR)
         d16 = cv2.imdecode(np.frombuffer(msg.depth_frame.frame, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
         msg.depth_frame.frame = (d16.astype(np.float32) / 65535.0)
@@ -48,10 +60,66 @@ def decode_sensor(msg):
     return msg
 
 
+class OrinDetector:
+    """Remote YOLO11m TensorRT detector on the Orin (runners/sc/orin_det_server.py). Same obstacle logic as the Ch3
+    ObjectDetector._run_yolo_model (label of the last box, coordinates of box 0), so only the detector backend differs.
+    Optional network delay (traced one-way, up before the send, down after the reply) is applied on this link."""
+
+    def __init__(self, host, port, trace=None, dlog=None):
+        import socket
+        self.sock = socket.create_connection((host, port), timeout=30)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.trace, self.dlog, self.n, self._uid = trace, dlog, 0, 0
+        self.last = {}
+
+    def get_obstacles(self, timestamp, frame, jpeg):
+        import struct
+        from objects.objects import BoundingBox2D, Obstacle, VEHICLE_LABELS
+        up = down = 0.0
+        if self.trace is not None and self.trace.vals is not None:
+            up, i = self.trace.next("up")
+            if self.dlog:
+                self.dlog.write(self.n, "orin_up", time.time(), up, i)
+            time.sleep(up / 1000.0)
+        t0 = time.time()
+        body = pickle.dumps({"jpeg": jpeg, "id": self.n}, protocol=2)
+        self.sock.sendall(struct.pack(">I", len(body)) + body)
+        h = b""
+        while len(h) < 4:
+            h += self.sock.recv(4 - len(h))
+        n = struct.unpack(">I", h)[0]
+        buf = b""
+        while len(buf) < n:
+            buf += self.sock.recv(min(1 << 20, n - len(buf)))
+        rep = pickle.loads(buf)
+        rtt = (time.time() - t0) * 1000
+        if self.trace is not None and self.trace.vals is not None:
+            down, i = self.trace.next("down")
+            if self.dlog:
+                self.dlog.write(self.n, "orin_down", time.time(), down, i)
+            time.sleep(down / 1000.0)
+        self.n += 1
+        self.last = {"orin_rtt_ms": rtt, "orin_infer_ms": rep["infer_ms"], "orin_decode_ms": rep["decode_ms"],
+                     "orin_server_ms": rep["orin_ms"], "orin_net_up_ms": up, "orin_net_down_ms": down}
+        dets = rep["dets"]
+        obstacles = []
+        if dets:
+            label = dets[-1][0]
+            if label in VEHICLE_LABELS:
+                _, conf, x1, y1, x2, y2 = dets[0]
+                obstacles.append(Obstacle(bounding_box=BoundingBox2D(x1, x2, y1, y2), confidence=conf, label=label, id=self._uid))
+                self._uid += 1
+        return timestamp, obstacles
+
+
 class PerceptionStage:
-    def __init__(self, pad_samples=None, pad_rng=None):
-        from detection.object_detection import ObjectDetector
-        self.detector = ObjectDetector()
+    def __init__(self, pad_samples=None, pad_rng=None, orin=None):
+        self.orin = orin
+        if orin is not None:
+            self.detector = None
+        else:
+            from detection.object_detection import ObjectDetector
+            self.detector = ObjectDetector()
         self.tracker = ObjectTracker()
         self.history = ObstacleLocationHistory()
         self.planner = WaypointPlanner(None)
@@ -64,7 +132,11 @@ class PerceptionStage:
         timestamp = msg.timestamp
         t0 = time.time()
         td = time.time()
-        (timestamp, obstacles, detector_runtime) = self.detector.get_obstacles(timestamp, msg.frame)
+        if self.orin is not None:
+            (timestamp, obstacles) = self.orin.get_obstacles(timestamp, msg.frame, msg.frame_jpeg)
+            info.update(self.orin.last)
+        else:
+            (timestamp, obstacles, detector_runtime) = self.detector.get_obstacles(timestamp, msg.frame)
         info['infer_raw_ms'] = (time.time() - td) * 1000
         info['pad_target_ms'] = 0.0
         if self.pad_samples:

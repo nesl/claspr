@@ -85,8 +85,15 @@ def serve_cloud(a):
 
 def serve_device(a):
     ploc, cloc = a.perception_loc, a.control_loc
+    from runners.netdelay import DelayTrace, DelayLog
+    trace = DelayTrace(a.net_trace, seed=a.pad_seed) if a.net_trace else None
+    dlog = DelayLog(a.delay_log) if a.delay_log else None
     samples = load_samples(a.pad_file) if (a.pad_file and ploc == 'local') else None
-    perc = PerceptionStage(samples, random.Random(a.pad_seed)) if ploc == 'local' else None
+    orin = None
+    if ploc == 'local' and a.orin_host:
+        from runners.sc.pipeline import OrinDetector
+        orin = OrinDetector(a.orin_host, a.orin_port, trace, dlog)   # network delay applies on the Orin leg for device perception
+    perc = PerceptionStage(samples, random.Random(a.pad_seed), orin=orin) if ploc == 'local' else None
     ctrl = ControlStage() if cloc == 'local' else None
     cloud = None
     if ploc == 'cloud' or cloc == 'cloud':
@@ -99,9 +106,6 @@ def serve_device(a):
                 time.sleep(0.5)
         else:
             raise RuntimeError("cloud server not reachable")
-    from runners.netdelay import DelayTrace, DelayLog
-    trace = DelayTrace(a.net_trace, seed=a.pad_seed) if a.net_trace else None
-    dlog = DelayLog(a.delay_log) if a.delay_log else None
     msg_n = [0]
 
     def cloud_exchange(blob):
@@ -176,6 +180,8 @@ def main():
     ap.add_argument("--control-loc", choices=["local", "cloud"], required=True)
     ap.add_argument("--pad-file", default=None)
     ap.add_argument("--pad-seed", type=int, default=0)
+    ap.add_argument("--orin-host", default=None)
+    ap.add_argument("--orin-port", type=int, default=10510)
     ap.add_argument("--net-trace", default=None)
     ap.add_argument("--delay-log", default=None)
     a = ap.parse_args()

@@ -28,7 +28,7 @@ sys.path.insert(0, REPO)
 PERC_MAP = {"device": "local", "cloud": "cloud"}
 
 TICK_FIELDS = [
-    "tick", "phase", "sim_time", "t_rel", "wall_time", "frame_id", "tick_dur_ms", "cam_wait_ms", "iter_ms", "tick_late_ms", "deadline_miss",
+    "tick", "phase", "sim_time", "t_rel", "wall_time", "frame_id", "tick_dur_ms", "cam_wait_ms", "cam_arrival_ms", "cam_conv_ms", "iter_ms", "tick_late_ms", "deadline_miss",
     "ego_x", "ego_y", "ego_z", "ego_yaw", "ego_speed", "ego_accel", "ego_jerk", "ego_accel_fd", "ego_jerk_fd",
     "tgt_x", "tgt_y", "tgt_z", "tgt_speed", "tgt_speed_cmd", "bumper_gap", "actual_distance", "desired_gap", "gap_err_true",
     "perceived_gap", "gap_err_perceived", "v_ref", "v_lead_est",
@@ -37,6 +37,7 @@ TICK_FIELDS = [
     "ctrl_rate_legacy_ma15", "n_dets", "tier", "model", "detections"]
 
 FRAME_FIELDS = [
+    "cam_arrival_ms", "cam_conv_ms", "orin_rtt_ms", "orin_infer_ms", "orin_decode_ms", "orin_server_ms", "orin_net_up_ms", "orin_net_down_ms",
     "encode_ms", "capture_to_encode_ms", "pickle_ms", "payload_kb", "decode_ms", "net_up_ms", "net_down_ms", "dev_recv_wall",
     "dev_reply_wall", "v_ref", "v_lead_est", "perceived_gap", "frame_id", "capture_sim_time", "capture_wall", "send_wall", "recv_wall", "apply_wall", "apply_tick", "pipeline_age_ms",
     "rtt_ms", "compress_ms", "infer_latency_ms", "infer_raw_ms", "pad_target_ms", "tracker_ms", "planner_ms",
@@ -82,9 +83,11 @@ def start_servers(cfg, params_json):
         lf = open(os.path.join(out, "server_cloud.log"), "w")
         procs.append((subprocess.Popen(base + ["--role", "cloud", "--port", str(cfg["cloud_port"])], cwd=REPO, env=env,
                                        stdout=lf, stderr=subprocess.STDOUT), lf, "cloud"))
-    extra = []
+    extra = ["--pad-seed", str(cfg["seed"])]      # also seeds the network trace start index (v2_prefix runs without a pad file used 0)
     if cfg.get("pad_file") and ploc == "local":
-        extra = ["--pad-file", cfg["pad_file"], "--pad-seed", str(cfg["seed"])]
+        extra += ["--pad-file", cfg["pad_file"]]
+    if cfg.get("orin_host") and ploc == "local":
+        extra += ["--orin-host", cfg["orin_host"], "--orin-port", str(cfg.get("orin_port", 10510))]
     if cfg.get("network", "none") != "none":
         extra += ["--net-trace", os.path.join(REPO, "configs", "network", "traces", cfg["network"] + ".txt"),
                   "--delay-log", os.path.join(out, "delays.csv")]
@@ -265,6 +268,8 @@ class Run:
             rgb = self.cam.get_processed_image(0, frame_number=frame_id)
             dep = self.depth_cam.get_processed_image(0, frame_number=frame_id)
             cam_wait_ms = (time.time() - t_cam0) * 1000
+            cam_arr_ms = (max(self.cam.cb_arrival, self.depth_cam.cb_arrival) - t_end) * 1000
+            cam_conv_ms = self.cam.cb_conv_ms + self.depth_cam.cb_conv_ms
             pose = self.read_pose()
             sim_time = ts.elapsed_seconds
             if t_ref is None:
@@ -306,7 +311,7 @@ class Run:
                 # publish newest frame
                 with self.cond:
                     self.latest = {"tick": tick, "frame_id": frame_id, "frame": rgb, "depth": dep, "pose": pose,
-                                   "sim_time": sim_time, "wall": t_end, "actual": actual}
+                                   "sim_time": sim_time, "wall": t_end, "actual": actual, "cam_arr": cam_arr_ms, "cam_conv": cam_conv_ms}
                     self.cond.notify_all()
             # ---- control application (Ch3: applied once per new control, after the tick)
             ctrl_frame = None
@@ -355,7 +360,7 @@ class Run:
             n_miss += miss
             dets_json = ""
             row_t = {"tick": tick, "phase": phase, "sim_time": "%.3f" % sim_time, "t_rel": "%.3f" % (sim_time - t_ref),
-                     "wall_time": "%.4f" % time.time(), "frame_id": frame_id, "tick_dur_ms": "%.1f" % ((t_end - t_start) * 1000), "cam_wait_ms": "%.1f" % cam_wait_ms,
+                     "wall_time": "%.4f" % time.time(), "frame_id": frame_id, "tick_dur_ms": "%.1f" % ((t_end - t_start) * 1000), "cam_wait_ms": "%.1f" % cam_wait_ms, "cam_arrival_ms": "%.1f" % cam_arr_ms, "cam_conv_ms": "%.1f" % cam_conv_ms,
                      "iter_ms": "%.1f" % ((time.time() - t_start) * 1000),
                      "tick_late_ms": "%.1f" % late_ms, "deadline_miss": miss,
                      "ego_x": "%.3f" % pose.transform.location.x, "ego_y": "%.3f" % pose.transform.location.y,
@@ -483,10 +488,11 @@ class Run:
             row = {"frame_id": L["frame_id"], "capture_sim_time": L["sim_time"], "capture_wall": L["wall"],
                    "send_wall": send_wall, "recv_wall": recv_wall, "apply_wall": None, "apply_tick": None,
                    "pipeline_age_ms": None, "rtt_ms": (recv_wall - send_wall) * 1000,
-                   "compress_ms": (send_wall - tc0) * 1000, "encode_ms": encode_ms, "capture_to_encode_ms": (tc0 - L["wall"]) * 1000,
+                   "compress_ms": (send_wall - tc0) * 1000, "encode_ms": encode_ms, "capture_to_encode_ms": (tc0 - L["wall"]) * 1000, "cam_arrival_ms": L["cam_arr"], "cam_conv_ms": L["cam_conv"],
                    "pickle_ms": (send_wall - te0) * 1000 - encode_ms, "payload_kb": len(blob) / 1024.0,
                    "decode_ms": info.get("decode_ms"), "net_up_ms": info.get("net_up_ms"), "net_down_ms": info.get("net_down_ms"),
                    "dev_recv_wall": info.get("dev_recv_t"), "dev_reply_wall": info.get("dev_reply_t"),
+                   "orin_rtt_ms": info.get("orin_rtt_ms"), "orin_infer_ms": info.get("orin_infer_ms"), "orin_decode_ms": info.get("orin_decode_ms"), "orin_server_ms": info.get("orin_server_ms"), "orin_net_up_ms": info.get("orin_net_up_ms"), "orin_net_down_ms": info.get("orin_net_down_ms"),
                    "v_ref": info.get("v_ref"), "v_lead_est": info.get("v_lead_est"), "perceived_gap": info.get("perceived_gap"), "infer_latency_ms": info.get("infer_ms"),
                    "infer_raw_ms": info.get("infer_raw_ms"), "pad_target_ms": info.get("pad_target_ms"),
                    "tracker_ms": info.get("tracker_ms"), "planner_ms": info.get("planner_ms"),
@@ -572,7 +578,8 @@ class Run:
         meta = {"run_id": self.cfg.get("run_id"), "config": self.cfg, "params": self.params, "git_hash": git, "git_dirty": dirty,
                 "seed": self.cfg["seed"], "tier": "%s/%s" % (self.cfg["perception"], self.cfg["control"]),
                 "placement": {"perception": self.cfg["perception"], "control": self.cfg["control"]},
-                "emulated": bool(self.cfg.get("pad_file")) and self.cfg["perception"] == "device",
+                "emulated": bool(self.cfg.get("pad_file")) and self.cfg["perception"] == "device" and not self.cfg.get("orin_host"),
+                "device_tier": ("real Orin: YOLO11m TensorRT FP16 detector service, tracking/planning/control on flash CPU" if self.cfg.get("orin_host") else None),
                 "emulation_note": "device perception: YOLO inference time padded to Orin YOLO11m server-time samples (placeholder)"
                 if self.cfg.get("pad_file") else None,
                 "carla_server": self.client.get_server_version(), "carla_client": self.client.get_client_version(),

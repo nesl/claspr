@@ -41,12 +41,15 @@ class CarlaCamera:
                                     params.camera_fov)
 
         """Invoked when an image is received from the simulator."""
+        import time as _t
+        _t0 = _t.time()
         game_time = int(simulator_image.timestamp * 1000)
         if self._camera_setup.camera_type == 'sensor.camera.rgb':
             frame = CameraFrame.from_simulator_frame(simulator_image, self._camera_setup)
         elif self._camera_setup.camera_type == 'sensor.camera.depth':
             frame = DepthFrame.from_simulator_frame(simulator_image, depth_camera_setup)
-        self._processed_images[game_time] = frame
+        self.cb_arrival = _t0                   # CLASPR: wall time the callback started (raw data arrived)
+        self.cb_conv_ms = (_t.time() - _t0) * 1000   # conversion time inside the callback
         self._latest_image = frame
         self._latest_frame_number = simulator_image.frame
         self._latest_time_s = simulator_image.timestamp

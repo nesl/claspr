@@ -98,7 +98,7 @@ def summarize(rd):
     s["frame_rate_hz"] = len(frames) / max(1e-6, fnum(frames[-1]["capture_sim_time"]) - fnum(frames[0]["capture_sim_time"])) if len(frames) > 1 else float("nan")
     # latency breakdown (ms): per frame
     comp = {k: [] for k in ["cap2enc", "encode", "uplink_local", "net_up", "decode", "server_compute", "control", "net_down",
-                            "downlink_local", "apply_wait", "age", "rtt", "infer"]}
+                            "downlink_local", "apply_wait", "age", "rtt", "infer", "cam_arrival", "cam_conv", "orin_rpc", "orin_net", "orin_infer"]}
     for r in frames:
         send, recv, dr, dp = (fnum(r["send_wall"]), fnum(r["recv_wall"]), fnum(r.get("dev_recv_wall")), fnum(r.get("dev_reply_wall")))
         nu, nd = fnum(r.get("net_up_ms")), fnum(r.get("net_down_ms"))
@@ -111,7 +111,16 @@ def summarize(rd):
         comp["net_down"].append(nd)
         comp["decode"].append(fnum(r["decode_ms"]))
         comp["control"].append(fnum(r["control_ms"]))
-        srv = (dp - dr) * 1000 - nu - nd
+        on = fnum(r.get("orin_net_up_ms")) + fnum(r.get("orin_net_down_ms"))
+        on = 0.0 if math.isnan(on) else on
+        orr = fnum(r.get("orin_rtt_ms"))
+        orr = 0.0 if math.isnan(orr) else orr
+        comp["orin_net"].append(on)
+        comp["orin_rpc"].append(orr)
+        comp["orin_infer"].append(fnum(r.get("orin_infer_ms")))
+        comp["cam_arrival"].append(fnum(r.get("cam_arrival_ms")))
+        comp["cam_conv"].append(fnum(r.get("cam_conv_ms")))
+        srv = (dp - dr) * 1000 - nu - nd - on - orr
         comp["server_compute"].append(srv - (fnum(r["decode_ms"]) if not math.isnan(fnum(r["decode_ms"])) else 0) - (fnum(r["control_ms"]) if not math.isnan(fnum(r["control_ms"])) else 0))
         comp["downlink_local"].append((recv - dp) * 1000)
         comp["apply_wait"].append((fnum(r["apply_wall"]) - recv) * 1000)
@@ -132,7 +141,7 @@ METRICS = ["n_ticks", "gap_err_rms", "gap_err_rms_after10s", "gap_err_settled_me
            "perc_gap_err_mean", "perc_gap_err_abs_mean", "ctrl_rate_legacy_ma15_mean", "frame_rate_hz", "deadline_miss_frac",
            "sim_over_wall", "payload_kb_mean"] + ["lat_%s_%s" % (k, q) for k in
           ["cap2enc", "encode", "uplink_local", "net_up", "decode", "server_compute", "control", "net_down", "downlink_local",
-           "apply_wait", "age", "rtt", "infer"] for q in ("p50", "p90")]
+           "apply_wait", "age", "rtt", "infer", "cam_arrival", "cam_conv", "orin_rpc", "orin_net", "orin_infer"] for q in ("p50", "p90")]
 
 
 def aggregate(runs):
