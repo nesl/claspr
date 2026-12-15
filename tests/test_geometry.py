@@ -69,3 +69,12 @@ def test_safety_metrics():
     other = geo.safety_metrics(30, 30, [{"with_obstacle": False, "speed_mps": 3.0}])
     assert other["collided_other"] and not other["collided"]
     assert geo.safety_metrics(-9, None, [])["stop_in_unsafe_zone"]
+
+
+def test_footprint_overlap():
+    ego = geo.bbox_corners_world(geo.tf_matrix(0, 0, 0, yaw=-90), (0, 0, 0.7), (2.0, 0.9, 0.7))
+    near = geo.bbox_corners_world(geo.tf_matrix(0.7, -2.1, 0), (0, 0, 0.9), (0.2, 0.2, 0.9))     # pedestrian ahead
+    far = geo.bbox_corners_world(geo.tf_matrix(0.7, -6.0, 0), (0, 0, 0.9), (0.2, 0.2, 0.9))
+    side = geo.bbox_corners_world(geo.tf_matrix(2.0, -1.0, 0), (0, 0, 0.9), (0.2, 0.2, 0.9))
+    assert geo.boxes_overlap_2d(ego, near)
+    assert not geo.boxes_overlap_2d(ego, far) and not geo.boxes_overlap_2d(ego, side)

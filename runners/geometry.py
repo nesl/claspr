@@ -114,6 +114,31 @@ def bumper_gap(ego_xy, ego_yaw_deg, ego_ext_x, ob_xy, ob_yaw_deg, ob_ext_x, ob_e
     return fwd - ego_ext_x - ob_half
 
 
+def _sat_overlap(a, b):
+    """Separating-axis test for two convex 2D polygons (N x 2 arrays, any vertex order)."""
+    for poly in (a, b):
+        n = len(poly)
+        for i in range(n):
+            e = poly[(i + 1) % n] - poly[i]
+            ax = np.array([-e[1], e[0]])
+            if not ax.any():
+                continue
+            pa, pb = a @ ax, b @ ax
+            if pa.max() < pb.min() or pb.max() < pa.min():
+                return False
+    return True
+
+
+def boxes_overlap_2d(corners_a, corners_b):
+    """Do the footprints (x,y of the 8 world corners) of two oriented boxes overlap? Used because CARLA
+    reports no collision for an actor whose physics is disabled."""
+    def hull(c):
+        c = np.asarray(c, float)[:, :2]
+        # the footprint of a yaw-rotated box is a rectangle: take the 4 corners of the bottom face
+        return np.array([c[0], c[1], c[3], c[2]])
+    return _sat_overlap(hull(corners_a), hull(corners_b))
+
+
 def safety_metrics(min_gap, stop_gap, collisions, unsafe_gap_m=5.0):
     """Collision / unsafe-stop summary.
 

@@ -60,6 +60,7 @@ class SBClient:
         self.cur_speed = 0.0
         self.min_gap = None
         self.stop_gap = None
+        self.geo_hit = False
         self.delay_trace = delay_trace or DelayTrace(None)
         self.dlog = DelayLog(os.path.join(out_dir, "delays.csv"))
 
@@ -99,6 +100,8 @@ class SBClient:
         bb = self.obstacle.bounding_box
         self.ob_bb_loc = (bb.location.x, bb.location.y, bb.location.z)
         self.ob_bb_ext = (bb.extent.x, bb.extent.y, bb.extent.z)
+        self.ego_bb_loc = (self.ego.bounding_box.location.x, self.ego.bounding_box.location.y,
+                           self.ego.bounding_box.location.z)
         self.ego_ext = (self.ego.bounding_box.extent.x, self.ego.bounding_box.extent.y,
                         self.ego.bounding_box.extent.z)
         self.ob_corners = geo.bbox_corners_world(self.ob_m, self.ob_bb_loc, self.ob_bb_ext)
@@ -302,6 +305,15 @@ class SBClient:
             tf0 = self.ego.get_transform()
             loc = tf0.location
             self.cur_speed = speed
+            if not self.geo_hit:
+                # a physics-disabled actor never raises a collision event: test footprint overlap directly
+                ec = geo.bbox_corners_world(np.array(tf0.get_matrix()), self.ego_bb_loc, self.ego_ext)
+                if geo.boxes_overlap_2d(ec, self.ob_corners):
+                    self.geo_hit = True
+                    self.collisions.append({"wall_time": now, "sim_time": float(self.world.get_snapshot().timestamp.elapsed_seconds),
+                                            "other_id": self.obstacle.id, "other_type": self.obstacle.type_id,
+                                            "with_obstacle": True, "impulse_norm": None, "speed_mps": speed,
+                                            "source": "footprint_overlap"})
             gap_now = self.bumper_gap(tf0)
             if self.min_gap is None or gap_now < self.min_gap:
                 self.min_gap = gap_now

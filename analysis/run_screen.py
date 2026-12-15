@@ -1,0 +1,186 @@
+"""Stage-1 screen batch driver.
+
+Matrix: speed {20,40,60} mph x obstacle {car, person} x config {device, cloud/none, cloud/wifi, cloud/5g}
+x 5 reps (seed 1000 + rep), send_policy latest_only, camera 10 fps, warm-up 10, audi.tt.
+Order: 40 mph car first (frames are saved for these, all 4 configs), then 20/60 mph car, then pedestrians.
+
+    python -m analysis.run_screen [--reps 5] [--limit N] [--dry-run]
+
+Every run executes under `flock -x /tmp/claspr_a6000.lock` including the CARLA readiness check (the lock
+is shared with other tracks). A failed run is retried up to 3 times (CARLA is restarted before a retry);
+after 3 failures a failed_<run_id>.json marker is written. Completed runs (summary.json present) are skipped,
+so the driver can be restarted. CARLA (port 2100) is restarted every ~15 runs.
+"""
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOCK = "/tmp/claspr_a6000.lock"
+LABEL = "screen1"
+CONFIGS = [  # (name, tier, model, network, pad_orin)
+    ("device", "device_emul", "yolo11m", "none", True),
+    ("cloud_none", "cloud_a6000", "yolo11x", "none", False),
+    ("cloud_wifi", "cloud_a6000", "yolo11x", "wifi", False),
+    ("cloud_5g", "cloud_a6000", "yolo11x", "5g", False),
+]
+
+
+def build_matrix(reps=5, speeds=(20, 40, 60)):
+    runs = []
+
+    def add(speed, obstacle):
+        for rep in range(1, reps + 1):          # rep-major: all configs get early replicates
+            for name, tier, model, net, pad in CONFIGS:
+                runs.append({"speed": speed, "obstacle": obstacle, "rep": rep, "seed": 1000 + rep, "config": name,
+                             "tier": tier, "model": model, "network": net, "pad": pad,
+                             "save_frames": speed == 40 and obstacle == "car"})
+    add(40, "car")
+    for s in speeds:
+        if s != 40:
+            add(s, "car")
+    for s in (40,) + tuple(x for x in speeds if x != 40):
+        add(s, "person")
+    return runs
+
+
+def run_id(r):
+    return "SB_%s_%s_%dmph_%s_%s_rep%d_%s" % (r["tier"], r["model"], r["speed"], r["obstacle"], r["network"],
+                                              r["rep"], LABEL)
+
+
+def run_cmd(r, py, out_root, port):
+    cmd = [py, "-m", "runners.run_experiment", "--tier", r["tier"], "--model", r["model"], "--network", r["network"],
+           "--speed-mph", str(r["speed"]), "--obstacle", r["obstacle"], "--rep", str(r["rep"]),
+           "--seed", str(r["seed"]), "--label", LABEL, "--send-policy", "latest_only", "--camera-fps", "10",
+           "--warmup", "10", "--vehicle", "audi.tt", "--carla-port", str(port), "--server-port", "10000",
+           "--out-root", out_root]
+    if r["pad"]:
+        cmd.append("--pad-orin")
+    if r["save_frames"]:
+        cmd.append("--save-frames")
+    return cmd
+
+
+# ---- CARLA management (runs inside the lock) -----------------------------------
+def carla_ok(port, timeout=8):
+    code = ("import carla;c=carla.Client('127.0.0.1',%d);c.set_timeout(%d);c.get_world().get_map();print('ok')"
+            % (port, timeout))
+    try:
+        o = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=timeout + 10)
+        return "ok" in o.stdout
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def restart_carla(port, wait=180):
+    subprocess.run(["bash", os.path.join(ROOT, "runners/launch_carla.sh"), str(port), "0"],
+                   capture_output=True)
+    t0 = time.time()
+    while time.time() - t0 < wait:
+        time.sleep(4)
+        if carla_ok(port, 6):
+            time.sleep(3)
+            return True
+    return False
+
+
+def ensure_carla(port, force=False):
+    if not force and carla_ok(port):
+        return True
+    return restart_carla(port)
+
+
+def exec_one(spec_json, state_path):
+    """Executed under the lock: CARLA readiness, then the run."""
+    spec = json.loads(spec_json)
+    r, port, out_root = spec["run"], spec["port"], spec["out_root"]
+    st = json.load(open(state_path)) if os.path.exists(state_path) else {"since_restart": 0}
+    force = spec["force_restart"] or st["since_restart"] >= spec["restart_every"]
+    if not ensure_carla(port, force):
+        print("CARLA_NOT_READY", flush=True)
+        return 3
+    if force:
+        st["since_restart"] = 0
+    st["since_restart"] += 1
+    json.dump(st, open(state_path, "w"))
+    cmd = run_cmd(r, sys.executable, out_root, port)
+    p = subprocess.Popen(cmd, cwd=ROOT, start_new_session=True)
+    try:
+        return p.wait(timeout=spec["timeout"])
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        return 124
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--reps", type=int, default=5)
+    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--only", default=None, help="comma list of 'speed:obstacle' to restrict, e.g. 40:car")
+    ap.add_argument("--port", type=int, default=2100)
+    ap.add_argument("--restart-every", type=int, default=15)
+    ap.add_argument("--retries", type=int, default=3)
+    ap.add_argument("--timeout", type=float, default=420)
+    ap.add_argument("--stop-after", default=None, help="HH:MM local time: stop starting runs after this")
+    ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--exec-one", default=None)
+    ap.add_argument("--state", default="/tmp/claspr_t1_carla_state.json")
+    a = ap.parse_args()
+    if a.exec_one:
+        sys.exit(exec_one(a.exec_one, a.state))
+
+    runs = build_matrix(a.reps)
+    if a.only:
+        keep = {tuple(x.split(":")) for x in a.only.split(",")}
+        runs = [r for r in runs if (str(r["speed"]), r["obstacle"]) in keep]
+    if a.limit:
+        runs = runs[:a.limit]
+    if a.dry_run:
+        for r in runs:
+            print(run_id(r), "frames" if r["save_frames"] else "")
+        print(len(runs), "runs")
+        return
+    sb = os.path.join(a.out_root, "SB")
+    os.makedirs(sb, exist_ok=True)
+    py = sys.executable
+    n_done = n_fail = 0
+    for i, r in enumerate(runs):
+        rid = run_id(r)
+        if os.path.exists(os.path.join(sb, rid, "summary.json")):
+            continue
+        if a.stop_after and a.stop_after <= time.strftime("%H:%M") < "18:00":
+            print("stop time reached; not starting new runs", flush=True)
+            break
+        ok = False
+        for attempt in range(1, a.retries + 1):
+            shutil.rmtree(os.path.join(sb, rid), ignore_errors=True)
+            shutil.rmtree(os.path.join(a.out_root, "frames", rid), ignore_errors=True)
+            spec = {"run": r, "port": a.port, "out_root": a.out_root, "timeout": a.timeout,
+                    "restart_every": a.restart_every, "force_restart": attempt > 1}
+            t0 = time.time()
+            rc = subprocess.call(["flock", "-x", LOCK, py, "-m", "analysis.run_screen", "--exec-one",
+                                  json.dumps(spec), "--state", a.state], cwd=ROOT)
+            good = rc == 0 and os.path.exists(os.path.join(sb, rid, "summary.json"))
+            print("%s [%d/%d] %s attempt %d rc=%d %.0fs %s" % (time.strftime("%H:%M:%S"), i + 1, len(runs), rid,
+                                                               attempt, rc, time.time() - t0,
+                                                               "OK" if good else "FAIL"), flush=True)
+            if good:
+                ok = True
+                break
+        if ok:
+            n_done += 1
+        else:
+            n_fail += 1
+            json.dump({"run": r, "run_id": rid}, open(os.path.join(sb, "failed_%s.json" % rid), "w"))
+    print("finished: %d ok, %d failed" % (n_done, n_fail), flush=True)
+
+
+if __name__ == "__main__":
+    main()
