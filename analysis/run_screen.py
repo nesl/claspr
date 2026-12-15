@@ -80,9 +80,9 @@ FM_PLACEMENTS = [("edge", "edge_a6000", "none"), ("cloud_wifi", "cloud_shared_a6
 def build_fm(reps=3):
     """FM rungs live in SB. device placement is NOT run (pending real Orin latency profiles; use --pad-file)."""
     runs = []
-    for rungs in (FM_RUNGS[:2], FM_RUNGS[2:]):          # fast detectors first, the VLM last
-        for speed, obst in FM_SCEN:
-            for rep in range(1, reps + 1):
+    for rep in range(1, reps + 1):                       # rep-major so a partial matrix still covers every cell
+        for rungs in (FM_RUNGS[:2], FM_RUNGS[2:]):       # fast detectors first, the VLM last
+            for speed, obst in FM_SCEN:
                 for model in rungs:
                     for name, tier, net in FM_PLACEMENTS:
                         runs.append({"speed": speed, "obstacle": obst, "rep": rep, "seed": 1000 + rep, "config": name,
