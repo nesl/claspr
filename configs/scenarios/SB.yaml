@@ -26,8 +26,8 @@ detector:
   roi_center_x_px: [300, 500]
   conf: 0.3
   trigger: time_window           # time_window | frames_3 (Ch3 parity: 3 consecutive positive frames)
-  k: 3                           # positive detections needed
-  window_s: 0.3                  # sliding window on frame CAPTURE wall time (time_window only)
+  k: 2                           # positive detections needed (frames_3 uses k=3)
+  window_s: 0.5                  # sliding window on frame CAPTURE wall time (time_window only)
   server_extra_delay_ms: 13      # Ch3 server sleep(0.013); kept for parity
   warmup_calls: 10               # inference calls before the run starts; excluded from metrics (Ch3: 0)
 client:

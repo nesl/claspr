@@ -119,7 +119,7 @@ to x >= 0.1 m before projecting. Implemented in `runners/geometry.py` (`project_
 ## Brake trigger (server_meta.json, run_meta.json, server_frames.csv)
 `runners/trigger.py`. `detector.trigger` in SB.yaml (CLI `--trigger --k --window-s`): `time_window` (default) fires
 when at least k positive detections (class, ROI, confidence) fall within a sliding window of W seconds of frame
-CAPTURE wall time (defaults k=3, W=0.3 s; the client stamps each frame in the camera callback, the server reads it
+CAPTURE wall time (defaults k=2, W=0.5 s; frames_3 uses k=3; the client stamps each frame in the camera callback, the server reads it
 from the message); `frames_3` fires after k consecutive positive frames (Ch3 parity). Logged: `trigger`,
 `trigger_k`, `trigger_window_s`, `trigger_frame_time` in run_meta.json (and server_meta.json). `server_frames.csv`
 column `trigger_hit_frames` lists the frame ids of the firing set on the trigger frame; the earliest of them is

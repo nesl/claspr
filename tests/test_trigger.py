@@ -36,3 +36,9 @@ def test_time_window_expiry_and_configurable():
     import pytest
     with pytest.raises(ValueError):
         Trigger("nope")
+
+
+def test_defaults_k2_w05():
+    tr = Trigger()
+    assert (tr.kind, tr.k, tr.window_s) == ("time_window", 2, 0.5)
+    assert feed(tr, [(0.0, 1), (0.45, 1)]) == [False, True]       # two hits 0.45 s apart fit in 0.5 s

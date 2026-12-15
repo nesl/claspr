@@ -5,12 +5,12 @@ time_window (default): fire when at least k positive detections have frame times
     CAPTURE wall time of the frame (the client stamps every frame with `time.time()` in the camera callback,
     same host as the server, so no clock offset). Capture time is used rather than server receipt time so
     that queueing and network delay do not change which frames count together, and so that the rule is
-    the same for every send policy. Consequence: with sparse sending (for example 6 fps under latest_only,
-    spacing about 167 ms) three hits span about 333 ms and do not fit in 0.3 s, so the trigger waits for a
-    pair of closely spaced frames; this is intended behaviour of the rule, not a bug.
+    the same for every send policy. Default k=2, W=0.5 s (two positives within half a second). With sparse
+    sending (e.g. 3 fps) two hits may not fit in W, so the trigger waits for a close pair; with k=3, W=0.3 s
+    and 6-7 fps sending three hits (span about 330 ms) never fit.
 frames_3: Ch3 parity, k consecutive positive frames (a negative frame resets the count). Frame time unused.
 
-Usage: t = Trigger("time_window", k=3, window_s=0.3); fired = t.update(capture_wall, hit, frame_id);
+Usage: t = Trigger("time_window", k=2, window_s=0.5); fired = t.update(capture_wall, hit, frame_id);
 t.hit_ids() lists the frame ids that make up the firing set (first element = first detection).
 """
 from collections import deque
@@ -19,7 +19,7 @@ KINDS = ("time_window", "frames_3")
 
 
 class Trigger:
-    def __init__(self, kind="time_window", k=3, window_s=0.3):
+    def __init__(self, kind="time_window", k=2, window_s=0.5):
         if kind not in KINDS:
             raise ValueError("unknown trigger %r (expected one of %s)" % (kind, KINDS))
         self.kind, self.k, self.window_s = kind, int(k), float(window_s)

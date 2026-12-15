@@ -88,8 +88,9 @@ def main():
     trace = DelayTrace(trace_path, seed=a.seed, random_start=net_cfg.get("random_start_index", True))
 
     det = scn["detector"]
-    trig = {"trigger": a.trigger or det.get("trigger", "time_window"), "k": a.k or det.get("k", 3),
-            "window_s": a.window_s or det.get("window_s", 0.3)}
+    tkind = a.trigger or det.get("trigger", "time_window")
+    trig = {"trigger": tkind, "k": a.k or (3 if tkind == "frames_3" else det.get("k", 2)),
+            "window_s": a.window_s or det.get("window_s", 0.5)}
     pad_file = os.path.join(ROOT, "configs/latency/orin_yolo11m_server_time_ms.txt") if a.pad_orin else None
     env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu),
                PYTHONPATH=ROOT)

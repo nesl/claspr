@@ -40,8 +40,8 @@ def main():
     ap.add_argument("--roi", type=float, nargs=2, default=[300, 500])
     ap.add_argument("--conf", type=float, default=0.3)
     ap.add_argument("--trigger", default="time_window", choices=["time_window", "frames_3"])
-    ap.add_argument("--k", type=int, default=3)
-    ap.add_argument("--window-s", type=float, default=0.3)
+    ap.add_argument("--k", type=int, default=2)
+    ap.add_argument("--window-s", type=float, default=0.5)
     ap.add_argument("--pad-file", default=None)           # samples (ms), one per line
     ap.add_argument("--pad-seed", type=int, default=0)
     ap.add_argument("--annotate", type=int, default=1)    # write annotated jpg per frame (Ch3 behaviour)
