@@ -145,3 +145,5 @@ Live = new runs with the new default trigger (seeds 1001-1005, same scene); offl
 | cloud | live k=2 W=0.5 | 5 | 104.1 (6.6) | 97.8 (5.2) | 0.33 | 79.6 (5.9) |
 | cloud | offline k=2 W=0.5 (stop est.) | 5 | 101.5 (4.1) | 95.4 (1.8) | 0.37 | 77.5 (2.3) |
 | cloud | screen2 logged k=3 W=0.3 | 5 | 99.3 (1.7) | 92.9 (1.7) | 0.36 | 75.1 (2.1) |
+
+Reading: live minus offline is -2.6 m (device) and +2.4 m (cloud) in brake-received distance and -2.3 m / +2.1 m in stop distance, all inside one sd of the 5-run means (sd 2-6 m). The offline (2, 0.5) numbers are consistent with the live runs, but 5 runs cannot resolve differences below about 3 m. Live det-to-brake time is 0.33 s vs 0.35 s (device) and 0.33 s vs 0.37 s (cloud) in the replay.

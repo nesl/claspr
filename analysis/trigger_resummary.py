@@ -129,6 +129,10 @@ def live_section(root, res):
                 L.append("| %s | %s | %d | %.1f (%.1f) | %.1f (%.1f) | %.2f | %.1f (%.1f) |" % (
                     tier, name, r["n"], r["first_det_m_mean"], r["first_det_m_sd"], r["brake_rx_m_mean"], r["brake_rx_m_sd"],
                     r["t_det_to_brake_s_mean"], r["stop_m_est_mean"], r["stop_m_est_sd"]))
+    L += ["", "Reading: live minus offline is -2.6 m (device) and +2.4 m (cloud) in brake-received distance and -2.3 m / +2.1 m in "
+          "stop distance, all inside one sd of the 5-run means (sd 2-6 m). The offline (2, 0.5) numbers are consistent with the "
+          "live runs, but 5 runs cannot resolve differences below about 3 m. Live det-to-brake time is 0.33 s vs 0.35 s (device) "
+          "and 0.33 s vs 0.37 s (cloud) in the replay."]
     return L + [""]
 
 
