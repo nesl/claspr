@@ -62,6 +62,9 @@ def main():
     ap.add_argument("--pad-orin", action="store_true")        # device emulation: pad to Ch3 Orin server-time samples
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
     ap.add_argument("--camera-fps", type=float, default=None)
+    ap.add_argument("--trigger", default=None, choices=["time_window", "frames_3"])
+    ap.add_argument("--k", type=int, default=None)
+    ap.add_argument("--window-s", type=float, default=None)
     ap.add_argument("--warmup", type=int, default=None)
     ap.add_argument("--save-frames", action="store_true")      # every captured frame + ground truth
     ap.add_argument("--label", default="")
@@ -84,6 +87,9 @@ def main():
     from runners.netdelay import DelayTrace
     trace = DelayTrace(trace_path, seed=a.seed, random_start=net_cfg.get("random_start_index", True))
 
+    det = scn["detector"]
+    trig = {"trigger": a.trigger or det.get("trigger", "time_window"), "k": a.k or det.get("k", 3),
+            "window_s": a.window_s or det.get("window_s", 0.3)}
     pad_file = os.path.join(ROOT, "configs/latency/orin_yolo11m_server_time_ms.txt") if a.pad_orin else None
     env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu),
                PYTHONPATH=ROOT)
@@ -93,7 +99,8 @@ def main():
     cmd = [sys.executable, "-m", "runners.model_server", "--model", a.model, "--port", str(a.server_port),
            "--out-dir", out, "--extra-delay-ms", str(scn["detector"]["server_extra_delay_ms"]),
            "--roi", *[str(v) for v in scn["detector"]["roi_center_x_px"]], "--conf", str(scn["detector"]["conf"]),
-           "--consecutive", str(scn["detector"]["consecutive_hits"]), "--ready-file", ready,
+           "--trigger", trig["trigger"], "--k", str(trig["k"]),
+           "--window-s", str(trig["window_s"]), "--ready-file", ready,
            "--pad-seed", str(a.seed),
            "--warmup", str(a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0))]
     if pad_file:
@@ -130,6 +137,8 @@ def main():
         "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph, "vehicle": a.vehicle, "obstacle": a.obstacle,
         "send_policy": cl.policy, "camera_fps": cl.camera_fps,
         "warmup_calls": a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0),
+        "trigger": trig["trigger"], "trigger_k": trig["k"], "trigger_window_s": trig["window_s"],
+        "trigger_frame_time": "capture_wall" if trig["trigger"] == "time_window" else None,
         "emulated": bool(a.pad_orin), "emulation": "orin_yolo11m_server_time_padding" if a.pad_orin else None,
         "pad_file": pad_file, "trace": trace_path, "trace_start_index": trace.start,
         "trace_md5": md5(trace_path) if trace_path else None, "trace_len": len(trace.vals) if trace.vals else 0,

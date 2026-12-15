@@ -45,7 +45,7 @@ def postprocess(out, scn, video_every=5):
         events["phases"].append({"name": "speed_forced", **ev["speed_forced"]})
     br = ev.get("brake_received")
     trig = int(br["frame_id"]) if br and br.get("frame_id") is not None else None
-    summary = {"run_id": meta.get("run_id"), "end_reason": ev.get("end", {}).get("reason")}
+    summary = {"run_id": meta.get("run_id"), "trigger": meta.get("trigger"), "end_reason": ev.get("end", {}).get("reason")}
     if trig is not None and trig in frames:
         fr = frames[trig]
         events["trigger_frame"] = {"frame_id": trig, "capture_wall": _f(fr["capture_wall"]),
@@ -53,8 +53,12 @@ def postprocess(out, scn, video_every=5):
                                    "send_rel": _f(fr["send_rel"])}
         # first detection = first frame of the consecutive-hit streak that ended at the trigger
         fd = trig
-        while (fd - 1) in srv and srv[fd - 1]["hit"] == "1":
-            fd -= 1
+        th = srv.get(trig, {}).get("trigger_hit_frames")
+        if th:
+            fd = min(json.loads(th))              # earliest positive frame of the firing set
+        else:                                     # older logs: streak of consecutive hits
+            while (fd - 1) in srv and srv[fd - 1]["hit"] == "1":
+                fd -= 1
         if fd in frames:
             events["first_detection"] = {"frame_id": fd, "capture_y": _f(frames[fd]["capture_y"]),
                                          "capture_wall": _f(frames[fd]["capture_wall"]),

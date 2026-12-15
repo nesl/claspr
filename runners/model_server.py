@@ -18,6 +18,7 @@ import time
 import cv2
 import numpy as np
 
+from runners.trigger import Trigger
 from runners.framing import pack, recv_msg, send_msg, unpack
 
 TARGET_CLASSES = ["car", "motorcycle", "bicycle", "person"]
@@ -38,7 +39,9 @@ def main():
     ap.add_argument("--extra-delay-ms", type=float, default=13.0)
     ap.add_argument("--roi", type=float, nargs=2, default=[300, 500])
     ap.add_argument("--conf", type=float, default=0.3)
-    ap.add_argument("--consecutive", type=int, default=3)
+    ap.add_argument("--trigger", default="time_window", choices=["time_window", "frames_3"])
+    ap.add_argument("--k", type=int, default=3)
+    ap.add_argument("--window-s", type=float, default=0.3)
     ap.add_argument("--pad-file", default=None)           # samples (ms), one per line
     ap.add_argument("--pad-seed", type=int, default=0)
     ap.add_argument("--annotate", type=int, default=1)    # write annotated jpg per frame (Ch3 behaviour)
@@ -66,7 +69,8 @@ def main():
             model.predict(dummy, verbose=False)
         warm_ms = (time.time() - t0w) * 1000.0
     json.dump({"model": a.model, "warmup_calls": a.warmup, "warmup_ms": warm_ms,
-               "pad_file": a.pad_file, "pad_seed": a.pad_seed, "extra_delay_ms": a.extra_delay_ms},
+               "pad_file": a.pad_file, "pad_seed": a.pad_seed, "extra_delay_ms": a.extra_delay_ms,
+               **Trigger(a.trigger, a.k, a.window_s).describe()},
               open(os.path.join(a.out_dir, "server_meta.json"), "w"))
 
     sock = socket.socket()
@@ -78,11 +82,11 @@ def main():
     conn, _ = sock.accept()
 
     fields = ["frame_id", "t_recv", "t_start", "t_reply", "extra_ms", "infer_ms", "pad_target_ms",
-              "pad_ms", "total_ms", "hit", "consecutive", "detections"]
+              "pad_ms", "total_ms", "hit", "consecutive", "detections", "trigger_hit_frames"]
     fh = open(os.path.join(a.out_dir, "server_frames.csv"), "w", newline="")
     log = csv.DictWriter(fh, fieldnames=fields)
     log.writeheader()
-    consecutive = 0
+    trig = Trigger(a.trigger, a.k, a.window_s)
     try:
         while True:
             data = recv_msg(conn)
@@ -110,7 +114,7 @@ def main():
                 cx = (x1 + x2) / 2
                 if cls in target_ids and a.roi[0] <= cx <= a.roi[1] and conf > a.conf:
                     hit = True
-            consecutive = consecutive + 1 if hit else 0
+            brake = trig.update(msg.get("timestamp", t_recv), hit, frame_id)
 
             pad_target = pad_ms = 0.0
             if samples:
@@ -120,14 +124,14 @@ def main():
                 if pad_ms > 0:
                     time.sleep(pad_ms / 1000.0)
 
-            brake = consecutive >= a.consecutive
             t_reply = time.time()
             total_ms = (t_reply - t_start) * 1000.0
             log.writerow({"frame_id": frame_id, "t_recv": "%.6f" % t_recv, "t_start": "%.6f" % t_start,
                           "t_reply": "%.6f" % t_reply, "extra_ms": "%.3f" % ((t1 - t0) * 1000),
                           "infer_ms": "%.3f" % ((t2 - t1) * 1000), "pad_target_ms": "%.3f" % pad_target,
                           "pad_ms": "%.3f" % pad_ms, "total_ms": "%.3f" % total_ms, "hit": int(hit),
-                          "consecutive": consecutive, "detections": json.dumps(dets)})
+                          "consecutive": len(trig.hits), "detections": json.dumps(dets),
+                          "trigger_hit_frames": json.dumps(trig.hit_ids()) if brake else ""})
             fh.flush()
             if brake:
                 send_msg(conn, pack({"brake": True, "server_processing_time": total_ms / 1000.0,
