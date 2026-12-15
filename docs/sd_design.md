@@ -149,7 +149,7 @@ Example outputs with the current profiles and `overhead 12 ms` (RTT p90: wifi 24
 | SURVEIL | wifi | yoloworld @ edge | gdino_tiny @ edge (205) | gdino_tiny @ edge |
 | SURVEIL | public_cloud | yolo11m @ orin* | yoloworld @ orin* | gdino_tiny @ edge (367) |
 
-(* emulated Orin; the tie-break prefers it because of the placeholder cost factor 0.6. The Qwen grounding rung
+(* emulated Orin, superseded by section 10; the tie-break prefers it because of the placeholder cost factor 0.6. The Qwen grounding rung
 (3.1 s p50) never fits; it needs a surveil deadline above 3 s or an asynchronous use.)
 
 ## 6. Warm-standby switching (`switching.py`, `backends.py`)
@@ -226,3 +226,57 @@ with a non-firing trigger (`--trigger frames_3 --k 1000000`) as the dry run does
    asynchronous (non control-loop) use and a memory budget decision.
 7. Should the switch policy under memory pressure (`hold` versus `drop`) follow the controller's behaviour in
    the phase (hold last command is unsafe in EMERGENCY)?
+
+## 10. Update: measured Orin and p90 (after main brought `orin_profiling.csv` and p90 columns)
+
+The profile reader now uses `total_p90_ms` (p95 only as fallback) and the `device_orin` placement reads the real
+`results/summaries/orin_profiling.csv` (`source = measured_orin`, written to `arbiter_meta.json` as
+`placement_profile_source`). Orin rung names are mapped (`yolo11m_trt -> yolo11m`, `yolo11n_trt -> yolo11n`,
+`yoloworld_x -> yoloworld`); the PyTorch YOLO variants are ignored. Rungs without an Orin row (yolo11x, detr,
+gdino_base, qwen7b) are unavailable on the device. YOLO11n is now measured on the Orin (7.9 / 8.6 ms p50 / p90, TensorRT FP16).
+SimLingo action-only: A6000 model 33 / 40 ms (p50 / p90, merged LoRA + sdpa + compile, `sl_report.md`) + 22 ms preprocess
+= 55 / 62 ms; Orin 151 ms model (merge + sdpa, no compile) + 22 ms preprocess ESTIMATE = 173 ms. Orin load times and
+YOLO11n on the A6000 remain estimates.
+
+Measured Orin latencies (p50 / p90 ms): yolo11n 7.9 / 8.6, yolo11m 11.7 / 12.4, yoloworld 44.0 / 45.5,
+gdino_tiny 590 / 593, qwen3b decision 508 / 510, qwen3b grounding 10269 / 10274.
+
+Replay of the decision table (wifi RTT p90 24 ms, `overhead 12 ms`), before (A6000 x 8 emulation, p95) versus after
+(measured Orin, p90). `pred` is the predicted latency incl. overhead and RTT; INFEAS means nothing fits:
+
+| phase | net | D ms | before (A6000 x8 Orin, p95) | after (measured Orin, p90) |
+|---|---|---|---|---|
+| FOLLOW | wifi | 60 | yolo11x@edge_a6000 48ms | yolo11x@edge_a6000 48ms |
+| FOLLOW | wifi | 150 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 48ms |
+| FOLLOW | wifi | 250 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 48ms |
+| FOLLOW | wifi | 600 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 48ms |
+| FOLLOW | public_cloud | 60 | yolo11m@device_orin 69ms INFEAS | yolo11n@device_orin 20ms |
+| FOLLOW | public_cloud | 150 | yolo11x@device_orin 110ms | yolo11n@device_orin 20ms |
+| FOLLOW | public_cloud | 250 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 210ms |
+| FOLLOW | public_cloud | 600 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 210ms |
+| EMERGENCY | wifi | 60 | yoloworld@edge_a6000 50ms | yoloworld@device_orin 57ms |
+| EMERGENCY | wifi | 150 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | wifi | 250 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | wifi | 600 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | public_cloud | 60 | yolo11m@device_orin 69ms INFEAS | yoloworld@device_orin 57ms |
+| EMERGENCY | public_cloud | 150 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | public_cloud | 250 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | public_cloud | 600 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| SURVEIL | wifi | 60 | yoloworld@edge_a6000 50ms | yoloworld@device_orin 57ms |
+| SURVEIL | wifi | 150 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| SURVEIL | wifi | 250 | gdino_tiny@edge_a6000 202ms | gdino_tiny@edge_a6000 202ms |
+| SURVEIL | wifi | 600 | gdino_base@edge_a6000 259ms | gdino_base@edge_a6000 259ms |
+| SURVEIL | public_cloud | 60 | yolo11m@device_orin 69ms INFEAS | yoloworld@device_orin 57ms |
+| SURVEIL | public_cloud | 150 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| SURVEIL | public_cloud | 250 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| SURVEIL | public_cloud | 600 | gdino_base@edge_a6000 421ms | gdino_base@edge_a6000 421ms |
+
+Reading:
+- YOLO11m on the Orin is predicted at 24 ms (12.4 + 12 overhead): it satisfies every EMERGENCY deadline down to the
+  40 ms floor, where the emulation put it at 69 ms and made EMERGENCY at 60 ms on public_cloud infeasible. With real
+  numbers YOLO-World on the Orin (45.5 + 12 = 57 ms) fits a 60 ms deadline and, being more accurate by the
+  `det_rate_visible` ranking, wins EMERGENCY everywhere, locally, independent of the network.
+- FOLLOW: YOLO11x no longer exists on the device, so it runs on the edge (48 ms on wifi) at relaxed deadlines; on public_cloud
+  with D < 210 ms the device YOLO11n (20 ms) is chosen. The emulation had put YOLO11x on the device at 110 ms.
+- SURVEIL: unchanged at long deadlines (GDINO tiny / base on the edge); at short deadlines the device YOLO-World replaces the edge one.
+- Qwen3B on the Orin (508 ms decision, 10.3 s grounding) and GDINO tiny (590 ms) never fit a control-loop deadline on the device.

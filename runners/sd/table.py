@@ -31,6 +31,7 @@ class Placement:
     fallback_scale: Optional[float] = None
     extras_scale: float = 1.0      # latency multiplier for rungs given in YAML extras (Orin emulation)
     port: Optional[int] = None
+    rung_map: Optional[dict] = None   # profile-file rung name -> arbiter rung name (None value = ignore)
 
 
 @dataclass
@@ -80,7 +81,7 @@ class DecisionTable:
         cfg = cfg.get("decision_table", cfg)
         pl = {k: Placement(name=k, **v) for k, v in cfg["placements"].items()}
         ps = ProfileSource.from_dir(
-            summaries_dir, {k: {"source": v.source, "fallback_scale": v.fallback_scale, "extras_scale": v.extras_scale} for k, v in pl.items()},
+            summaries_dir, {k: {"source": v.source, "fallback_scale": v.fallback_scale, "extras_scale": v.extras_scale, "rung_map": v.rung_map} for k, v in pl.items()},
             extras=cfg.get("rungs", []))
         rows = []
         for r in cfg.get("rows", []):

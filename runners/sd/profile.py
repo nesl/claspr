@@ -43,8 +43,9 @@ class RungProfile:
     source: str = ""
 
 
-def load_rung_csv(path, placement, source=None):
+def load_rung_csv(path, placement, source=None, rung_map=None):
     out = {}
+    rung_map = rung_map or {}
     with open(path, newline="") as fh:
         for row in csv.DictReader(fh):
             p50 = _f(row.get("total_p50_ms"))
@@ -56,8 +57,11 @@ def load_rung_csv(path, placement, source=None):
                 v = _f(row.get(k))
                 if v is not None:
                     acc[k] = v
-            out[row["rung"]] = RungProfile(
-                rung=row["rung"], placement=placement, lat_p50_ms=p50, lat_p90_ms=p90,
+            name = rung_map.get(row["rung"], row["rung"])
+            if name is None:
+                continue           # variant not used by the arbiter
+            out[name] = RungProfile(
+                rung=name, placement=placement, lat_p50_ms=p50, lat_p90_ms=p90,
                 gpu_mem_mb=_f(row.get("gpu_mem_torch_peak_mb")) or 0.0, accuracy=acc,
                 source=source or os.path.basename(path))
     return out
@@ -80,6 +84,7 @@ class ProfileSource:
         self.profiles = {}
         self.tier_metrics = {}
         self.loaded = []
+        self.placement_source = {}   # placement -> label recorded in arbiter_meta (measured_orin, a6000, emulated_...)
 
     def add(self, prof):
         self.profiles[(prof.rung, prof.placement)] = prof
@@ -92,7 +97,8 @@ class ProfileSource:
         a6000 = os.path.join(summaries_dir, "profiling_rungs.csv")
         orin = os.path.join(summaries_dir, "orin_profiling.csv")
         a6000_rows = load_rung_csv(a6000, "?") if os.path.exists(a6000) else {}
-        orin_rows = load_rung_csv(orin, "?") if os.path.exists(orin) else {}
+        orin_map = next((v.get("rung_map") for v in placements.values() if v.get("source") == "orin"), None)
+        orin_rows = load_rung_csv(orin, "?", rung_map=orin_map) if os.path.exists(orin) else {}
         for r, p in a6000_rows.items():      # measured model load time (s) from the profiling run
             jf = os.path.join(summaries_dir, "profiling", "raw", "all_%s.json" % r)
             if os.path.exists(jf):
@@ -108,8 +114,14 @@ class ProfileSource:
             scale = spec.get("fallback_scale")
             if spec.get("source") == "orin" and not orin_rows and scale:
                 src, k = a6000_rows, float(scale)   # emulated: A6000 latency * scale
+                self.placement_source[pl] = "emulated_a6000_x%g" % k
             else:
                 k = 1.0
+                self.placement_source[pl] = "measured_orin" if spec.get("source") == "orin" else "a6000"
+                if spec.get("source") == "orin" and not orin_rows:
+                    self.placement_source[pl] = "unavailable"
+            self.placement_source[pl] += ""
+
             for r, p in src.items():
                 self.add(RungProfile(r, pl, p.lat_p50_ms * k, p.lat_p90_ms * k, p.gpu_mem_mb,
                                      dict(p.accuracy), 0.0, p.load_ms, source=p.source + (" x%.2f(emulated)" % k if k != 1 else "")))

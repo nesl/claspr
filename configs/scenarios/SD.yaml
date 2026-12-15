@@ -70,16 +70,21 @@ decision_table:
     validate_rows: true
     accuracy_metric: det_rate_visible
   placements:
-    device_orin:   {link: local,  cost_factor: 0.6, enabled: true, source: orin, fallback_scale: 8.0, extras_scale: 8.0}
-      # no Orin profile yet (access blocked): A6000 latency x 8 (Orin YOLO11m 72 ms padded sample vs 7 ms) -> EMULATED
+    device_orin:   {link: local,  cost_factor: 0.6, enabled: true, source: orin,
+                    rung_map: {yolo11m_trt: yolo11m, yolo11n_trt: yolo11n, yoloworld_x: yoloworld, simlingo_actiononly_base: null,
+                               simlingo_actiononly_merge_sdpa: null, yolo11m_pt16: null, yolo11m_pt32: null, yolo11n_pt16: null}}
+      # source=measured_orin: results/summaries/orin_profiling.csv (TensorRT FP16 YOLO, PyTorch YOLO-World/GDINO, vLLM Qwen).
+      # Rungs with no Orin row (yolo11x, detr, gdino_base, qwen7b) are unavailable on device_orin.
     edge_a6000:    {link: remote, cost_factor: 1.0, enabled: true, source: a6000, port: 10000}
     cloud:         {link: remote, cost_factor: 1.5, enabled: true, source: a6000, port: 10100}
       # E0 cloud = A6000 plus the public_cloud/5g delay profile
   rungs:                       # rungs missing from profiling_rungs.csv, or extra fields for CSV rungs
-    - {rung: yolo11n, placements: [device_orin, edge_a6000, cloud], lat_p50_ms: 4.0, lat_p90_ms: 5.0, gpu_mem_mb: 120,
-       accuracy: {det_rate_visible: 0.12}, cold_start_ms: 630, load_ms: 1200}      # ESTIMATE, not profiled
-    - {rung: simlingo_action_only, placements: [device_orin, edge_a6000, cloud], lat_p50_ms: 97.0, lat_p90_ms: 125.0, gpu_mem_mb: 2100,
-       accuracy: {det_rate_visible: 0.0}, cold_start_ms: 1100, load_ms: 30000}     # docs/simlingo_integration.md sec 9 (75 ms model + 22 ms preprocess)
+    - {rung: yolo11n, placements: [edge_a6000, cloud], lat_p50_ms: 4.0, lat_p90_ms: 5.0, gpu_mem_mb: 120,
+       accuracy: {det_rate_visible: 0.16}, cold_start_ms: 630, load_ms: 1200}       # ESTIMATE on the A6000 (Orin row is measured, accuracy from it)
+    - {rung: simlingo_action_only, placements: [edge_a6000, cloud], lat_p50_ms: 55.0, lat_p90_ms: 62.0, gpu_mem_mb: 2100,
+       accuracy: {det_rate_visible: 0.0}, cold_start_ms: 1100, load_ms: 30000}      # A6000: sl_report.md merged+sdpa+compile model 33/40 ms p50/p90 + 22 ms preprocess
+    - {rung: simlingo_action_only, placements: [device_orin], lat_p50_ms: 173.0, lat_p90_ms: 174.0, gpu_mem_mb: 2019,
+       accuracy: {det_rate_visible: 0.0}, cold_start_ms: 1100, load_ms: 30000}      # Orin: configs/latency/orin_simlingo_actiononly_merge_sdpa_ms.txt p50 151/p90 151 (model only) + 22 ms preprocess ESTIMATE
     - {rung: yolo11m, cold_start_ms: 630}
     - {rung: yolo11x, cold_start_ms: 630}
   phase_accuracy:              # priors overriding the CSV accuracy where the CSV metric does not apply
@@ -87,7 +92,7 @@ decision_table:
   rung_allow:                  # which rungs may be chosen in which phase
     FOLLOW:    [yolo11n, yolo11m, yolo11x, simlingo_action_only]
     EMERGENCY: [yolo11n, yolo11m, yolo11x, yoloworld]
-    SURVEIL:   [yolo11m, yolo11x, yoloworld, gdino_tiny, qwen3b_grounding, qwen3b_decision]
+    SURVEIL:   [yolo11m, yolo11x, yoloworld, gdino_tiny, gdino_base, qwen3b_grounding, qwen3b_decision]
   rows:                        # explicit rows, matched first to last; unmatched cases use the computed choice
     - {phase: EMERGENCY, network: "*", deadline_ms: [0, 60],   rung: yolo11n, placement: device_orin}
     - {phase: EMERGENCY, network: wifi, deadline_ms: [60, 250], rung: yolo11x, placement: edge_a6000}
@@ -107,3 +112,17 @@ dry_run:                       # logging validation run: one real backend (SB mo
       EMERGENCY: [yolo11n, yolo11m]
       SURVEIL: [yolo11m, yoloworld]
     rows: []
+  orin:                        # --orin: real backend = server_orin.py on the Orin over ssh/TCP (engine built on the Orin)
+    real: {rung: yolo11n, placement: device_orin, port: 10700, warmup_frames: 3, engine: yolo11n_fp16_orin.engine}
+    table:
+      placements:
+        edge_a6000: {link: remote, cost_factor: 1.0, enabled: false, source: a6000}
+        device_orin: {link: remote, cost_factor: 0.6, enabled: true, source: orin,
+                      rung_map: {yolo11m_trt: yolo11m, yolo11n_trt: yolo11n, yoloworld_x: yoloworld, simlingo_actiononly_base: null,
+                                 simlingo_actiononly_merge_sdpa: null, yolo11m_pt16: null, yolo11m_pt32: null, yolo11n_pt16: null}}
+        cloud: {link: remote, cost_factor: 1.5, enabled: false, source: a6000}
+      rung_allow:
+        FOLLOW: [yolo11n, yolo11m]
+        EMERGENCY: [yolo11n, yolo11m]
+        SURVEIL: [yolo11n, yoloworld]
+      rows: []

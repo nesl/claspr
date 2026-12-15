@@ -159,9 +159,12 @@ def main(argv=None):
     ap.add_argument("--model-gpu", type=int, default=1)
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--summaries", default=None)
+    ap.add_argument("--orin", action="store_true", help="real backend = YOLO server on the Orin (ssh), see SD.yaml dry_run.orin")
     a = ap.parse_args(argv)
     cfg = load_cfg(a.cfg)
-    dr = cfg["dry_run"]
+    dr = dict(cfg["dry_run"])
+    if a.orin:
+        dr.update(dr["orin"])
     port = a.carla_port or dr["carla_port"]
     run_id = "SD_dry_%s_%s_%s" % (a.net, a.label, time.strftime("%H%M%S"))
     out = os.path.join(a.out_root, "SD", run_id)
@@ -169,11 +172,32 @@ def main(argv=None):
     real = dr["real"]
     ready = os.path.join(out, "server.ready")
     env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu), PYTHONPATH=ROOT)
+    orin_ssh = os.environ.get("ORIN_SSH", "nesl@172.17.13.100")
+    orin_host = orin_ssh.split("@")[-1]
+    if a.orin:
+        rout = "~/claspr/results/server_runs/%s" % run_id
+        rdy = rout + "/server.ready"
+        rcmd = ("source ~/claspr/env.sh; mkdir -p %s; rm -f %s; cd ~/claspr/repo; $CLASPR_PY -m runners.orin.server_orin "
+                "--model %s --weights ~/claspr/models/%s --host 0.0.0.0 --port %d --out-dir %s --trigger frames_3 --k 1000000 "
+                "--annotate 0 --warmup 5 --ready-file %s") % (rout, rdy, real["rung"], real["engine"], real["port"], rout, rdy)
+        srv = subprocess.Popen(["ssh", orin_ssh, rcmd], stdout=open(os.path.join(out, "server.log"), "w"),
+                               stderr=subprocess.STDOUT)
+        t0 = time.time()
+        while time.time() - t0 < 300 and srv.poll() is None:
+            if subprocess.call(["ssh", orin_ssh, "test -f %s" % rdy]) == 0:
+                break
+            time.sleep(1.0)
+        else:
+            srv.kill()
+            raise SystemExit("orin server not ready, see %s/server.log" % out)
+        ready = os.path.join(out, "server.ready")
+        open(ready, "w").write("remote\n")
     cmd = [sys.executable, "-m", "runners.model_server", "--model", real["rung"], "--port", str(real["port"]),
            "--out-dir", os.path.join(out, "server"), "--trigger", "frames_3", "--k", "1000000", "--annotate", "0",
            "--warmup", "5", "--ready-file", ready]
-    srv = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=open(os.path.join(out, "server.log"), "w"),
-                           stderr=subprocess.STDOUT)
+    if not a.orin:
+        srv = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=open(os.path.join(out, "server.log"), "w"),
+                               stderr=subprocess.STDOUT)
     t0 = time.time()
     while not os.path.exists(ready) and time.time() - t0 < 240 and srv.poll() is None:
         time.sleep(0.5)
@@ -187,7 +211,7 @@ def main(argv=None):
     def factory(key):
         if key == real_key:
             warm = [np.full((cfg["camera"]["height"], cfg["camera"]["width"], 3), 114, np.uint8)] * real["warmup_frames"]
-            return TcpBackend(key, port=real["port"], warmup_frames=warm)
+            return TcpBackend(key, host=orin_host if a.orin else "127.0.0.1", port=real["port"], warmup_frames=warm)
         return box["fake"](key)
 
     arb, table = build_arbiter(cfg, a.summaries, a.net, factory=factory, out_dir=out, load_scale=dr["load_scale"],
@@ -196,7 +220,7 @@ def main(argv=None):
     box["fake"] = fake_factory(table, dr["load_scale"], realtime=True)
     envc = CarlaEnv(cfg, a.carla_host, port)
     meta = {"label": a.label, "net": a.net, "real_backend": real_key, "fake_backends": "all others",
-            "perception": "ground-truth gap stand-in", "carla_port": port, "emulated": True, "timed": False}
+            "perception": "ground-truth gap stand-in", "carla_port": port, "emulated": not a.orin, "timed": False, "real_backend_host": orin_host if a.orin else "127.0.0.1"}
     json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1)
     try:
         envc.reset()

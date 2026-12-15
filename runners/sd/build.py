@@ -50,7 +50,7 @@ def build_arbiter(cfg, summaries_dir=None, net_name=None, factory=None, out_dir=
     arb = Arbiter(det, table, mgr, net, dp, a.get("next_phase"), log, zone_prewarm=a.get("zone_prewarm"))
     if log:
         log.meta({**(extra_meta or {}), "switching": a["switching"], "deadline": a["deadline"], "phase_detector": a["phase_detector"],
-                  "net": net.__dict__, "profiles_loaded": table.profiles.loaded, "table_defaults": table.d,
+                  "net": net.__dict__, "profiles_loaded": table.profiles.loaded, "placement_profile_source": table.profiles.placement_source, "table_defaults": table.d,
                   "rows": [r.__dict__ for r in table.rows], "placements": {k: v.__dict__ for k, v in table.placements.items()},
-                  "emulated_placements": [k for k, v in table.placements.items() if v.fallback_scale]})
+                  "emulated_placements": [k for k, v in table.profiles.placement_source.items() if v.startswith("emulated")]})
     return arb, table
