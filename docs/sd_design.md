@@ -325,3 +325,49 @@ First timed batch (wifi, 3 reps x 4 policies, JPEG, per-episode A6000 lock) comp
 ## 13. Near-critical scene
 
 `run_batch --reveal-gap 50` spawns the obstacle only when the bumper gap reaches 50 m (obstacle config `reveal_gap_m`). It separates policies where the baseline scene (obstacle visible from about 100 m) did not. Results, deadline-miss caveat and the Orin power proxy are in results/summaries/sd_report.md.
+
+## 14. EMERGENCY rule (policy `arbiter`) and the reveal-gap sweep
+
+Policy names: `arbiter` is the new rule, `arbiter_v0` is the first arbiter (table lookup per phase: EMERGENCY picks the rung with the highest `det_rate_visible` that meets the deadline). Both are identical in FOLLOW and SURVEIL; they differ only in EMERGENCY (the new rule ignores explicit EMERGENCY table rows).
+
+Rule (runners/sd/table.py `expected_brake_ms`, `compute_emergency`): for every candidate (rung, placement) allowed in EMERGENCY,
+
+    T = L90 + RTT90 + overhead                          service p90 incl. preprocessing, network p90 (remote placements), client overhead 12 ms
+      + (k-1) * I90                                     the trigger needs k=2 positives; I90 = max(frame period 100 ms, L90 + RTT90 + overhead)
+      + w_rel * (1/q - 1) * I90                         expected wait for a positive frame, q = per-frame hit rate at the emergency range
+      + w_ph * phantom_rate(rung)                       reliability penalty for false positives (w_ph = 1000 ms per unit rate)
+
+q: if the planned emergency range (60 m) is within the rung's r50 (car, results/summaries/phantom_brake.md: yolo11m 90, yolo11x 100, yoloworld 140 m; yolo11m on the Orin 90 m) q = 0.5 (r50 only says at least half of the frames hit); beyond r50 or without r50, q = the whole-range `det_rate_visible` (floor 0.05). phantom_rate = phantom A rate with car obstacles, 0 for yolo11m/x and yoloworld (0 of 20/50/18 braked runs); the person rates (yoloworld 0.17) are not used because the scene obstacle is a car. All constants are in SD.yaml `decision_table.defaults` (weights are placeholders, not tuned). The choice is the minimum T among candidates that meet the deadline (pred latency <= D); if none meets it, the minimum T overall (flagged infeasible). Ties broken by cost.
+
+Because every rung is within its r50 at 60 m, the reliability terms are equal across rungs and the rule reduces to the lowest latency: yolo11m on the Orin (no RTT) wins at every deadline on wifi and 5g, whereas arbiter_v0 picks yoloworld@edge whenever its 50 ms predicted latency fits the deadline. The rule differs only when the planned range exceeds a rung's r50 (unit test) or phantom rates are non-zero.
+
+Decision replay (timed table, EMERGENCY, deadline x network):
+
+| net | deadline ms | arbiter (rule) | T_brake ms | feasible | arbiter_v0 |
+|---|---|---|---|---|---|
+| none | 40 | yolo11m@edge_a6000 | 219 | True | yoloworld@edge_a6000 |
+| none | 60 | yolo11m@edge_a6000 | 219 | True | yoloworld@edge_a6000 |
+| none | 80 | yolo11m@edge_a6000 | 219 | True | yoloworld@edge_a6000 |
+| none | 100 | yolo11m@edge_a6000 | 219 | True | yoloworld@edge_a6000 |
+| none | 150 | yolo11m@edge_a6000 | 219 | True | yoloworld@edge_a6000 |
+| none | 250 | yolo11m@edge_a6000 | 219 | True | yoloworld@edge_a6000 |
+| wifi | 40 | yolo11m@device_orin | 224 | True | yolo11m@device_orin |
+| wifi | 60 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+| wifi | 80 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+| wifi | 100 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+| wifi | 150 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+| wifi | 250 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+| 5g | 40 | yolo11m@device_orin | 224 | True | yolo11m@device_orin |
+| 5g | 60 | yolo11m@device_orin | 224 | True | yolo11m@device_orin |
+| 5g | 80 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+| 5g | 100 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+| 5g | 150 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+| 5g | 250 | yolo11m@device_orin | 224 | True | yoloworld@edge_a6000 |
+
+terms (wifi): rung@placement: latency+net, I90, q, k-wait, miss-wait, phantom, T
+  yolo11m@edge_a6000: 43.5 100.0 q=0.50 100 100 0 T=244
+  yolo11x@edge_a6000: 48.7 100.0 q=0.50 100 100 0 T=249
+  yoloworld@edge_a6000: 50.2 100.0 q=0.50 100 100 0 T=250
+  yolo11m@device_orin: 24.4 100.0 q=0.50 100 100 0 T=224
+
+The sweep (runners/sd/run_sweep.py): reveal gap {45,50,55,60} m x network {wifi,5g} x policy {arbiter, arbiter_v0, always_edge, always_device, static_phase} x 5 reps, trigger time_window_rate (k=2, W floor 0.5 s), rep-major, a seeded shuffle of the cells inside each rep, JPEG framing. Each episode holds the Orin lock (only for policies that can use the real Orin: arbiter, arbiter_v0, always_device; the Orin yolo11m TRT service is started by svc.sh inside that lock and stopped after the episode) and then the A6000 lock; 60 s yield between episodes; resumable (`--resume`). Reused from the earlier near-critical batches: 50 m, reps 1 to 3 for arbiter_v0 (the old `arbiter`, same code), always_edge, always_device, static_phase (trigger time_window W=0.5 s, which equals time_window_rate while the p90 inter-result interval stays below 0.42 s); they are not rerun. Orin runs always use the real LAN, so wifi and 5g only differ for edge placements (emulated RTT).
