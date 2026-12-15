@@ -191,6 +191,14 @@ class Run:
         # the camera callbacks need a tick to deliver
         self.do_tick(0.0)
 
+    def _carla_gpu(self):
+        try:
+            out = subprocess.check_output(["docker", "inspect", "-f", "{{json .HostConfig.DeviceRequests}}",
+                                           "claspr-carla-%d" % self.cfg["carla_port"]], timeout=10).decode()
+            return json.loads(out)[0]["DeviceIDs"][0]
+        except Exception:
+            return None
+
     def do_tick(self, wall):
         self.world.tick()
         snap = self.world.get_snapshot()
@@ -582,6 +590,7 @@ class Run:
                 "device_tier": ("real Orin: YOLO11m TensorRT FP16 detector service, tracking/planning/control on flash CPU" if self.cfg.get("orin_host") else None),
                 "emulation_note": "device perception: YOLO inference time padded to Orin YOLO11m server-time samples (placeholder)"
                 if self.cfg.get("pad_file") else None,
+                "carla_gpu": self._carla_gpu(),
                 "carla_server": self.client.get_server_version(), "carla_client": self.client.get_client_version(),
                 "carla_flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",
                 "versions": {"python": platform.python_version(), "torch": torch.__version__, "ultralytics": ultralytics.__version__,

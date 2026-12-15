@@ -50,8 +50,8 @@ def pl(g):
 L = ["# Class C v2 results (headway gap controller, profile leader, JPEG transport)\n",
      "%d runs finished (%d with data). Mean +- sd over reps (n = reps column). Controller `pid`/`mpc` use the constant-time-headway law "
      "(desired gap = 15 m + 1.5 s * v_ego, perceived bumper gap from depth). `ch3_parity_*` = vendored Ch3 path, zlib frames, parity reference only.\n" % (len(runs), len(ok))]
-VER = {"v3": "v3: real Orin detector tier (YOLO11m TRT), fixed camera path", "v2": "v2_prefix: padded Orin emulation (emulated=true), camera-wait artefact in cap->enc, cc/cd network trace start index not seeded"}
-for ver, ctl in [(v, c) for v in ("v3", "v2") for c in ("pid", "pid21", "mpc", "ch3_parity_pid", "ch3_parity_mpc")]:
+VER = {"v3g1": "v3 on CARLA GPU1 (A6000; first 12+ runs only, kept separate)", "v3": "v3: real Orin detector tier (YOLO11m TRT), fixed camera path", "v2": "v2_prefix: padded Orin emulation (emulated=true), camera-wait artefact in cap->enc, cc/cd network trace start index not seeded"}
+for ver, ctl in [(v, c) for v in ("v3", "v3g1", "v2") for c in ("pid", "pid21", "mpc", "ch3_parity_pid", "ch3_parity_mpc")]:
     gs = sorted([g for g in grp if g["controller"] == ctl and g["version"] == ver], key=lambda g: (PLo.index(pl(g)), NET.index(g["network"])))
     if not gs:
         continue
