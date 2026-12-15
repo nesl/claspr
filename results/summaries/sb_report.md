@@ -29,7 +29,7 @@ Worktree /home/pragya/claspr-wt/sb (branch w-sb). Status written 10:30; FM runs 
 | 60 | cloud/5g | (1, 0.5) | 92.3 | 0.20 | 51.1 |
 
 - Live validation (40 mph car, k=2 W=0.5, device and cloud/none, 5 reps each, label k2w05): brake rx device 84.4 (sd 2.4) vs offline 87.0, cloud 97.8 (5.2) vs 95.4; stop 66.6 vs 68.9 (device est.), 79.6 vs 77.5 (cloud est.); det-to-brake 0.33 s vs 0.35 / 0.37 s. Differences are within one sd; the offline estimate is consistent but 5 runs cannot resolve below about 3 m.
-- Effect of the rule: going from (3, 0.3) to (2, 0.5) moves brake-received distance earlier by about 3 m (device) and 2 m (cloud, none) at 40 mph and 5 m / 4 m at 60 mph; k=1 adds about 3-7 m more but would trigger on a single (possibly false) detection.
+- Effect of the rule: going from (3, 0.3) to (2, 0.5) moves brake-received distance earlier by 2.5-4 m at 40 mph and 4-5 m at 60 mph (device, cloud/none), and by 12 m for 60 mph cloud/5g (that cell is dominated by one late-detected run under the old rule). k=1 adds 3-8 m more but fires on a single, possibly false, detection.
 
 ## 2. FM rungs live in SB (in progress)
 - run_experiment launches runners.fm.server with the rung's env python (claspr-det for yoloworld, gdino_tiny; claspr-vlm for qwen3b_grounding; PYTHONNOUSERSITE=1, HF_HOME). `--pad-file` accepts Orin latency samples. Device placement is NOT run (pending real Orin profiles); edge = rung on the A6000 with no network; cloud_shared = the same A6000 server behind the wifi / 5g delay line (edge vs cloud differ by network only).
