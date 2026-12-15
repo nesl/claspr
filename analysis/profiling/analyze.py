@@ -13,9 +13,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import sys
 import pandas as pd
 
-from runners.fm.trigger import Trigger
+from runners.trigger import Trigger
 
 TARGET = {"car", "truck", "motorcycle", "bicycle", "person", "vehicle"}
 IOU_THR = 0.3
@@ -146,10 +147,10 @@ def main():
             ft = []
             for tag, grp in A.groupby("tag"):
                 grp = grp.sort_values("cap_idx")
-                tm = Trigger("window", 3, 0.3)
+                tm = Trigger("time_window", 3, 0.3)
                 d_ = float("nan")
                 for t_, h_, dd in zip(grp.t.values, grp.det.values, grp.dist.values):
-                    if tm.update(bool(h_), t_):
+                    if tm.update(t_, bool(h_)):
                         d_ = float(dd)
                         break
                 ft.append(d_)

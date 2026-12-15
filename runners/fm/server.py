@@ -18,7 +18,7 @@ import numpy as np
 
 from runners.framing import pack, recv_msg, send_msg, unpack
 from runners.fm.backends import make_backend
-from runners.fm.trigger import Trigger
+from runners.trigger import Trigger
 
 EXTRA = ["preprocess_ms", "model_ms", "postprocess_ms", "prefill_ms", "decode_ms", "out_tokens"]
 
@@ -47,7 +47,7 @@ def main(argv=None):
     ap.add_argument("--roi", type=float, nargs=2, default=[300, 500])
     ap.add_argument("--conf", type=float, default=0.3)
     ap.add_argument("--consecutive", type=int, default=None, help="alias of --k (frames mode)")
-    ap.add_argument("--trigger", choices=["window", "frames"], default="window")
+    ap.add_argument("--trigger", choices=["time_window", "frames_3"], default="time_window")
     ap.add_argument("--k", type=int, default=3)
     ap.add_argument("--window-s", type=float, default=0.3)
     ap.add_argument("--pad-file", default=None)
@@ -75,7 +75,7 @@ def main(argv=None):
     meta = {"model": a.model, "warmup_calls": a.warmup, "warmup_ms": warm_ms, "pad_file": a.pad_file,
             "pad_seed": a.pad_seed, "extra_delay_ms": a.extra_delay_ms}
     meta.update(be.meta())
-    meta.update(trig.meta())
+    meta.update(trig.describe())
     json.dump(meta, open(os.path.join(a.out_dir, "server_meta.json"), "w"))
 
     sock = socket.socket()
@@ -110,8 +110,8 @@ def main(argv=None):
             dets = [dict(d, conf=round(d["conf"], 4), x1=round(d["x1"], 1), y1=round(d["y1"], 1),
                          x2=round(d["x2"], 1), y2=round(d["y2"], 1)) for d in dets]
             hit = is_hit(dets, targets, a.roi, a.conf)
-            brake = trig.update(hit, msg.get("timestamp", t_recv))
-            consecutive = trig.consecutive
+            brake = trig.update(msg.get("timestamp", t_recv), hit, frame_id)
+            consecutive = len(trig.hits)
 
             pad_target = pad_ms = 0.0
             if samples:
