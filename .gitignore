@@ -10,3 +10,4 @@ docs/internal/
 *.onnx
 *.pt
 *.mp4
+third_party/
