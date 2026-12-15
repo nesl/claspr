@@ -109,9 +109,7 @@ Orin latency table), and this table has to be measured on the target hardware.
 
 ## 7. Measured numbers (bring-up)
 
-See section 9. Headline: the model call takes about 1 s per step (p50 962 ms) on an RTX A6000 with
-the GPU lock held, peak allocated GPU memory is 2.1 GB (torch, bf16), preprocessing is about 22 ms
-(p50) on CPU, and the simulator-to-wall ratio was 0.047.
+See sections 9 to 11. Headline: model call about 1 s per step with commentary (0.57 s with KV cache, 75 ms action-only) on an RTX A6000, peak 2.1 GB GPU memory, preprocessing about 22 ms on CPU.
 
 ## 8. Risks and open questions
 
@@ -164,3 +162,111 @@ Downloads: checkpoint file `pytorch_model.pt` 2.57 GB (the optimiser shards, 3.9
 `~/claspr_models/simlingo_hf/`, InternVL2-1B 1.8 GB in `~/claspr_hf`, env `claspr-simlingo` (torch
 2.2.0+cu121 and the repo pins except deepspeed training pieces, wandb, azure, notebook tools were
 left out). flash-attn was not built (no nvcc); the model runs without it.
+
+## 10. Latency gap: about 1 s measured versus 34 ms reported
+
+### 10.1 Where the 34 ms comes from
+
+- The SimLingo paper (arXiv 2503.09594) and project page contain no inference-time number. The paper
+  says that adding a VLM "increases the inference latency", that dropping the commentary (chain of
+  thought) is an option "especially when inference speed is important", and reports Bench2Drive driving
+  score 84.41 without and 85.07 with commentary. Hardware named in the paper is for training only
+  (8x A100 80 GB). The repository README has no timing either.
+- The 34 ms figure appears in the LinkVLA paper (arXiv 2603.01441, CVPR 2026), Table 2: "Latency is the
+  average inference time per step, measured on H20 GPU", defined as "the average inference time to
+  generate one compact trajectory per frame", with the statement "We omit the computational cost of the
+  Chain-of-Thought (CoT) process". SimLingo is listed there as the fastest baseline at 34 ms with DS 85.07.
+  The paper does not report precision, batch size, KV cache, compilation or camera and token counts for
+  that row, and it is not stated how the number was measured for SimLingo (reproduced or estimated).
+  This is a third-party number for a different GPU (H20), with the text generation excluded.
+- Other third-party measurements of the same model, found by search and not re-verified by us (read as
+  pointers only): about 1.4 to 1.5 s per frame with the language branch on A100-class GPUs (RT-VLA,
+  BLUE), about 0.3 s on an H100 (latent-steering paper), and about 41 ms for the action-only
+  SimLingo-BASE (RT-VLA). These bracket our numbers: roughly 1 s with commentary, tens of ms without.
+
+### 10.2 Our measured breakdown (RTX A6000, bf16, batch 1, one 1024x512 camera)
+
+Same route, same checkpoint. `model_ms` is the whole model call, CUDA-synchronised, preprocessing
+(`tick_ms`, CPU: JPEG round trip, tiling, tokenisation, about 22 ms median) is separate. Stages:
+embed = InternViT encoding of 3 tiles of 448x448 (2 tiles plus thumbnail, 256 tokens each) and prompt
+embedding; prefill = first LLM forward over the full prompt and generation of the first token; decode =
+remaining text tokens; head = final LLM forward with the driving queries and the output heads.
+
+| variant | reps | n plans | model_ms mean/p50/p90/p99 | embed | prefill | decode | head | tokens mean | tick_ms p50 |
+|---|---|---|---|---|---|---|---|---|---|
+| sync_v1 | 1 | 371 | 979/959/1242/1501 | 37 | 39 | 864 | 39 | 24.5 | 20 |
+| sync_v1kv | 1 | 436 | 569/546/724/819 | 36 | 37 | 460 | 36 | 23.6 | 20 |
+| sync_v2 | 1 | 359 | 75/72/85/93 | 36 | 0 | 0 | 38 | 0.0 | 21 |
+
+(one synchronous run per variant, route bench2drive_146; all three: DS 100, route completion 100, no infractions. V1 = text on, V2 = action-only, KV = cached decode; the V2 KV variant is identical to V2 because nothing is decoded.)
+
+Reading of the table (synchronous runs, which are the cleanest timing):
+
+| Factor | Effect on our number | Share of the 979 ms baseline |
+|---|---|---|
+| Text generation without KV cache (about 24 tokens, each a full re-run over about 800 tokens, about 35 ms per token) | decode 864 ms | 88 % |
+| Prefill pass for the first token (not needed when no text is generated, the head pass reads the same prompt) | 38 ms | 4 % |
+| KV-cached decode (variant V1+KV): about 20 ms per token instead of about 35 ms | 979 to 570 ms (decode 460 ms) | recovers 42 % of the total, text still dominates |
+| Action-only (variant V2: no text, prompt "Predict the waypoints."): embed 36 ms plus head 38 ms | 75 ms | the 30x gap closes to 2.2x |
+| Remaining gap 75 ms to 34 ms | not measured | see below |
+
+Driving quality on this route is unchanged between the three synchronous variants (DS 100 each); the
+single route does not tell whether accuracy differs elsewhere (the paper reports 84.41 versus 85.07 DS on
+Bench2Drive without and with commentary).
+
+### 10.3 What explains the rest (hypotheses, not measured)
+
+1. The 34 ms row excludes text generation: that alone accounts for 904 ms of our 979 ms. This is the
+   dominant explanation and is directly measured above (variant V2).
+2. Remaining 75 ms against 34 ms. At batch 1 a 0.6 B model is launch-bound, not FLOP-bound: our
+   run is eager PyTorch with unmerged LoRA adapters (extra kernels in every linear layer), HF attention
+   without FlashAttention-2 (not installed), a 300 M-parameter ViT on 3 tiles, and a CPU that also runs
+   CARLA clients. A different GPU (H20) with a faster host CPU, merged LoRA, FlashAttention-2, CUDA
+   graphs or torch.compile can plausibly reach 2x. We did not test these; a LoRA merge and a compile
+   test are the next cheap experiments.
+3. Scope of the number: 34 ms is "one trajectory per frame" for the model only. Our end-to-end
+   action-only step is about 75 ms model plus about 22 ms preprocessing plus the controller; the
+   sensor-to-actuation latency is larger still.
+4. Not accounted for by the reports: CPU contention. In the asynchronous runs the same model call is
+   slower than in the synchronous runs (embed 70 to 90 ms versus 37 ms, action-only model 124 ms versus
+   75 ms) because the world tick, sensor callbacks, JPEG and the model thread compete for the GIL and CPU
+   cores of this machine.
+
+So: roughly 29x gap = about 26x from the text decode (88 % of time, removable or reducible 1.7x with a KV
+cache), and about 2x from engineering and hardware that we could not isolate. The 34 ms figure is therefore
+a model-only, action-only number; for a CLASPR experiment with the default commentary prompt, the value to
+use is about 1 s on an A6000 (about 0.57 s with a KV cache), and about 0.1 s end to end for the action-only
+variant.
+
+## 11. Closed-loop behaviour with stale plans (deployment mode)
+
+Modes: SYNC = world waits for the agent (accuracy upper bound). ASYNC = the world is stepped at a fixed
+20 Hz paced to the wall clock (sim/wall ratio 0.97 to 0.99 in the runs below), the agent runs the model
+in a worker thread on the latest frame (latest-only: a new plan starts only when the previous one
+finished) and the vehicle applies the last finished control until a new one arrives. This is an emulation
+of an asynchronous world: CARLA is kept in synchronous mode so that the scenario and sensor machinery
+of the benchmark stay valid, but its ticks are issued at the real-time 20 Hz rate and never wait for the
+agent. Plan age at actuation is the wall time between the capture of the frame the plan was computed from
+and the moment the control is applied. Variants: V1 = commentary on (baseline), V2 = action-only, KV =
+cached decode. Flags: `SL_LANG=0` skips the text decode, `SL_COT=0` switches the prompt to the
+action-only prompt (config `use_cot=False`), `SL_KV=1` enables the cached decode, `SL_ASYNC=1` selects the
+asynchronous mode; all are applied by `runners/simlingo/patch_variants.py` to the local clone (not
+committed upstream or here). The repository's own `predict_language=False` branch raises a TypeError at
+inference (`split_outputs_by_adaptor`), so it was not used.
+
+A| variant | reps | n plans | model_ms mean/p50/p90/p99 | embed | prefill | decode | head | tokens mean | tick_ms p50 |
+|---|---|---|---|---|---|---|---|---|---|
+| sync_v1 | 1 | 371 | 979/959/1242/1501 | 37 | 39 | 864 | 39 | 24.5 | 20 |
+| sync_v1kv | 1 | 436 | 569/546/724/819 | 36 | 37 | 460 | 36 | 23.6 | 20 |
+| sync_v2 | 1 | 359 | 75/72/85/93 | 36 | 0 | 0 | 38 | 0.0 | 21 |
+
+(one synchronous run per variant, route bench2drive_146; all three: DS 100, route completion 100, no infractions. V1 = text on, V2 = action-only, KV = cached decode; the V2 KV variant is identical to V2 because nothing is decoded.)
+
+## 12. Reproduction
+
+```
+python runners/simlingo/patch_evaluator.py third_party/simlingo   # attach to an existing CARLA server
+python runners/simlingo/patch_variants.py  third_party/simlingo   # timers, flags, async mode
+flock -x /tmp/claspr_a6000.lock runners/simlingo/run_matrix.sh <out_dir> <rep> sync_v1 sync_v2 sync_v1kv async_v1 async_v2 async_v1kv
+python runners/simlingo/table.py <out_dir>
+```
