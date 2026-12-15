@@ -16,3 +16,32 @@ up to a sample drawn from this list (seeded). Runs that use it are marked
 
 Only the brake-issuing frame's server time was logged in Ch3, so this is a
 distribution over runs, not over frames.
+
+## Real Orin measurements (2026-12-15, Jetson AGX Orin dev kit, L4T R36.5 / JetPack 6.x, MAXN, GPU 1300.5 MHz)
+
+Files `orin_<rung>_ms.txt` (one value per line, ms). Source: `runners/orin/profile_orin.py` on the Orin
+(driver `runners/orin/run_one.sh`), batch 1, the same saved SB frames as the flash profiling
+(cloud-none rep1 + device-none rep1, 40 mph car, screen2; 200 frames sampled evenly across both runs
+after 10 warm-up calls). Raw data in `results/summaries/orin_profiling/` (see `docs/orin_bringup.md`).
+
+What one value is: wall time of `backend.detect(frame)` for one 800x600 RGB frame already in memory,
+CUDA-synchronised: preprocess (letterbox, host to device) + model + postprocess (NMS, boxes to python
+floats). It does NOT include frame receipt/unpickle, the 13 ms fixed `server_extra_delay_ms` sleep, the
+trigger logic or the reply. To use it where `model_server --pad-file` expects a whole server time
+(receipt to reply, which includes the 13 ms sleep), add 13 ms plus about 1 to 2 ms for unpickle.
+For VLM rungs the value is the whole request (prefill + decode). SimLingo files are the model call only
+(no image preprocessing, which is about 22 ms on the A6000 CPU path).
+
+| file | n | runtime / precision |
+|---|---|---|
+| `orin_yolo11m_trt_server_time_ms.txt` | 200 | ultralytics + TensorRT 10.3 engine built on the Orin, FP16, 640 static |
+| `orin_yolo11n_trt_ms.txt` | 200 | same, YOLO11n |
+| `orin_yolo11m_pt16_ms.txt`, `orin_yolo11m_pt32_ms.txt`, `orin_yolo11n_pt16_ms.txt` | 200 | PyTorch 2.11 fp16 / fp32 |
+| `orin_yoloworld_x_ms.txt` | 200 | yolov8x-worldv2, PyTorch fp32 (ultralytics) |
+| `orin_gdino_tiny_ms.txt` | 200 | HF transformers, fp32 |
+| `orin_qwen3b_decision_ms.txt`, `orin_qwen3b_grounding_ms.txt` | 200 / 62 | Qwen2.5-VL-3B, vLLM 0.20, bf16, no quantisation |
+| `orin_simlingo_actiononly_base_ms.txt`, `..._merge_sdpa_ms.txt` | 100 | SimLingo action-only, bf16, eager (base) / LoRA merged + sdpa |
+
+`orin_yolo11m_server_time_ms.txt` (Ch3 samples, 72 ms) is unchanged. The real TensorRT FP16 number is far
+lower (p50 about 12 ms without the sleep), so Ch3 Orin runs were either not TensorRT or ran a different
+pipeline; do not mix the two files.

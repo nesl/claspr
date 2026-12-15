@@ -10,7 +10,7 @@ ap.add_argument("--variant", default="base"); ap.add_argument("--n", type=int, d
 ap.add_argument("--out", required=True)
 a = ap.parse_args()
 os.chdir(a.sl_dir); sys.path.insert(0, a.sl_dir)
-os.environ["SL_COT"] = "0"
+os.environ["SL_COT"] = "0"; os.environ["SL_LANG"] = "0"   # action-only: no text decode (patched local clone honours SL_LANG)
 import numpy as np, torch, hydra
 from omegaconf import OmegaConf
 from transformers import AutoProcessor
@@ -28,7 +28,7 @@ dd = torch.get_default_dtype(); torch.set_default_dtype(torch.bfloat16)
 model = hydra.utils.instantiate(cfg.model, cfg_data_module=cfg.data_module, processor=processor,
                                 cache_dir="pretrained/" + cfg.model.vision_model.variant.split("/")[1], _recursive_=False).to(dev)
 torch.set_default_dtype(dd)
-model.load_state_dict(torch.load(a.ckpt, map_location="cpu"))
+model.load_state_dict(torch.load(a.ckpt, map_location="cpu", weights_only=False))
 load_s = time.time() - t0
 model.eval()
 if a.variant == "merge_sdpa":
@@ -55,7 +55,7 @@ if a.variant == "merge_sdpa":
     base.config._attn_implementation = "sdpa"
 inputs = []
 for p in a.dumps:
-    d = torch.load(p, map_location=dev)
+    d = torch.load(p, map_location=dev, weights_only=False)
     inputs.append(DrivingInput(**d["input"]))
 torch.cuda.reset_peak_memory_stats()
 tot, emb, hd = [], [], []
