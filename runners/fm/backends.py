@@ -263,7 +263,7 @@ class QwenVLBackend(Backend):
                        mm_processor_kwargs={"min_pixels": 28 * 28 * 4, "max_pixels": self.max_pixels},
                        disable_log_stats=True, seed=0)
         if self.mode == "grounding":
-            self.sp = SamplingParams(temperature=0.0, max_tokens=512)
+            self.sp = SamplingParams(temperature=0.0, max_tokens=256)
             self.prompt = GROUNDING_PROMPT
         else:
             self.sp = SamplingParams(temperature=0.0, max_tokens=4)
