@@ -1,0 +1,43 @@
+{
+ "first_detection": {
+  "frame_id": 105,
+  "sensor_frame": 589,
+  "sim_time": 18.257,
+  "capture_wall": 1797378413.23915,
+  "dist_centre": 36.4216955010028,
+  "dist_surface": 34.547344975821865,
+  "tgt_x": 50.00107955932617,
+  "dist_centre_at_reply": 35.49585716892573,
+  "dist_surface_at_reply": 33.62034085430743,
+  "iou": 0.7863830650734311,
+  "conf": 0.4922,
+  "e2e_ms": 34.6524715423584
+ },
+ "confirmed_detection": {
+  "frame_id": 117,
+  "sensor_frame": 633,
+  "sim_time": 19.4526,
+  "capture_wall": 1797378414.432602,
+  "dist_centre": 24.775153916560665,
+  "dist_surface": 22.874679527467034,
+  "tgt_x": 38.15255355834961,
+  "dist_centre_at_reply": 23.531994662112346,
+  "dist_surface_at_reply": 21.626114049779122,
+  "iou": 0.8156432953307469,
+  "conf": 0.3738,
+  "e2e_ms": 35.45832633972168,
+  "streak_start_frame_id": 115,
+  "streak_start_dist_centre": 26.76247197205126,
+  "streak_start_dist_surface": 24.869056503907924
+ },
+ "run_start": {
+  "snap_frame": 263,
+  "wall": 1797378402.447992,
+  "sim_time": 7.450422399677336
+ },
+ "end": {
+  "reason": "reached_end_distance",
+  "wall": 1797378416.363344,
+  "rel_wall_s": 13.915153741836548
+ }
+}

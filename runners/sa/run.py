@@ -40,6 +40,7 @@ def main():
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
     ap.add_argument("--orin-host", default="172.17.13.100")
     ap.add_argument("--orin-port", type=int, default=10530)
+    ap.add_argument("--device-model", default=None)   # device tier detector name for the run id/meta (default: SA.yaml tiers.device.model)
     ap.add_argument("--label", default="run")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--scenario-file", default=os.path.join(ROOT, "configs/scenarios/SA.yaml"))
@@ -48,7 +49,9 @@ def main():
     random.seed(seed); np.random.seed(seed)
 
     scn = yaml.safe_load(open(a.scenario_file))
-    tier = scn["tiers"][a.tier]
+    tier = dict(scn["tiers"][a.tier])
+    if a.tier == "device" and a.device_model:
+        tier["model"] = a.device_model
     weights = os.path.join(os.path.expanduser("~/claspr_models"), tier["weights"])
     run_id = "SA_%s_%s_rep%d_%s" % (a.tier, tier["model"], a.rep, a.label)
     out = os.path.join(a.out_root, "SA", run_id)

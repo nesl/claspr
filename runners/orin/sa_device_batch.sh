@@ -14,7 +14,7 @@ for rep in $(seq 1 $REPS); do
       bash runners/launch_carla.sh 2500 0 >/dev/null; for i in \$(seq 60); do $PY -c \"import carla;c=carla.Client('127.0.0.1',2500);c.set_timeout(5);c.get_world().get_map()\" 2>/dev/null && break; sleep 3; done
       ssh $O 'pkill -f [r]unners.orin.sa_det_server; rm -f ~/claspr/state/sa_device/ready' ; ssh $O 'source ~/claspr/env.sh; cd ~/claspr/repo; setsid nohup \$CLASPR_PY -u -m runners.orin.sa_det_server --weights ~/claspr/models/$ENG --port 10530 --state ~/claspr/state/sa_device > ~/claspr/state/sa_device.log 2>&1 < /dev/null &' ;
       for i in \$(seq 60); do ssh $O 'test -f ~/claspr/state/sa_device/ready' && break; sleep 2; done
-      $PY -m runners.sa.run --tier device --rep $rep --carla-port 2500 --server-port 10100 --label $LABEL --out-root $OUT > $OUT/log_rep${rep}.txt 2>&1
+      $PY -m runners.sa.run --tier device --rep $rep --carla-port 2500 --server-port 10100 --label $LABEL --out-root $OUT ${DEVICE_MODEL:+--device-model $DEVICE_MODEL} > $OUT/log_rep${rep}.txt 2>&1
       ssh $O 'pkill -f [r]unners.orin.sa_det_server; sleep 1'
       mkdir -p $OUT/orin_rep${rep}; rsync -a $O:claspr/state/sa_device/run_0001/ $OUT/orin_rep${rep}/ 2>/dev/null || true
       ssh $O 'rm -rf ~/claspr/state/sa_device'

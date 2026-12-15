@@ -1,70 +1,105 @@
 metric,tier,n,mean,sd
 "first detection, distance to centre at capture (m)",cloud,5,57.090873077639955,2.1123184366817127
+"first detection, distance to centre at capture (m)",device,5,36.91259376372677,1.0149450731760636
 "first detection, distance to centre at capture (m)",edge,5,53.937564360344155,4.430719160311132
 "first detection, distance to bbox surface at capture (m)",cloud,5,55.22942997070461,2.112983511477494
+"first detection, distance to bbox surface at capture (m)",device,5,35.03878533147128,1.0160828049760617
 "first detection, distance to bbox surface at capture (m)",edge,5,52.07492046037098,4.432463333641736
 "first detection, distance to centre at reply (m)",cloud,5,55.998560411081186,2.0532592804582763
+"first detection, distance to centre at reply (m)",device,5,35.94293440890848,1.1042916240897191
 "first detection, distance to centre at reply (m)",edge,5,52.90452769253509,4.372951675337151
 "confirmed detection, distance to centre at capture (m)",cloud,5,53.160434807436694,2.6068965598109295
+"confirmed detection, distance to centre at capture (m)",device,5,29.120051791648102,6.318493735039108
 "confirmed detection, distance to centre at capture (m)",edge,5,48.95201238703689,4.828656693226492
 "confirmed detection, distance to bbox surface at capture (m)",cloud,5,51.297613615126394,2.6078900472345046
+"confirmed detection, distance to bbox surface at capture (m)",device,5,27.229196273458392,6.333077273026192
 "confirmed detection, distance to bbox surface at capture (m)",edge,5,47.08716698049541,4.8307998744200225
 "confirmed detection, distance to centre at reply (m)",cloud,5,52.19190343683063,2.5939875839430377
+"confirmed detection, distance to centre at reply (m)",device,5,27.829425633468173,6.107696747935553
 "confirmed detection, distance to centre at reply (m)",edge,5,47.89168366415312,4.660032976721464
 speed MAE (m/s),cloud,5,0.20683164424814784,0.1067640865244324
+speed MAE (m/s),device,5,0.8790768998435263,0.36513823978480137
 speed MAE (m/s),edge,5,0.3101226066924944,0.12535405197037872
 "speed bias (est - true, m/s)",cloud,5,-0.031777294325728345,0.133860053386805
+"speed bias (est - true, m/s)",device,5,0.3422656963496544,0.5489558267306534
 "speed bias (est - true, m/s)",edge,5,0.07121243193599905,0.09579997829865639
 "speed MAE, bottom-centre ground-plane method (m/s)",cloud,5,0.7770998911598113,0.06293301053415573
+"speed MAE, bottom-centre ground-plane method (m/s)",device,5,0.6403018357188246,0.18625681955570556
 "speed MAE, bottom-centre ground-plane method (m/s)",edge,5,0.762571393611946,0.02564974379939544
 "speed bias, bottom-centre ground-plane method (m/s)",cloud,5,0.6923338683951507,0.12977810597812803
+"speed bias, bottom-centre ground-plane method (m/s)",device,5,0.4998021780692617,0.4010168704918172
 "speed bias, bottom-centre ground-plane method (m/s)",edge,5,0.7471898794772163,0.040339243389564336
 "ground-plane MAE, plane = road mesh z 0.22 (m/s)",cloud,5,0.34504201264377216,0.10464002737997063
+"ground-plane MAE, plane = road mesh z 0.22 (m/s)",device,5,0.36544356283293067,0.20665219526267584
 "ground-plane MAE, plane = road mesh z 0.22 (m/s)",edge,5,0.32249581797895605,0.051257514491013775
 "ground-plane bias, plane = road mesh z 0.22 (m/s)",cloud,5,0.2234615067025918,0.12371879180002371
+"ground-plane bias, plane = road mesh z 0.22 (m/s)",device,5,0.040439733660798984,0.3830353544380485
 "ground-plane bias, plane = road mesh z 0.22 (m/s)",edge,5,0.27583845490023684,0.03858922577181447
 "ground-plane MAE, plane = GT bbox bottom per frame (m/s)",cloud,5,0.3414561833286346,0.10520396713304592
+"ground-plane MAE, plane = GT bbox bottom per frame (m/s)",device,5,0.36357786154977,0.2081206606988187
 "ground-plane MAE, plane = GT bbox bottom per frame (m/s)",edge,5,0.3185038721039602,0.05154422750700385
 "ground-plane bias, plane = GT bbox bottom per frame (m/s)",cloud,5,0.21827332504617686,0.1236495903635005
+"ground-plane bias, plane = GT bbox bottom per frame (m/s)",device,5,0.035353830558465506,0.3828809466200976
 "ground-plane bias, plane = GT bbox bottom per frame (m/s)",edge,5,0.27061365559035694,0.03858347292638503
 speed estimates per run,cloud,5,36.6,2.4083189157584592
+speed estimates per run,device,5,11.0,1.7320508075688772
 speed estimates per run,edge,5,32.2,2.3874672772626644
 processed frames matched to GT,cloud,5,45.6,2.4083189157584592
+processed frames matched to GT,device,5,20.0,1.7320508075688772
 processed frames matched to GT,edge,5,41.2,2.3874672772626644
 RGB/depth pairs rejected (frame/timestamp/pose mismatch),cloud,5,0.0,0.0
+RGB/depth pairs rejected (frame/timestamp/pose mismatch),device,5,0.2,0.44721359549995804
 RGB/depth pairs rejected (frame/timestamp/pose mismatch),edge,5,0.0,0.0
 RGB/depth frames left unpaired,cloud,5,0.2,0.44721359549995804
+RGB/depth frames left unpaired,device,5,0.4,0.5477225575051662
 RGB/depth frames left unpaired,edge,5,0.4,0.5477225575051662
 e2e latency mean (ms),cloud,5,25.374922944306498,0.32615511657725343
+e2e latency mean (ms),device,5,36.476777133673735,3.2912205915859833
 e2e latency mean (ms),edge,5,18.508689820022717,0.3094766228082161
 e2e latency p90 (ms),cloud,5,27.85998821258545,0.7218557612819658
+e2e latency p90 (ms),device,5,40.50984859466553,5.303563251915167
 e2e latency p90 (ms),edge,5,20.643553733825684,0.910387681035852
 e2e latency p99 (ms),cloud,5,34.741616725921624,1.275727521687457
+e2e latency p99 (ms),device,5,56.286868572235086,14.12340713703467
 e2e latency p99 (ms),edge,5,27.663490772247314,1.2606488187742615
 server total mean (ms),cloud,5,13.3126,0.18346587084064236
+server total mean (ms),device,5,22.519609655003023,1.3063703510450528
 server total mean (ms),edge,5,5.643070989304813,0.07105016042789998
 server inference mean (ms),cloud,5,12.68679393939394,0.1675612050677473
+server inference mean (ms),device,5,22.45526647788083,1.293804420773607
 server inference mean (ms),edge,5,5.029283957219251,0.06608348685696135
 serialise+compress mean (ms),cloud,5,51.56272722013068,1.7887949052538894
+serialise+compress mean (ms),device,5,56.43752370895121,8.93794839012803
 serialise+compress mean (ms),edge,5,50.31925746888825,0.86722612060156
 send fps,cloud,5,9.907980974623834,0.21459517592330363
+send fps,device,5,9.547986449949168,0.6823328843975177
 send fps,edge,5,10.019158450727392,0.0541510916605745
 frames sent,cloud,5,131.8,0.447213595499958
+frames sent,device,5,130.4,6.618156843109719
 frames sent,edge,5,132.8,1.7888543819998317
 frames dropped,cloud,5,0.0,0.0
+frames dropped,device,5,6.2,9.984988733093292
 frames dropped,edge,5,0.0,0.0
 sim/wall ratio,cloud,5,1.001129614047376,0.002355988839975397
+sim/wall ratio,device,5,1.0020271788631825,0.0020021443871653362
 sim/wall ratio,edge,5,1.0006874629745328,0.0007549443116488324
 target speed mean abs deviation from 10 m/s (m/s),cloud,5,0.0669750464315032,0.022245059598115464
+target speed mean abs deviation from 10 m/s (m/s),device,5,0.12908058136361997,0.029060584219490773
 target speed mean abs deviation from 10 m/s (m/s),edge,5,0.068899712001613,0.024823126618265547
 target speed max abs deviation (m/s),cloud,5,0.8638600000000001,0.09543598901881833
+target speed max abs deviation (m/s),device,5,1.17616,0.11055013794654434
 target speed max abs deviation (m/s),edge,5,0.9594000000000001,0.2515575381498241
 client iteration dt p99 (ms),cloud,5,1.6052839999999957,0.18679606976593569
+client iteration dt p99 (ms),device,5,2.1589299999999962,1.1564551839349344
 client iteration dt p99 (ms),edge,5,1.4894280000000006,0.03729937961950315
 mae_depth_by_dist_centre_10-20,cloud,43,0.5787212185456484,
 mae_ground z0_by_dist_centre_10-20,cloud,43,0.6425054498593298,
 mae_ground mesh_by_dist_centre_10-20,cloud,43,0.2408530130339886,
 mae_ground gt_by_dist_centre_10-20,cloud,43,0.23955638017575034,
+mae_depth_by_dist_centre_10-20,device,49,0.9495724583118526,
+mae_ground z0_by_dist_centre_10-20,device,49,0.6139243099118156,
+mae_ground mesh_by_dist_centre_10-20,device,49,0.3440961836383649,
+mae_ground gt_by_dist_centre_10-20,device,49,0.34230605213086956,
 mae_depth_by_dist_centre_10-20,edge,47,0.8141086411488396,
 mae_ground z0_by_dist_centre_10-20,edge,47,0.5509025884986981,
 mae_ground mesh_by_dist_centre_10-20,edge,47,0.1677001797947473,
@@ -73,6 +108,10 @@ mae_depth_by_dist_centre_20-30,cloud,51,0.10534468323838163,
 mae_ground z0_by_dist_centre_20-30,cloud,51,0.7327145361369048,
 mae_ground mesh_by_dist_centre_20-30,cloud,51,0.2619688390039562,
 mae_ground gt_by_dist_centre_20-30,cloud,51,0.25675552050877903,
+mae_depth_by_dist_centre_20-30,device,6,0.13318962490442784,
+mae_ground z0_by_dist_centre_20-30,device,6,0.9722116341047041,
+mae_ground mesh_by_dist_centre_20-30,device,6,0.49188348493085243,
+mae_ground gt_by_dist_centre_20-30,device,6,0.48664685401677205,
 mae_depth_by_dist_centre_20-30,edge,51,0.08873438037516099,
 mae_ground z0_by_dist_centre_20-30,edge,51,0.7536671802921464,
 mae_ground mesh_by_dist_centre_20-30,edge,51,0.284121553533518,
@@ -81,6 +120,10 @@ mae_depth_by_dist_centre_30-40,cloud,51,0.09678228644323844,
 mae_ground z0_by_dist_centre_30-40,cloud,51,0.9177296086221353,
 mae_ground mesh_by_dist_centre_30-40,cloud,51,0.4529981115120819,
 mae_ground gt_by_dist_centre_30-40,cloud,51,0.44861769224564385,
+mae_depth_by_dist_centre_30-40,device,0,,
+mae_ground z0_by_dist_centre_30-40,device,0,,
+mae_ground mesh_by_dist_centre_30-40,device,0,,
+mae_ground gt_by_dist_centre_30-40,device,0,,
 mae_depth_by_dist_centre_30-40,edge,48,0.1133087061543326,
 mae_ground z0_by_dist_centre_30-40,edge,48,0.8612802548988089,
 mae_ground mesh_by_dist_centre_30-40,edge,48,0.40684965673525664,
@@ -89,6 +132,10 @@ mae_depth_by_dist_centre_40-50,cloud,38,0.07966147344352148,
 mae_ground z0_by_dist_centre_40-50,cloud,38,0.8067637229866323,
 mae_ground mesh_by_dist_centre_40-50,cloud,38,0.4431771641201294,
 mae_ground gt_by_dist_centre_40-50,cloud,38,0.4403225385108371,
+mae_depth_by_dist_centre_40-50,device,0,,
+mae_ground z0_by_dist_centre_40-50,device,0,,
+mae_ground mesh_by_dist_centre_40-50,device,0,,
+mae_ground gt_by_dist_centre_40-50,device,0,,
 mae_depth_by_dist_centre_40-50,edge,15,0.05753229077215576,
 mae_ground z0_by_dist_centre_40-50,edge,15,1.143607987805128,
 mae_ground mesh_by_dist_centre_40-50,edge,15,0.6548801207200629,
@@ -97,6 +144,10 @@ mae_depth_by_dist_centre_50-60,cloud,0,,
 mae_ground z0_by_dist_centre_50-60,cloud,0,,
 mae_ground mesh_by_dist_centre_50-60,cloud,0,,
 mae_ground gt_by_dist_centre_50-60,cloud,0,,
+mae_depth_by_dist_centre_50-60,device,0,,
+mae_ground z0_by_dist_centre_50-60,device,0,,
+mae_ground mesh_by_dist_centre_50-60,device,0,,
+mae_ground gt_by_dist_centre_50-60,device,0,,
 mae_depth_by_dist_centre_50-60,edge,0,,
 mae_ground z0_by_dist_centre_50-60,edge,0,,
 mae_ground mesh_by_dist_centre_50-60,edge,0,,
@@ -105,6 +156,10 @@ mae_depth_by_dist_centre_60-80,cloud,0,,
 mae_ground z0_by_dist_centre_60-80,cloud,0,,
 mae_ground mesh_by_dist_centre_60-80,cloud,0,,
 mae_ground gt_by_dist_centre_60-80,cloud,0,,
+mae_depth_by_dist_centre_60-80,device,0,,
+mae_ground z0_by_dist_centre_60-80,device,0,,
+mae_ground mesh_by_dist_centre_60-80,device,0,,
+mae_ground gt_by_dist_centre_60-80,device,0,,
 mae_depth_by_dist_centre_60-80,edge,0,,
 mae_ground z0_by_dist_centre_60-80,edge,0,,
 mae_ground mesh_by_dist_centre_60-80,edge,0,,
@@ -113,6 +168,10 @@ mae_depth_by_dist_centre_80-100,cloud,0,,
 mae_ground z0_by_dist_centre_80-100,cloud,0,,
 mae_ground mesh_by_dist_centre_80-100,cloud,0,,
 mae_ground gt_by_dist_centre_80-100,cloud,0,,
+mae_depth_by_dist_centre_80-100,device,0,,
+mae_ground z0_by_dist_centre_80-100,device,0,,
+mae_ground mesh_by_dist_centre_80-100,device,0,,
+mae_ground gt_by_dist_centre_80-100,device,0,,
 mae_depth_by_dist_centre_80-100,edge,0,,
 mae_ground z0_by_dist_centre_80-100,edge,0,,
 mae_ground mesh_by_dist_centre_80-100,edge,0,,
@@ -121,6 +180,10 @@ mae_depth_by_dist_centre_100-150,cloud,0,,
 mae_ground z0_by_dist_centre_100-150,cloud,0,,
 mae_ground mesh_by_dist_centre_100-150,cloud,0,,
 mae_ground gt_by_dist_centre_100-150,cloud,0,,
+mae_depth_by_dist_centre_100-150,device,0,,
+mae_ground z0_by_dist_centre_100-150,device,0,,
+mae_ground mesh_by_dist_centre_100-150,device,0,,
+mae_ground gt_by_dist_centre_100-150,device,0,,
 mae_depth_by_dist_centre_100-150,edge,0,,
 mae_ground z0_by_dist_centre_100-150,edge,0,,
 mae_ground mesh_by_dist_centre_100-150,edge,0,,
@@ -129,6 +192,10 @@ mae_depth_by_t_since_first_s_0-1,cloud,4,0.17202307338719836,
 mae_ground z0_by_t_since_first_s_0-1,cloud,4,0.2651023643297177,
 mae_ground mesh_by_t_since_first_s_0-1,cloud,4,0.29448121952009254,
 mae_ground gt_by_t_since_first_s_0-1,cloud,4,0.2991412437144745,
+mae_depth_by_t_since_first_s_0-1,device,0,,
+mae_ground z0_by_t_since_first_s_0-1,device,0,,
+mae_ground mesh_by_t_since_first_s_0-1,device,0,,
+mae_ground gt_by_t_since_first_s_0-1,device,0,,
 mae_depth_by_t_since_first_s_0-1,edge,1,0.14069703258854815,
 mae_ground z0_by_t_since_first_s_0-1,edge,1,0.907390142055867,
 mae_ground mesh_by_t_since_first_s_0-1,edge,1,0.42896783299793384,
@@ -137,6 +204,10 @@ mae_depth_by_t_since_first_s_1-2,cloud,47,0.0799756750831155,
 mae_ground z0_by_t_since_first_s_1-2,cloud,47,0.9282431021387766,
 mae_ground mesh_by_t_since_first_s_1-2,cloud,47,0.49736928454954,
 mae_ground gt_by_t_since_first_s_1-2,cloud,47,0.49336603588434674,
+mae_depth_by_t_since_first_s_1-2,device,17,0.22276123306184548,
+mae_ground z0_by_t_since_first_s_1-2,device,17,0.8900924682478831,
+mae_ground mesh_by_t_since_first_s_1-2,device,17,0.46526185570543294,
+mae_ground gt_by_t_since_first_s_1-2,device,17,0.4606060206404141,
 mae_depth_by_t_since_first_s_1-2,edge,39,0.09270773445202266,
 mae_ground z0_by_t_since_first_s_1-2,edge,39,0.9391554083399121,
 mae_ground mesh_by_t_since_first_s_1-2,edge,39,0.4705872234964666,
@@ -145,6 +216,10 @@ mae_depth_by_t_since_first_s_2-3,cloud,49,0.09157994958639956,
 mae_ground z0_by_t_since_first_s_2-3,cloud,49,0.8352264741306555,
 mae_ground mesh_by_t_since_first_s_2-3,cloud,49,0.37469448031737534,
 mae_ground gt_by_t_since_first_s_2-3,cloud,49,0.3702275909351044,
+mae_depth_by_t_since_first_s_2-3,device,38,1.1458222959119995,
+mae_ground z0_by_t_since_first_s_2-3,device,38,0.546947079739294,
+mae_ground mesh_by_t_since_first_s_2-3,device,38,0.31322532528612196,
+mae_ground gt_by_t_since_first_s_2-3,device,38,0.3121730349375315,
 mae_depth_by_t_since_first_s_2-3,edge,50,0.09240508564424957,
 mae_ground z0_by_t_since_first_s_2-3,edge,50,0.842560960458787,
 mae_ground mesh_by_t_since_first_s_2-3,edge,50,0.38123689526871346,
@@ -153,6 +228,10 @@ mae_depth_by_t_since_first_s_3-4,cloud,49,0.11631526535837353,
 mae_ground z0_by_t_since_first_s_3-4,cloud,49,0.7021225281049409,
 mae_ground mesh_by_t_since_first_s_3-4,cloud,49,0.23272268798740625,
 mae_ground gt_by_t_since_first_s_3-4,cloud,49,0.2275084025040994,
+mae_depth_by_t_since_first_s_3-4,device,0,,
+mae_ground z0_by_t_since_first_s_3-4,device,0,,
+mae_ground mesh_by_t_since_first_s_3-4,device,0,,
+mae_ground gt_by_t_since_first_s_3-4,device,0,,
 mae_depth_by_t_since_first_s_3-4,edge,49,0.41181683967956334,
 mae_ground z0_by_t_since_first_s_3-4,edge,49,0.6538917245774967,
 mae_ground mesh_by_t_since_first_s_3-4,edge,49,0.25786080232219977,
@@ -161,6 +240,10 @@ mae_depth_by_t_since_first_s_4-6,cloud,34,0.693729684921477,
 mae_ground z0_by_t_since_first_s_4-6,cloud,34,0.6599844362579016,
 mae_ground mesh_by_t_since_first_s_4-6,cloud,34,0.27479422866180386,
 mae_ground gt_by_t_since_first_s_4-6,cloud,34,0.2745112447500431,
+mae_depth_by_t_since_first_s_4-6,device,0,,
+mae_ground z0_by_t_since_first_s_4-6,device,0,,
+mae_ground mesh_by_t_since_first_s_4-6,device,0,,
+mae_ground gt_by_t_since_first_s_4-6,device,0,,
 mae_depth_by_t_since_first_s_4-6,edge,22,0.9333992585177484,
 mae_ground z0_by_t_since_first_s_4-6,edge,22,0.5055375596367683,
 mae_ground mesh_by_t_since_first_s_4-6,edge,22,0.056599972185100794,
@@ -169,6 +252,10 @@ mae_depth_by_t_since_first_s_6-8,cloud,0,,
 mae_ground z0_by_t_since_first_s_6-8,cloud,0,,
 mae_ground mesh_by_t_since_first_s_6-8,cloud,0,,
 mae_ground gt_by_t_since_first_s_6-8,cloud,0,,
+mae_depth_by_t_since_first_s_6-8,device,0,,
+mae_ground z0_by_t_since_first_s_6-8,device,0,,
+mae_ground mesh_by_t_since_first_s_6-8,device,0,,
+mae_ground gt_by_t_since_first_s_6-8,device,0,,
 mae_depth_by_t_since_first_s_6-8,edge,0,,
 mae_ground z0_by_t_since_first_s_6-8,edge,0,,
 mae_ground mesh_by_t_since_first_s_6-8,edge,0,,
@@ -177,6 +264,10 @@ mae_depth_by_t_since_first_s_8-14,cloud,0,,
 mae_ground z0_by_t_since_first_s_8-14,cloud,0,,
 mae_ground mesh_by_t_since_first_s_8-14,cloud,0,,
 mae_ground gt_by_t_since_first_s_8-14,cloud,0,,
+mae_depth_by_t_since_first_s_8-14,device,0,,
+mae_ground z0_by_t_since_first_s_8-14,device,0,,
+mae_ground mesh_by_t_since_first_s_8-14,device,0,,
+mae_ground gt_by_t_since_first_s_8-14,device,0,,
 mae_depth_by_t_since_first_s_8-14,edge,0,,
 mae_ground z0_by_t_since_first_s_8-14,edge,0,,
 mae_ground mesh_by_t_since_first_s_8-14,edge,0,,
