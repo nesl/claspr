@@ -106,6 +106,17 @@ def build_fm(reps=3):
     return runs
 
 
+def build_phantom(reps=3):
+    """Phantom check: Grounding DINO tiny, 30 mph pedestrian, edge (A6000, no network); fixed W=0.5 s vs rate-aware window."""
+    runs = []
+    for rep in range(1, reps + 1):
+        for label, trig in (("ph_fixed", "time_window"), ("ph_rate", "time_window_rate")):
+            runs.append({"speed": 30, "obstacle": "person", "rep": rep, "seed": 1000 + rep, "config": "edge",
+                         "tier": "edge_a6000", "model": "gdino_tiny", "network": "none", "pad": False, "save_frames": False,
+                         "label": label, "trigger": trig, "timeout_s": 150})
+    return runs
+
+
 def run_id(r):
     return "SB_%s_%s_%dmph_%s_%s_rep%d_%s" % (r["tier"], r["model"], r["speed"], r["obstacle"], r["network"],
                                               r["rep"], r.get("label", LABEL))
@@ -192,7 +203,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=420)
     ap.add_argument("--stop-after", default=None, help="HH:MM local time: stop starting runs after this")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval", "fm"])
+    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval", "fm", "phantom"])
     ap.add_argument("--yield-s", type=float, default=0.0, help="sleep after each run (lock released) so other tracks can take the lock")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--exec-one", default=None)
@@ -201,7 +212,7 @@ def main():
     if a.exec_one:
         sys.exit(exec_one(a.exec_one, a.state))
 
-    runs = {"1b": build_1b, "kval": build_kval, "fm": build_fm}.get(a.matrix, build_matrix)(a.reps)
+    runs = {"1b": build_1b, "kval": build_kval, "fm": build_fm, "phantom": build_phantom}.get(a.matrix, build_matrix)(a.reps)
     if a.only:
         keep = {tuple(x.split(":")) for x in a.only.split(",")}
         runs = [r for r in runs if (str(r["speed"]), r["obstacle"]) in keep]
