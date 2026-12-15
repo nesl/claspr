@@ -62,7 +62,10 @@ class Controller():
         err = gap - desired
         if params.gap_v21:   # v2.1: integral on gap error (anti-windup clamp) and slew-limited v_ref
             dtf = 0.1 if self._gap_prev_t is None else max(0.0, min(0.5, t - self._gap_prev_t))
-            self._gap_int = max(-3.0, min(3.0, self._gap_int + params.gap_ki * err * dtf))
+            if -3.0 <= err <= 6.0:   # conditional integration (anti-windup): no integration during large transients
+                self._gap_int = max(-1.5, min(1.5, self._gap_int + params.gap_ki * err * dtf))
+            else:
+                self._gap_int *= 0.9
             self._gap_prev_t = t
             v = vlead + params.gap_kg * err + self._gap_int
         else:
@@ -70,8 +73,7 @@ class Controller():
         v = max(0.0, min(v, params.gap_vcap))
         if params.gap_v21:
             if self._v_prev is not None:
-                lim = params.gap_vref_slew * dtf
-                v = max(self._v_prev - lim, min(self._v_prev + lim, v))
+                v = max(self._v_prev - 2 * params.gap_vref_slew * dtf, min(self._v_prev + params.gap_vref_slew * dtf, v))
             self._v_prev = v
         factor = 1.0
         if waypoints.target_speeds and params.target_speed > 0:
@@ -132,7 +134,7 @@ class Controller():
                 target_speed = self.v_ref   # CLASPR: headway law reference
             throttle, brake = self.compute_throttle_and_brake(self._pid, speed, target_speed)
             if params.gap_v21:   # v2.1: slew-limit the signed longitudinal command (throttle - brake) per control update
-                u = max(self._u_prev - params.gap_u_slew, min(self._u_prev + params.gap_u_slew, throttle - brake))
+                u = max(self._u_prev - 3 * params.gap_u_slew, min(self._u_prev + params.gap_u_slew, throttle - brake))   # brake may ramp 3x faster than throttle
                 self._u_prev = u
                 throttle, brake = (u, 0.0) if u >= 0 else (0.0, -u)
             steer = control_utils.radians_to_steer(angle_steer, params.steer_gain)
