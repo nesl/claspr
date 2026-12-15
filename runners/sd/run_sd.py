@@ -59,7 +59,9 @@ class CarlaEnv:
         self.leader = self._spawn(ld["blueprint"], e["x"], e["y"] - ld["ahead_m"], 0.5, -90.0, physics=False)
         self.leader_y = e["y"] - ld["ahead_m"]
         ob = self.ph["obstacle"]["obstacle"]
-        self.obstacle = self._spawn(ob["blueprint"], ob["x"], ob["y"], ob["z"] + 0.3, ob["yaw"], physics=False, color="255,0,0")
+        self._ob, self.revealed = ob, False
+        if ob.get("reveal_gap_m") is None:
+            self._spawn_obstacle()
         self.target = None
         cam = self.cfg["camera"]
         bp = self.world.get_blueprint_library().find("sensor.camera.rgb")
@@ -71,7 +73,8 @@ class CarlaEnv:
             bp, c.Transform(c.Location(x=p["x"], y=p["y"], z=p["z"]), c.Rotation(pitch=p["pitch"])), attach_to=self.ego)
         self.actors.append(self.camera)
         self.camera.listen(self._on_image)
-        self.has_leader, self.has_obstacle = True, True
+        self.has_leader = True
+        self.has_obstacle = self.revealed
         self.t_wall = None
         time.sleep(1.0)
         return self.obs()
@@ -85,6 +88,18 @@ class CarlaEnv:
         if self.has_leader:
             self.leader.destroy()
             self.has_leader = False
+
+    def _spawn_obstacle(self):
+        ob = self._ob
+        self.obstacle = self._spawn(ob["blueprint"], ob["x"], ob["y"], ob["z"] + 0.3, ob["yaw"], physics=False, color="255,0,0")
+        self.has_obstacle, self.revealed = True, True
+
+    def _maybe_reveal(self):
+        r = self._ob.get("reveal_gap_m")
+        if r is not None and not self.revealed:
+            from runners.sd.driver import bumper_gap
+            if bumper_gap(self.ego.get_transform().location.y, self._ob["y"], "obstacle") <= r:
+                self._spawn_obstacle()
 
     def remove_obstacle(self):
         if self.has_obstacle:
@@ -109,6 +124,7 @@ class CarlaEnv:
         now = time.time()
         self.t_wall = (self.t_wall or now) + dt           # fixed 10 Hz schedule
         time.sleep(max(0.0, self.t_wall - now))
+        self._maybe_reveal()
         return self.obs()
 
     def obs(self):

@@ -110,10 +110,15 @@ def main(argv=None):
     ap.add_argument("--label", default="batch")
     ap.add_argument("--no-device", action="store_true", help="disable device_orin (no Orin access): edge-only functional check")
     ap.add_argument("--lock-per-episode", action="store_true", help="take the A6000 lock per episode (and for server start) instead of an external flock")
+    ap.add_argument("--reveal-gap", type=float, default=None, help="near-critical scene: obstacle appears at this bumper gap (m)")
     ap.add_argument("--no-timed", action="store_true", help="mark episodes timed=false (functional)")
     a = ap.parse_args(argv)
     assert a.live != a.fake, "choose --live or --fake"
     cfg = load_cfg()
+    if a.reveal_gap is not None:
+        for p_ in cfg["phases"]:
+            if p_["name"] == "obstacle":
+                p_["obstacle"]["reveal_gap_m"] = a.reveal_gap
     tcfg = cfg["timed"]
     import yaml
     ncfg = yaml.safe_load(open(os.path.join(ROOT, "configs", "network.yaml")))

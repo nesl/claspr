@@ -37,7 +37,9 @@ class KinEnv:
         ph = {p["name"]: p for p in c["phases"]}
         ld = ph["follow"]["leader"]
         self.leader = [self.ego_y - ld["ahead_m"], ld["speed_mps"]]
-        self.obstacle = ph["obstacle"]["obstacle"]["y"]
+        self._ob = ph["obstacle"]["obstacle"]
+        self.revealed = self._ob.get("reveal_gap_m") is None
+        self.obstacle = self._ob["y"] if self.revealed else None
         self.target = None
         self._tcfg = ph["surveil"]["target"]
 
@@ -59,6 +61,9 @@ class KinEnv:
         if self.target:
             self.target[0] += self.target[1] * dt
         self.t += dt
+        r = self._ob.get("reveal_gap_m")
+        if not self.revealed and bumper_gap(self.ego_y, self._ob["y"], "obstacle") <= r:
+            self.revealed, self.obstacle = True, self._ob["y"]
         return self.obs()
 
     def obs(self):
