@@ -87,7 +87,7 @@ def main(argv=None):
     conn, _ = sock.accept()
 
     fields = ["frame_id", "t_recv", "t_start", "t_reply", "extra_ms", "infer_ms", "pad_target_ms",
-              "pad_ms", "total_ms", "hit", "consecutive", "detections"] + EXTRA
+              "pad_ms", "total_ms", "hit", "consecutive", "detections", "trigger_hit_frames"] + EXTRA
     fh = open(os.path.join(a.out_dir, "server_frames.csv"), "w", newline="")
     log = csv.DictWriter(fh, fieldnames=fields)
     log.writeheader()
@@ -127,7 +127,8 @@ def main(argv=None):
                    "t_reply": "%.6f" % t_reply, "extra_ms": "%.3f" % ((t1 - t0) * 1000),
                    "infer_ms": "%.3f" % ((t2 - t1) * 1000), "pad_target_ms": "%.3f" % pad_target,
                    "pad_ms": "%.3f" % pad_ms, "total_ms": "%.3f" % total_ms, "hit": int(hit),
-                   "consecutive": consecutive, "detections": json.dumps(dets)}
+                   "consecutive": consecutive, "detections": json.dumps(dets),
+                   "trigger_hit_frames": json.dumps(trig.hit_ids()) if brake else ""}
             for k in EXTRA:
                 if k in tim:
                     row[k] = "%.3f" % tim[k] if isinstance(tim[k], float) else tim[k]
