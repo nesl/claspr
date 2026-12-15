@@ -34,7 +34,7 @@ def main():
     ap.add_argument("--weights", required=True)
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=10510)
-    ap.add_argument("--imgsz", type=int, default=640)
+    ap.add_argument("--imgsz", type=int, nargs="+", default=[640])   # H W for a rectangular static engine
     ap.add_argument("--warmup", type=int, default=10)
     ap.add_argument("--ready-file", default=None)
     a = ap.parse_args()
@@ -42,7 +42,7 @@ def main():
     model = YOLO(a.weights, task="detect")
     dummy = np.full((512, 960, 3), 114, np.uint8)
     for _ in range(a.warmup):
-        model.predict(source=dummy, conf=0.1, imgsz=a.imgsz, verbose=False)
+        model.predict(source=dummy, conf=0.1, imgsz=(a.imgsz if len(a.imgsz) > 1 else a.imgsz[0]), verbose=False)
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind((a.host, a.port))
@@ -68,7 +68,7 @@ def main():
                 t0 = time.time()
                 frame = cv2.imdecode(np.frombuffer(req["jpeg"], dtype=np.uint8), cv2.IMREAD_COLOR)   # BGR
                 t1 = time.time()
-                res = model.predict(source=frame[:, :, ::-1], conf=0.1, imgsz=a.imgsz, verbose=False, classes=[1, 2, 3, 5, 6, 7])
+                res = model.predict(source=frame[:, :, ::-1], conf=0.1, imgsz=(a.imgsz if len(a.imgsz) > 1 else a.imgsz[0]), verbose=False, classes=[1, 2, 3, 5, 6, 7])
                 t2 = time.time()
                 dets = []
                 for r in res:
