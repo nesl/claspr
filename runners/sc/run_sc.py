@@ -48,7 +48,8 @@ FRAME_FIELDS = [
 def build_params(cfg):
     p = {
         "tracker_type": cfg["tracker"].replace("deepsort", "deep_sort"),
-        "controller_type": cfg["controller"].replace("ch3_parity_", ""),
+        "controller_type": cfg["controller"].replace("ch3_parity_", "").replace("pid21", "pid"),
+        "gap_v21": cfg["controller"] == "pid21",
         "gap_law": not cfg["controller"].startswith("ch3_parity"),
         "gap_d0": cfg.get("gap_d0", 15.0), "gap_h": cfg.get("gap_h", 1.5), "gap_kg": cfg.get("gap_kg", 0.4),
         "gap_vcap": cfg.get("speed_cap", 15.0),

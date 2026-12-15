@@ -39,6 +39,10 @@ class Controller():
         self.v_ref = None
         self._gap_prev = None
         self._vlead = None
+        self._gap_int = 0.0
+        self._gap_prev_t = None
+        self._v_prev = None
+        self._u_prev = 0.0
 
     def compute_v_ref(self, gap_info, speed, waypoints):
         """CLASPR: constant-time-headway reference speed (used by PID and MPC when params.gap_law).
@@ -55,8 +59,20 @@ class Controller():
         self._gap_prev = (gap, t)
         vlead = speed if self._vlead is None else self._vlead
         desired = params.gap_d0 + params.gap_h * speed
-        v = vlead + params.gap_kg * (gap - desired)
+        err = gap - desired
+        if params.gap_v21:   # v2.1: integral on gap error (anti-windup clamp) and slew-limited v_ref
+            dtf = 0.1 if self._gap_prev_t is None else max(0.0, min(0.5, t - self._gap_prev_t))
+            self._gap_int = max(-3.0, min(3.0, self._gap_int + params.gap_ki * err * dtf))
+            self._gap_prev_t = t
+            v = vlead + params.gap_kg * err + self._gap_int
+        else:
+            v = vlead + params.gap_kg * err
         v = max(0.0, min(v, params.gap_vcap))
+        if params.gap_v21:
+            if self._v_prev is not None:
+                lim = params.gap_vref_slew * dtf
+                v = max(self._v_prev - lim, min(self._v_prev + lim, v))
+            self._v_prev = v
         factor = 1.0
         if waypoints.target_speeds and params.target_speed > 0:
             factor = min(1.0, waypoints.target_speeds[0] / params.target_speed)
@@ -115,6 +131,10 @@ class Controller():
             if params.gap_law:
                 target_speed = self.v_ref   # CLASPR: headway law reference
             throttle, brake = self.compute_throttle_and_brake(self._pid, speed, target_speed)
+            if params.gap_v21:   # v2.1: slew-limit the signed longitudinal command (throttle - brake) per control update
+                u = max(self._u_prev - params.gap_u_slew, min(self._u_prev + params.gap_u_slew, throttle - brake))
+                self._u_prev = u
+                throttle, brake = (u, 0.0) if u >= 0 else (0.0, -u)
             steer = control_utils.radians_to_steer(angle_steer, params.steer_gain)
         except (ValueError, AttributeError):
             print('Braking! No more waypoints to follow.')

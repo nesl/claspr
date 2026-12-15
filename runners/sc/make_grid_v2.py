@@ -40,5 +40,8 @@ for ctl in ("pid", "mpc"):          # no-hop duplicates, last priority (user ask
     for rep in range(3):
         for net in ("wifi", "5g"):
             runs.append(run(ctl, "dd", net, rep))
+# v2.1 variant (separate grid file, lowest priority)
+v21 = [run("pid21", pl, "none", rep) for rep in range(3) for pl in ("cc", "dd")]
+json.dump({"base": base, "runs": v21}, open(os.path.join(REPO, "configs/sc_grids/v21.json"), "w"), indent=1)
 json.dump({"base": base, "runs": runs}, open(os.path.join(REPO, "configs/sc_grids/v2.json"), "w"), indent=1)
 print(len(runs))
