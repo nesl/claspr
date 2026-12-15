@@ -79,6 +79,9 @@ def add_orin_meta(out, rtt):
                         network_note="real flash<->Orin LAN RTT (above) is always present; the NetWaggle wifi/5g delays of the delay line (if --network is not none) are applied ON TOP of it")
     meta["emulated"] = False
     json.dump(meta, open(mp, "w"), indent=1, default=str)
+    from runners.orin.clockfix import fix
+    meta["orin"]["clock_offset_ms"] = fix(out)
+    json.dump(meta, open(mp, "w"), indent=1, default=str)
 
 
 def main():
