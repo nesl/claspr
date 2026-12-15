@@ -86,7 +86,7 @@ def main(argv=None):
     eps = plan(a.policies.split(","), [float(g) for g in a.gaps.split(",")], a.nets.split(","), a.reps, reuse=not a.no_reuse)
     print("plan: %d episodes (%d done)" % (len(eps), len(done)), flush=True)
     args = SimpleNamespace(live=a.live, fake=a.fake, framing=a.framing, summaries=None, no_device=False, no_timed=False,
-                           lock_per_episode=a.live, orin_lock=a.live, trigger=a.trigger, carla_host=a.carla_host,
+                           lock_per_episode=a.live, orin_lock=a.live, orin_service=a.live, trigger=a.trigger, carla_host=a.carla_host,
                            carla_port=a.carla_port, orin_host=a.orin_host, net=None)
     procs = []
 

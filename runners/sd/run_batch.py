@@ -104,12 +104,40 @@ def cfg_reveal(cfg):
             return p_["obstacle"].get("reveal_gap_m")
 
 
+ORIN_SSH = ["ssh", "-o", "BatchMode=yes", "nesl@%s"]
+ORIN_SVC = "bash ~/claspr/repo/runners/orin/svc.sh "
+
+
+@contextlib.contextmanager
+def orin_service(host, port=10500, timeout=240.0):
+    """Start the Orin yolo11m TRT service (svc.sh) for this episode and stop it afterwards (called with the Orin lock held)."""
+    import socket
+    ssh = [x % host if "%s" in x else x for x in ORIN_SSH]
+    subprocess.call(ssh + [ORIN_SVC + "start yolo11m_trt %d --trigger frames_3 --k 1000000" % port], stdout=subprocess.DEVNULL)
+    t0 = time.time()
+    try:
+        while True:
+            try:
+                socket.create_connection((host, port), timeout=2.0).close()
+                break
+            except OSError:
+                if time.time() - t0 > timeout:
+                    raise RuntimeError("Orin service did not come up")
+                time.sleep(2.0)
+        print("orin service up after %.0f s" % (time.time() - t0), flush=True)
+        yield
+    finally:
+        subprocess.call(ssh + [ORIN_SVC + "stop yolo11m_trt x"], stdout=subprocess.DEVNULL)
+
+
 @contextlib.contextmanager
 def episode_locks(pol, a):
     """Orin lock first (only for policies that can use the real Orin), then the A6000 lock; both for this episode only."""
     with contextlib.ExitStack() as st:
         if getattr(a, "orin_lock", False) and pol in ORIN_POLICIES:
             st.enter_context(a6000_lock(True, "/tmp/claspr_orin.lock"))
+            if getattr(a, "orin_service", False):
+                st.enter_context(orin_service(a.orin_host))
         st.enter_context(a6000_lock(a.lock_per_episode))
         yield
 
@@ -212,6 +240,7 @@ def main(argv=None):
     ap.add_argument("--reveal-gap", type=float, default=None, help="near-critical scene: obstacle appears at this bumper gap (m)")
     ap.add_argument("--trigger", default=None, choices=["time_window", "time_window_rate", "frames_3"], help="brake trigger rule (default time_window as before)")
     ap.add_argument("--orin-lock", action="store_true", help="also hold /tmp/claspr_orin.lock (taken first) for episodes whose policy can use the Orin")
+    ap.add_argument("--orin-service", action="store_true", help="start/stop the Orin yolo11m TRT service per Orin episode (inside the Orin lock)")
     ap.add_argument("--no-timed", action="store_true", help="mark episodes timed=false (functional)")
     a = ap.parse_args(argv)
     assert a.live != a.fake, "choose --live or --fake"
