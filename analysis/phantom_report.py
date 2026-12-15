@@ -43,7 +43,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--roots", nargs="+", default=["/home/pragya/claspr/results/SB", "results/SB",
                                                           "/home/pragya/claspr-wt/orin/results/real_screen/SB"])
-    ap.add_argument("--labels", nargs="+", default=["screen2", "k2w05", "fm1", "fm1k1"])
+    ap.add_argument("--labels", nargs="+", default=["screen2", "k2w05", "fm1", "fm1k1", "ph_fixed", "ph_rate"])
     ap.add_argument("--out-prefix", default="results/summaries/phantom_brake")
     a = ap.parse_args()
     runs = []
