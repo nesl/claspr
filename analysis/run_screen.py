@@ -119,6 +119,20 @@ def build_qwen7b(reps=5):
     return runs
 
 
+def build_rate5(reps=5):
+    """YOLO-World and Grounding DINO tiny, the FM scenes x edge/wifi/5g, 5 reps under the default (rate-aware) trigger; label rate.
+    Earlier 3-rep fixed-window (dnn_era) runs keep label fm1."""
+    runs = []
+    for rep in range(1, reps + 1):
+        for speed, obst in FM_SCEN:
+            for model in FM_RUNGS[:2]:
+                for name, tier, net in FM_PLACEMENTS:
+                    runs.append({"speed": speed, "obstacle": obst, "rep": rep, "seed": 1000 + rep, "config": name, "tier": tier,
+                                 "model": model, "network": net, "pad": False, "save_frames": False, "label": "rate",
+                                 "timeout_s": 150})
+    return runs
+
+
 def build_phantom(reps=3):
     """Phantom check: Grounding DINO tiny, 30 mph pedestrian, edge (A6000, no network); fixed W=0.5 s vs rate-aware window."""
     runs = []
@@ -217,7 +231,7 @@ def main():
     ap.add_argument("--stop-at", default=None, help="'YYYY-MM-DD HH:MM' local time: stop starting runs at/after this")
     ap.add_argument("--stop-after", default=None, help="HH:MM local time: stop starting runs after this")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval", "fm", "phantom", "qwen7b"])
+    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval", "fm", "phantom", "qwen7b", "rate5"])
     ap.add_argument("--yield-s", type=float, default=0.0, help="sleep after each run (lock released) so other tracks can take the lock")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--exec-one", default=None)
@@ -226,7 +240,7 @@ def main():
     if a.exec_one:
         sys.exit(exec_one(a.exec_one, a.state))
 
-    runs = {"1b": build_1b, "kval": build_kval, "fm": build_fm, "phantom": build_phantom, "qwen7b": build_qwen7b}.get(a.matrix, build_matrix)(a.reps)
+    runs = {"1b": build_1b, "kval": build_kval, "fm": build_fm, "phantom": build_phantom, "qwen7b": build_qwen7b, "rate5": build_rate5}.get(a.matrix, build_matrix)(a.reps)
     if a.only:
         keep = {tuple(x.split(":")) for x in a.only.split(",")}
         runs = [r for r in runs if (str(r["speed"]), r["obstacle"]) in keep]
