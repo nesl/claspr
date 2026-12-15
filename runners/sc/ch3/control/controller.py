@@ -49,6 +49,7 @@ class Controller():
         self._vref_last = None
         self.coasting = 0
         self.held = False
+        self._last_steer = 0.0
 
     def compute_v_ref(self, gap_info, speed, waypoints):
         """CLASPR: constant-time-headway reference speed (used by PID and MPC when params.gap_law).
@@ -162,6 +163,11 @@ class Controller():
             throttle, brake = 0.0, 0.5
             steer = 0.0
        
+        if params.gap_law and params.gap_fallback == 'coast':
+            if self.coasting:
+                steer = self._last_steer      # stale waypoints would give a wrong steering angle: hold the last good steer
+            else:
+                self._last_steer = steer
         self._sat = bool(throttle >= 0.98 or brake >= 0.98)   # conditional integration input
         return steer, throttle, brake, 1000 * (time.time() - start_time)
 
