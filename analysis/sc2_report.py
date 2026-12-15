@@ -16,7 +16,7 @@ root = sys.argv[1] if len(sys.argv) > 1 else "results/SC"
 out = "results/summaries"
 figd = os.path.join(out, "class_c_v2_figs")
 os.makedirs(figd, exist_ok=True)
-runs = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(root, "v2_*", "summary.json")))]
+runs = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(root, "v[23]_*", "summary.json")))]
 ok = [r for r in runs if r.get("gap_err_rms") is not None]
 grp = aggregate(ok)
 with open(os.path.join(out, "class_c_v2_groups.csv"), "w", newline="") as f:
@@ -50,11 +50,12 @@ def pl(g):
 L = ["# Class C v2 results (headway gap controller, profile leader, JPEG transport)\n",
      "%d runs finished (%d with data). Mean +- sd over reps (n = reps column). Controller `pid`/`mpc` use the constant-time-headway law "
      "(desired gap = 15 m + 1.5 s * v_ego, perceived bumper gap from depth). `ch3_parity_*` = vendored Ch3 path, zlib frames, parity reference only.\n" % (len(runs), len(ok))]
-for ctl in ("pid", "pid21", "mpc", "ch3_parity_pid", "ch3_parity_mpc"):
-    gs = sorted([g for g in grp if g["controller"] == ctl], key=lambda g: (PLo.index(pl(g)), NET.index(g["network"])))
+VER = {"v3": "v3: real Orin detector tier (YOLO11m TRT), fixed camera path", "v2": "v2_prefix: padded Orin emulation (emulated=true), camera-wait artefact in cap->enc, cc/cd network trace start index not seeded"}
+for ver, ctl in [(v, c) for v in ("v3", "v2") for c in ("pid", "pid21", "mpc", "ch3_parity_pid", "ch3_parity_mpc")]:
+    gs = sorted([g for g in grp if g["controller"] == ctl and g["version"] == ver], key=lambda g: (PLo.index(pl(g)), NET.index(g["network"])))
     if not gs:
         continue
-    L.append("\n## %s\n" % ctl)
+    L.append("\n## %s - %s\n" % (VER[ver], ctl))
     L.append("### Gap error (true bumper gap - desired gap, m) and safety\n")
     L.append("| place | net | n | RMS | RMS after 10 s | cruise 10 m/s mean | cruise sd | hold 5 m/s mean | hold sd | min gap | collisions (runs) |\n|---|---|---|---|---|---|---|---|---|---|---|")
     for g in gs:
@@ -67,10 +68,10 @@ for ctl in ("pid", "pid21", "mpc", "ch3_parity_pid", "ch3_parity_mpc"):
                  fm(g["jerk_fd_filt_mean_abs"]), fm(g["jerk_fd_filt_max_abs"], 1), pm(g, "jerk_raw_mean_abs"), pm(g, "jerk_raw_max_abs", 1), fm(g["jerk_fd_raw_mean_abs"]),
                  pm(g, "ctrl_rate_legacy_ma15_mean"), pm(g, "ego_speed_max")))
     L.append("\n### Capture-to-actuation breakdown (ms, p50 / p90 of per-frame values; mean over reps)\n")
-    L.append("| place | net | cap->enc | encode | uplink(local) | net up | decode | server compute | control | net down | downlink(local) | apply wait | total age |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    L.append("| place | net | cap->enc (total) | of which camera arrival | camera conv | encode | uplink(local) | net up | decode | Orin RPC (incl infer) | Orin net | Orin infer | server compute | control | net down | downlink(local) | apply wait | total age |\n|" + "---|" * 18)
     for g in gs:
         c = ["%s / %s" % (fm(g["lat_%s_p50" % k], 0), fm(g["lat_%s_p90" % k], 0)) for k in
-             ("cap2enc", "encode", "uplink_local", "net_up", "decode", "server_compute", "control", "net_down", "downlink_local", "apply_wait", "age")]
+             ("cap2enc", "cam_arrival", "cam_conv", "encode", "uplink_local", "net_up", "decode", "orin_rpc", "orin_net", "orin_infer", "server_compute", "control", "net_down", "downlink_local", "apply_wait", "age")]
         L.append("| %s | %s | %s |" % (pl(g), g["network"], " | ".join(c)))
     L.append("\n### Perception error (perceived bumper gap - true bumper gap at capture, m), frame rate\n")
     L.append("| place | net | mean err | mean abs err | frame rate Hz | payload KB |\n|---|---|---|---|---|---|")
@@ -86,7 +87,7 @@ def series(rd, col):
 for ctl in ("pid", "pid21", "mpc"):
     fig, axs = plt.subplots(3, 1, figsize=(9, 9), sharex=True)
     for r in ok:
-        if r["controller"] != ctl or r["seed"] != 1000 or r["network"] != "none":
+        if r["controller"] != ctl or r["seed"] != 1000 or r["network"] != "none" or r["version"] != "v3":
             continue
         t, e = series(r["run_dir"], "gap_err_true")
         axs[0].plot(t, e, label=r["placement"])
@@ -102,10 +103,10 @@ for ctl in ("pid", "pid21", "mpc"):
     fig.savefig(os.path.join(figd, "timeseries_%s.png" % ctl), dpi=110, bbox_inches="tight")
     plt.close(fig)
     fig, ax = plt.subplots(figsize=(8, 4))
-    for k, g in enumerate([g for g in grp if g["controller"] == ctl]):
+    for k, g in enumerate([g for g in grp if g["controller"] == ctl and g["version"] == "v3"]):
         ax.bar(k, g["gap_err_rms"], yerr=g["gap_err_rms_sd"])
-    ax.set_xticks(range(len([g for g in grp if g["controller"] == ctl])))
-    ax.set_xticklabels(["%s/%s" % (pl(g), g["network"]) for g in grp if g["controller"] == ctl], rotation=60)
+    ax.set_xticks(range(len([g for g in grp if g["controller"] == ctl and g["version"] == "v3"])))
+    ax.set_xticklabels(["%s/%s" % (pl(g), g["network"]) for g in grp if g["controller"] == ctl and g["version"] == "v3"], rotation=60)
     ax.set_ylabel("gap error RMS (m)"); ax.set_title(ctl)
     fig.savefig(os.path.join(figd, "gap_rms_%s.png" % ctl), dpi=110, bbox_inches="tight")
     plt.close(fig)

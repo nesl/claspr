@@ -30,7 +30,7 @@ def summarize(rd):
     meta = json.load(open(os.path.join(rd, "run_meta.json")))
     ev = json.load(open(os.path.join(rd, "events.json")))
     c = meta["config"]
-    s = {"run_dir": rd, "run_id": os.path.basename(rd), "placement": "%s/%s" % (c["perception"], c["control"]),
+    s = {"run_dir": rd, "run_id": os.path.basename(rd), "version": os.path.basename(rd).split("_")[0], "placement": "%s/%s" % (c["perception"], c["control"]),
          "network": c.get("network", "none"), "controller": c["controller"], "tracker": c["tracker"],
          "seed": meta["seed"], "emulated": meta["emulated"], "n_ticks": len(ticks), "error": ev.get("error")}
     if len(ticks) < 20:
@@ -134,7 +134,7 @@ def summarize(rd):
     return s
 
 
-GROUP = ["placement", "network", "controller"]
+GROUP = ["version", "placement", "network", "controller"]
 METRICS = ["n_ticks", "gap_err_rms", "gap_err_rms_after10s", "gap_err_settled_mean", "gap_err_settled_sd", "gap_err_cruise_mean", "gap_err_cruise_sd", "gap_err_hold_low_mean", "gap_err_hold_low_sd",
            "jerk_raw_mean_abs", "jerk_raw_max_abs", "jerk_filt_mean_abs", "jerk_filt_max_abs", "jerk_fd_raw_mean_abs", "jerk_fd_raw_max_abs", "jerk_fd_filt_mean_abs", "jerk_fd_filt_max_abs", "gap_err_abs_max",
            "bumper_gap_min", "collision", "jerk_mean_abs", "jerk_max_abs", "ego_speed_max", "leader_speed_track_rmse",
