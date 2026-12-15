@@ -14,6 +14,8 @@ Runs: cloud x5, edge x5. Geometry is provisional (docs/scenarios.md). Distances 
 | confirmed detection, distance to centre at reply (m) | 53.75 +- 0.41 (n=5) | 45.68 +- 7.00 (n=5) |
 | speed MAE (m/s) | 0.381 +- 0.201 (n=5) | 0.228 +- 0.126 (n=5) |
 | speed bias (est - true, m/s) | -0.048 +- 0.290 (n=5) | -0.024 +- 0.161 (n=5) |
+| speed MAE, bottom-centre ground-plane method (m/s) | 0.782 +- 0.032 (n=5) | 0.735 +- 0.025 (n=5) |
+| speed bias, bottom-centre ground-plane method (m/s) | 0.633 +- 0.247 (n=5) | 0.735 +- 0.025 (n=5) |
 | speed estimates per run | 37.0 +- 1.7 (n=5) | 30.0 +- 2.5 (n=5) |
 | processed frames matched to GT | 46.0 +- 1.7 (n=5) | 39.0 +- 2.5 (n=5) |
 | e2e latency mean (ms) | 25.8 +- 0.7 (n=5) | 18.6 +- 0.6 (n=5) |
@@ -30,34 +32,34 @@ Runs: cloud x5, edge x5. Geometry is provisional (docs/scenarios.md). Distances 
 | target speed max abs deviation (m/s) | 1.231 +- 0.228 (n=5) | 1.149 +- 0.034 (n=5) |
 | client iteration dt p99 (ms) | 1.5 +- 0.1 (n=5) | 1.4 +- 0.0 (n=5) |
 
-## Speed error vs distance (centre, m)
+## Speed error vs distance (centre, m): both methods
 
-Mean |error| (m/s) [n estimates; mean signed error], pooled over reps.
+Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = median depth of the central 20% of the box; ground = bottom-centre pixel of the box back-projected onto the ground plane.
 
-| bin | cloud | edge |
-|---|---|---|
-| 10-20 m | 1.00 [40; +0.32] | 0.51 [45; +0.18] |
-| 20-30 m | 0.24 [53; -0.11] | 0.10 [53; -0.10] |
-| 30-40 m | 0.24 [51; -0.24] | 0.12 [45; -0.12] |
-| 40-50 m | 0.16 [41; -0.14] | 0.13 [7; -0.13] |
-| 50-60 m | n/a | n/a |
-| 60-80 m | n/a | n/a |
-| 80-100 m | n/a | n/a |
-| 100-150 m | n/a | n/a |
+| bin | cloud depth | cloud ground | edge depth | edge ground |
+|---|---|---|---|---|
+| 10-20 m | 1.00 [40; +0.32] | 0.59 [40; +0.25] | 0.51 [45; +0.18] | 0.55 [45; +0.55] |
+| 20-30 m | 0.24 [53; -0.11] | 0.77 [53; +0.70] | 0.10 [53; -0.10] | 0.72 [53; +0.72] |
+| 30-40 m | 0.24 [51; -0.24] | 0.90 [51; +0.79] | 0.12 [45; -0.12] | 0.91 [45; +0.91] |
+| 40-50 m | 0.16 [41; -0.14] | 0.84 [41; +0.69] | 0.13 [7; -0.13] | 0.92 [7; +0.92] |
+| 50-60 m | n/a | n/a | n/a | n/a |
+| 60-80 m | n/a | n/a | n/a | n/a |
+| 80-100 m | n/a | n/a | n/a | n/a |
+| 100-150 m | n/a | n/a | n/a | n/a |
 
-## Speed error vs time since first detection (s)
+## Speed error vs time since first detection (s): both methods
 
-Mean |error| (m/s) [n estimates; mean signed error], pooled over reps.
+Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = median depth of the central 20% of the box; ground = bottom-centre pixel of the box back-projected onto the ground plane.
 
-| bin | cloud | edge |
-|---|---|---|
-| 0-1 s | 0.16 [6; -0.16] | n/a |
-| 1-2 s | 0.15 [46; -0.14] | 0.15 [21; -0.15] |
-| 2-3 s | 0.28 [51; -0.28] | 0.09 [49; -0.09] |
-| 3-4 s | 0.21 [49; -0.07] | 0.13 [49; -0.13] |
-| 4-6 s | 1.18 [33; +0.43] | 0.66 [31; +0.35] |
-| 6-8 s | n/a | n/a |
-| 8-14 s | n/a | n/a |
+| bin | cloud depth | cloud ground | edge depth | edge ground |
+|---|---|---|---|---|
+| 0-1 s | 0.16 [6; -0.16] | 0.57 [6; +0.11] | n/a | n/a |
+| 1-2 s | 0.15 [46; -0.14] | 0.94 [46; +0.87] | 0.15 [21; -0.15] | 0.93 [21; +0.93] |
+| 2-3 s | 0.28 [51; -0.28] | 0.81 [51; +0.64] | 0.09 [49; -0.09] | 0.85 [49; +0.85] |
+| 3-4 s | 0.21 [49; -0.07] | 0.75 [49; +0.72] | 0.13 [49; -0.13] | 0.65 [49; +0.65] |
+| 4-6 s | 1.18 [33; +0.43] | 0.61 [33; +0.21] | 0.66 [31; +0.35] | 0.54 [31; +0.54] |
+| 6-8 s | n/a | n/a | n/a | n/a |
+| 8-14 s | n/a | n/a | n/a | n/a |
 
 ## Per run
 
@@ -74,28 +76,18 @@ Mean |error| (m/s) [n estimates; mean signed error], pooled over reps.
 | SA_edge_yolo11l_rep4_run | 58.74 | 56.86 | 0.134 | 31 | 19.4 | reached_end_distance |
 | SA_edge_yolo11l_rep5_run | 58.14 | 38.48 | 0.410 | 30 | 17.7 | reached_end_distance |
 
-## Same-frame RGB/depth (this version) vs the earlier version (depth matched to the next frame)
+## Second speed estimator: bottom-centre ground-plane point (offline, same saved runs)
 
-RGB and depth are now spawned in one batch with the same sensor_tick and paired by `image.frame`: all sent
-pairs share image.frame and transform (1334 of 1334); image.timestamp is identical for 1333 of 1334 (one
-pair in edge rep4 has the same frame but timestamps 0.055 s apart). 0 to 1 unpaired frames per run, no
-drops. The depth-timestamp workaround is removed. Mean +- sd, 5 reps each.
+The box bottom-centre pixel (cx, y2) of the GT-matched detection is back-projected onto the ground plane
+z = 0 (road height, Town02 road 12) with the static camera pose and f = W/(2 tan(FOV/2)), then the same
+10-detection sliding-window least-squares speed is applied (`analysis/sa_reprocess.py`, no new runs). A
+ground-plane intersection was chosen over depth at that pixel because the bottom pixel is on the car edge,
+where depth often hits the road or background. Both methods are in the tables above.
 
-| | earlier cloud | now cloud | earlier edge | now edge |
-|---|---|---|---|---|
-| first detection (m) | 56.2 +- 3.9 | 57.2 +- 1.2 | 51.8 +- 5.0 | 55.9 +- 3.2 |
-| confirmed detection (m) | 53.3 +- 3.5 | 54.7 +- 0.5 | 45.2 +- 2.3 | 46.7 +- 7.0 |
-| speed MAE (m/s) | 0.33 +- 0.21 | 0.38 +- 0.20 | 0.21 +- 0.11 | 0.23 +- 0.13 |
-| MAE 10-20 m (m/s) | 1.14 | 1.00 | 0.48 | 0.51 |
-| MAE 20-50 m (m/s) | about 0.1 | 0.16-0.24 | about 0.1 | 0.10-0.13 |
-| target speed mean abs dev (m/s) | 0.052 | 0.112 | 0.051 | 0.089 |
-
-Reading: the near-range (<20 m) speed error did NOT disappear with matched frames (1.0 vs 1.1 m/s cloud,
-0.5 vs 0.5 edge), so the RGB/depth offset was not its main cause. The earlier positive bias at 10-20 m for
-cloud (+0.9 m/s) is now +0.3. The remaining near-range error looks like a property of the method: the ray
-through the box centre hits different parts of the car as it gets close and the camera looks down on it
-(mean estimated point height rises from 1.15-1.2 m at > 30 m to 1.4 m at 10-20 m, lateral scatter doubles),
-so the surface point drifts along the car. No outlier rejection was added. Detection results are unchanged
-within noise. Target speed enforcement is a little worse (mean abs dev 0.09-0.11 m/s, max about 1.2 m/s, vs
-0.05 and 0.6), probably because the 3090 Ti is shared with other CARLA servers and server ticks got longer;
-sim/wall stayed 1.00 +- 0.002.
+- Ground-plane method: MAE 0.78 (cloud) and 0.74 (edge) m/s, almost all positive bias (+0.63 / +0.74): it
+  overestimates speed by about 7% at every distance. It is smoother at 10-20 m for cloud (0.59 vs 1.00) but
+  worse than the depth method between 20 and 50 m (0.7-0.9 vs 0.1-0.25).
+- The bias is a scale error of the plane intersection: the camera is 5 m up, so a 0.3 to 0.4 m mismatch
+  between the box bottom and z = 0 gives about 7%. With the projected GT 3D box (bottom at z = 0.22, the
+  chassis ride height) the same estimator gives 10.4 m/s, so the YOLO box bottom (wheels and shadow) is not
+  at the road plane either. No tuning of the plane height was done.

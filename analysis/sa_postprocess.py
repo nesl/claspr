@@ -9,7 +9,7 @@ import os
 
 import numpy as np
 
-from runners.sa.geom import SpeedWindow, iou
+from runners.sa.geom import Camera, SpeedWindow, ground_point, iou
 
 
 def _read(path):
@@ -97,6 +97,9 @@ def postprocess(out, scn, video_every=5):
     # ---- speed estimate: only detections matching the GT box, after the first detection ------------
     rows = []
     win = SpeedWindow(sp["window"])
+    win_gc = SpeedWindow(sp["window"])
+    cam = Camera.from_cfg(scn["camera"])
+    gz = sp.get("ground_z", 0.0)
     first_t = events["first_detection"]["sim_time"] if "first_detection" in events else None
     if first_i is not None:
         for p in proc[first_i:]:
@@ -108,6 +111,13 @@ def postprocess(out, scn, video_every=5):
                 pos = (b["wx"], b["wy"], b["wz"])
                 est = win.add(_f(fr["capture_sim"]), pos)
             true_v = _f(fr.get("tgt_speed"))
+            est_gc, gpos = None, (None, None, None)
+            if p["matched"]:
+                b = p["best"]
+                gp = ground_point(cam, (b["x1"] + b["x2"]) / 2.0, b["y2"], gz)
+                if gp is not None:
+                    gpos = tuple(float(x) for x in gp)
+                    est_gc = win_gc.add(_f(fr["capture_sim"]), gpos)
             rows.append({"frame_id": p["sid"], "sim_time": _f(fr["capture_sim"]),
                          "t_since_first_s": _f(fr["capture_sim"]) - first_t, "matched": int(p["matched"]),
                          "n_window": len(win.t), "est_speed": est, "true_speed": true_v,
@@ -116,10 +126,12 @@ def postprocess(out, scn, video_every=5):
                          "depth_m": p["best"]["depth_m"] if p["best"] else None,
                          "est_x": pos[0], "est_y": pos[1], "est_z": pos[2],
                          "tgt_x": _f(fr.get("tgt_x")), "tgt_y": _f(fr.get("tgt_y")), "tgt_z": _f(fr.get("tgt_z")),
+                         "est_speed_gc": est_gc, "error_gc": None if est_gc is None else est_gc - true_v,
+                         "gc_x": gpos[0], "gc_y": gpos[1], "gc_z": gpos[2],
                          "est_speed_online": _f(srv[p["sid"]].get("est_speed_online"))})
     cols = ["frame_id", "sim_time", "t_since_first_s", "matched", "n_window", "est_speed", "true_speed", "error",
             "dist_centre", "dist_surface", "depth_m", "est_x", "est_y", "est_z", "tgt_x", "tgt_y", "tgt_z",
-            "est_speed_online"]
+            "est_speed_gc", "error_gc", "gc_x", "gc_y", "gc_z", "est_speed_online"]
     with open(os.path.join(out, "speed_est.csv"), "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=cols)
         w.writeheader()
@@ -129,6 +141,11 @@ def postprocess(out, scn, video_every=5):
     summary["speed"] = {"n_est": len(errs), "mae": float(np.mean(np.abs(errs))) if errs else None,
                         "bias": float(np.mean(errs)) if errs else None,
                         "rmse": float(np.sqrt(np.mean(np.square(errs)))) if errs else None}
+
+    egc = [r["error_gc"] for r in rows if r["error_gc"] is not None]
+    summary["speed_gc"] = {"n_est": len(egc), "mae": float(np.mean(np.abs(egc))) if egc else None,
+                           "bias": float(np.mean(egc)) if egc else None,
+                           "rmse": float(np.sqrt(np.mean(np.square(egc)))) if egc else None}
 
     # ---- detection summary ------------------------------------------------------------------------
     for k in ("first_detection", "confirmed_detection"):

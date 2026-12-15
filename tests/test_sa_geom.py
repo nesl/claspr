@@ -77,3 +77,12 @@ def test_speed_window_constant_velocity_with_noise():
     for t in np.cumsum(rng.uniform(0.05, 0.3, 20)):
         est = sw.add(t, np.array([100.0, 0, 0]) + v * t)
     assert abs(est - 10.0) < 1e-9
+
+
+def test_ground_point_roundtrip():
+    from runners.sa.geom import ground_point
+    cam = Camera(14, 101.6, 5.0, 0, -3, 800, 600, 90)
+    u, v, _ = cam.project(np.array([[80.0, 105.4, 0.0]]))
+    g = ground_point(cam, u[0], v[0], 0.0)
+    assert np.allclose(g, [80.0, 105.4, 0.0], atol=1e-6)
+    assert ground_point(cam, 400, 100, 0.0) is None     # above the horizon

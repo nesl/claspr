@@ -36,11 +36,11 @@ def read_csv(p):
         return list(csv.DictReader(fh))
 
 
-def binned(rows, key, bins):
+def binned(rows, key, bins, ek="error"):
     out = []
     for lo, hi in bins:
-        e = [abs(float(r["error"])) for r in rows if r["error"] != "" and r[key] != "" and lo <= float(r[key]) < hi]
-        s = [float(r["error"]) for r in rows if r["error"] != "" and r[key] != "" and lo <= float(r[key]) < hi]
+        e = [abs(float(r[ek])) for r in rows if r.get(ek, "") != "" and r[key] != "" and lo <= float(r[key]) < hi]
+        s = [float(r[ek]) for r in rows if r.get(ek, "") != "" and r[key] != "" and lo <= float(r[key]) < hi]
         out.append((lo, hi, len(e), np.mean(e) if e else None, np.mean(s) if s else None))
     return out
 
@@ -82,6 +82,8 @@ def main():
     row("confirmed detection, distance to centre at reply (m)", lambda s: g(s, "confirmed_detection", "dist_centre_at_reply"))
     row("speed MAE (m/s)", lambda s: g(s, "speed", "mae"), 3)
     row("speed bias (est - true, m/s)", lambda s: g(s, "speed", "bias"), 3)
+    row("speed MAE, bottom-centre ground-plane method (m/s)", lambda s: g(s, "speed_gc", "mae"), 3)
+    row("speed bias, bottom-centre ground-plane method (m/s)", lambda s: g(s, "speed_gc", "bias"), 3)
     row("speed estimates per run", lambda s: g(s, "speed", "n_est"), 1)
     row("processed frames matched to GT", lambda s: s.get("n_matched"), 1)
     row("e2e latency mean (ms)", lambda s: g(s, "latency_e2e_ms", "mean"), 1)
@@ -101,23 +103,28 @@ def main():
 
     for key, bins, title, unit in (("dist_centre", BINS, "Speed error vs distance (centre, m)", "m"),
                                    ("t_since_first_s", TBINS, "Speed error vs time since first detection (s)", "s")):
-        L += ["## " + title, "", "Mean |error| (m/s) [n estimates; mean signed error], pooled over reps.", "",
-              "| bin | " + " | ".join(runs) + " |", "|---|" + "---|" * len(runs)]
+        L += ["## " + title + ": both methods", "",
+              "Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = median depth of the "
+              "central 20% of the box; ground = bottom-centre pixel of the box back-projected onto the ground plane.", "",
+              "| bin | " + " | ".join("%s %s" % (t, m) for t in runs for m in ("depth", "ground")) + " |",
+              "|---|" + "---|" * (2 * len(runs))]
         pooled = {}
         for t in runs:
             rows = []
-            for s in runs[t]:
-                p = os.path.join(s["_dir"], "speed_est.csv")
+            for s_ in runs[t]:
+                p = os.path.join(s_["_dir"], "speed_est.csv")
                 if os.path.exists(p):
                     rows += read_csv(p)
-            pooled[t] = binned(rows, key, bins)
+            pooled[(t, "depth")] = binned(rows, key, bins, "error")
+            pooled[(t, "ground")] = binned(rows, key, bins, "error_gc")
         for i, (lo, hi) in enumerate(bins):
             cells = []
             for t in runs:
-                _, _, n, m, sg = pooled[t][i]
-                cells.append("n/a" if not n else "%.2f [%d; %+.2f]" % (m, n, sg))
-                csv_rows.append({"metric": "mae_by_%s_%s-%s" % (key, lo, hi), "tier": t, "n": n,
-                                 "mean": "" if m is None else m, "sd": ""})
+                for m in ("depth", "ground"):
+                    _, _, n, mm, sg = pooled[(t, m)][i]
+                    cells.append("n/a" if not n else "%.2f [%d; %+.2f]" % (mm, n, sg))
+                    csv_rows.append({"metric": "mae_%s_by_%s_%s-%s" % (m, key, lo, hi), "tier": t, "n": n,
+                                     "mean": "" if mm is None else mm, "sd": ""})
             L.append("| %s-%s %s | " % (lo, hi, unit) + " | ".join(cells) + " |")
         L.append("")
 

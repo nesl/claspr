@@ -63,6 +63,15 @@ class Camera:
                 - depth * (v - self.cy) / self.f * self.up)
 
 
+def ground_point(cam, u, v, ground_z):
+    """Intersect the ray through pixel (u, v) with the horizontal plane z = ground_z; None if it does not hit."""
+    d = cam.fwd + (u - cam.cx) / cam.f * cam.right - (v - cam.cy) / cam.f * cam.up
+    if d[2] >= -1e-9:
+        return None
+    t = (ground_z - cam.pos[2]) / d[2]
+    return cam.pos + t * d
+
+
 def box_corners_world(cx, cy, cz, yaw_deg, ex, ey, ez, off=(0.0, 0.0, 0.0)):
     """8 world corners of an oriented box. (cx,cy,cz) actor origin, off = bbox.location in actor frame."""
     sy, cyw = math.sin(math.radians(yaw_deg)), math.cos(math.radians(yaw_deg))
