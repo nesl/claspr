@@ -39,7 +39,7 @@ def main(argv=None):
     ap.add_argument("--extra-delay-ms", type=float, default=13.0)
     ap.add_argument("--roi", type=float, nargs=2, default=[300, 500])
     ap.add_argument("--conf", type=float, default=0.3)
-    ap.add_argument("--trigger", choices=["time_window", "frames_3"], default="time_window")
+    ap.add_argument("--trigger", choices=["time_window", "time_window_rate", "frames_3"], default="time_window")
     ap.add_argument("--k", type=int, default=2)
     ap.add_argument("--window-s", type=float, default=0.5)
     ap.add_argument("--warmup", type=int, default=10)
@@ -62,7 +62,7 @@ def main(argv=None):
     sock.listen(1)
     n = 0
     fields = ["frame_id", "t_recv", "t_start", "t_reply", "extra_ms", "infer_ms", "pad_target_ms", "pad_ms", "total_ms", "hit",
-              "consecutive", "detections", "trigger_hit_frames"] + EXTRA
+              "consecutive", "detections", "trigger_hit_frames", "trigger_W_s"] + EXTRA
     while True:
         n += 1
         run = os.path.join(state, "run_%04d" % n)
@@ -109,7 +109,8 @@ def main(argv=None):
                     row = {"frame_id": frame_id, "t_recv": "%.6f" % t_recv, "t_start": "%.6f" % t_start, "t_reply": "%.6f" % t_reply,
                            "extra_ms": "%.3f" % ((t1 - t0) * 1000), "infer_ms": "%.3f" % ((t2 - t1) * 1000), "pad_target_ms": "0.000",
                            "pad_ms": "0.000", "total_ms": "%.3f" % total_ms, "hit": int(hit), "consecutive": len(trig.hits),
-                           "detections": json.dumps(dets), "trigger_hit_frames": json.dumps(trig.hit_ids()) if brake else ""}
+                           "detections": json.dumps(dets), "trigger_hit_frames": json.dumps(trig.hit_ids()) if brake else "",
+                           "trigger_W_s": "" if trig.last_window is None else "%.4f" % trig.last_window}
                     for k in EXTRA:
                         if k in tim:
                             row[k] = "%.3f" % tim[k] if isinstance(tim[k], float) else tim[k]
