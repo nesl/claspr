@@ -1,14 +1,22 @@
-# Class C: leader-follower (Ch3). Not yet implemented in the CLASPR runner.
+# Class C: leader-follower (Ch3 Custom_1), ported to CARLA 0.9.15. Runner: runners/sc/run_sc.py, grids: configs/sc_grids/.
 name: SC
-description: Ego follows a leader at a target gap; perception and control placed on device or cloud.
-carla: {map: Town01}
-timing: sync_wallclock   # Ch3: synchronous world ticked at fixed rate, pipeline in a separate thread
+description: Ego follows a leader; perception and control placed on device or cloud (Ch3 pylot wrapper pipeline).
+carla: {map: Town01, port: 2300}
+timing: sync_wallclock   # synchronous world, 0.1 s steps, ticked by its own thread on 100 ms wall-clock deadlines
 simulator_fps: 10
 ego: {blueprint: vehicle.lincoln.mkz_2017, spawn: {x: 396.0, y: 175.0, z: 0.3, yaw: -90}}
-leader: {blueprint: vehicle.nissan.patrol, ahead_m: 30.0, speed_mps: 15.0, drive_distance_m: 100.0, physics: false}
-target_gap_m: 15.0
+leader:
+  blueprint: vehicle.nissan.patrol
+  ahead_m: 30.0
+  physics: false
+  # moving: Ch3 WaypointFollower 15 m/s, 100 m, StopVehicle brake 1.0 (leader_speed 15, scenario_end tree).
+  # static: leader_speed 0, scenario_end fixed (max_sim_s). In CARLA 0.9.15 the physics-off leader moves; the stored Ch3 gap
+  # series (14-33 m, steady) are only consistent with a leader that did not drive away at 15 m/s.
+  modes: {moving: {speed_mps: 15.0, drive_distance_m: 100.0, scenario_end: tree, max_sim_s: 60}, static: {speed_mps: 0.0, scenario_end: fixed, max_sim_s: 45}}
+target_gap_m: 15.0      # reference only: neither controller does gap control
+stop_for_vehicles: true # planner vehicle-stopping logic. Ch3 params.py ships False (then the ego ignores the leader).
 camera: {width: 960, height: 512, fov: 90, pose: {x: 1.3, y: 0.0, z: 1.8, pitch: -15}, depth: true}
-perception: {detector: [yolov8s, yolov8x], tracker: [sort, deep_sort]}
-control: {controller: [pid, mpc], pid_longitudinal: {kp: 1.0, ki: 0.0, kd: 0.05}}
-placement: {perception: [device, cloud], control: [device, cloud]}
-metrics: [bumper_gap, gap_error, perception_error, jerk_m_s3, legacy_ctrl_rate]
+perception: {detector: [yolov8x, yolov8s], tracker: [sort, deep_sort]}
+control: {controller: [pid, mpc], pid_longitudinal: {kp: 1.0, ki: 0.0, kd: 0.05}, target_speed_mps: 10.0}
+placement: {perception: [device, cloud], control: [device, cloud]}   # device = server on flash with padded YOLO time (emulated)
+metrics: [bumper_gap, gap_error, perception_error, jerk_m_s3, ctrl_rate_legacy]
