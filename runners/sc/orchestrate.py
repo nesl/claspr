@@ -96,7 +96,10 @@ def main():
             json.dump(cfg, open(cp, "w"), indent=1)
             t0 = time.time()
             try:
-                r = subprocess.run(["flock", "-x", LOCK, sys.executable, "-m", "runners.sc.orchestrate", "--exec-one", cp],
+                lockcmd = []
+                for lk in cfg.get("locks", ["a6000"]):      # Orin lock first, then A6000 (night rules)
+                    lockcmd += ["flock", "-x", {"a6000": LOCK, "orin": "/tmp/claspr_orin.lock"}[lk]]
+                r = subprocess.run(lockcmd + [sys.executable, "-m", "runners.sc.orchestrate", "--exec-one", cp],
                                    cwd=REPO, timeout=cfg.get("timeout_s", 600) + 7200)
                 rc = r.returncode
             except subprocess.TimeoutExpired:
@@ -104,6 +107,7 @@ def main():
             ev = os.path.join(cfg["out_dir"], "events.json")
             ok = rc == 0 and os.path.exists(os.path.join(cfg["out_dir"], "run_meta.json"))
             log("%s attempt %d rc=%s ok=%s wall=%.0fs" % (cfg["run_id"], attempt, rc, ok, time.time() - t0))
+            time.sleep(cfg.get("yield_s", 60))        # night rules: yield the lock(s) >= 60 s between runs
             if ok:
                 break
             cfg["force_restart"] = True

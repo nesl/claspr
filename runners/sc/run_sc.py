@@ -55,6 +55,8 @@ def build_params(cfg):
         "gap_law": not cfg["controller"].startswith("ch3_parity"),
         "gap_d0": cfg.get("gap_d0", 15.0), "gap_h": cfg.get("gap_h", 1.5), "gap_kg": cfg.get("gap_kg", 0.4),
         "gap_vcap": cfg.get("speed_cap", 15.0),
+        "gap_fallback": cfg.get("fallback", "coast"), "gap_integral": cfg.get("gap_integral", True),
+        "gap_ki": cfg.get("gap_ki", 0.05), "gap_coast_s": cfg.get("coast_s", 2.0), "gap_coast_decel": cfg.get("coast_decel", 1.5),
         "gap_hold_s": cfg.get("gap_hold_s", 1.0),     # perception-dropout hold before braking (controller)
         "frame_encoding": cfg.get("frame_encoding", "zlib" if cfg["controller"].startswith("ch3_parity") else "jpeg"),
         "jpeg_quality": cfg.get("jpeg_quality", 90),

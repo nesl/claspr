@@ -43,33 +43,42 @@ class Controller():
         self._gap_prev_t = None
         self._v_prev = None
         self._u_prev = 0.0
+        self._sat = False
+        self._coast_gap = None
+        self._coast_t = None
+        self._vref_last = None
+        self.coasting = 0
+        self.held = False
 
     def compute_v_ref(self, gap_info, speed, waypoints):
         """CLASPR: constant-time-headway reference speed (used by PID and MPC when params.gap_law).
 
         gap_info = {'gap': perceived bumper-to-bumper gap (m), 'sim_time': capture sim time (s)}.
-        desired gap = d0 + h * v_ego; v_ref = v_lead_est + kg * (gap - desired), clipped to [0, vcap] and to the
-        planner's vehicle-stopping speed factor. v_lead_est: EMA of v_ego + d(gap)/dt from consecutive frames.
+        desired gap = d0 + h * v_ego; v_ref = v_lead_est + kg * (gap - desired) [+ integral], clipped to [0, vcap]
+        and to the planner's vehicle-stopping speed factor. v_lead_est: EMA of v_ego + d(gap)/dt from consecutive frames.
+        Integral (params.gap_integral or gap_v21): ki * gap error, clamped to +-gap_int_clamp m/s (anti-windup);
+        integration only while |error| is inside [gap_int_lo, gap_int_hi] and the actuator is not saturated
+        (conditional integration), decays by 10% per update otherwise.
         """
         gap, t = gap_info['gap'], gap_info['sim_time']
-        if self._gap_prev is not None and t - self._gap_prev[1] > 0.02:
+        if self._gap_prev is not None and 0.02 < t - self._gap_prev[1] <= 0.5:
             vl = speed + (gap - self._gap_prev[0]) / (t - self._gap_prev[1])
             vl = max(0.0, min(vl, params.gap_vcap + 5.0))
             self._vlead = vl if self._vlead is None else 0.4 * vl + 0.6 * self._vlead
         self._gap_prev = (gap, t)
+        self._coast_gap = None            # leader seen again: end any coast episode
         vlead = speed if self._vlead is None else self._vlead
         desired = params.gap_d0 + params.gap_h * speed
         err = gap - desired
-        if params.gap_v21:   # v2.1: integral on gap error (anti-windup clamp) and slew-limited v_ref
-            dtf = 0.1 if self._gap_prev_t is None else max(0.0, min(0.5, t - self._gap_prev_t))
-            if -3.0 <= err <= 6.0:   # conditional integration (anti-windup): no integration during large transients
-                self._gap_int = max(-1.5, min(1.5, self._gap_int + params.gap_ki * err * dtf))
+        dtf = 0.1 if self._gap_prev_t is None else max(0.0, min(0.5, t - self._gap_prev_t))
+        self._gap_prev_t = t
+        use_int = params.gap_v21 or params.gap_integral
+        if use_int:
+            if params.gap_int_lo <= err <= params.gap_int_hi and not self._sat:
+                self._gap_int = max(-params.gap_int_clamp, min(params.gap_int_clamp, self._gap_int + params.gap_ki * err * dtf))
             else:
                 self._gap_int *= 0.9
-            self._gap_prev_t = t
-            v = vlead + params.gap_kg * err + self._gap_int
-        else:
-            v = vlead + params.gap_kg * err
+        v = vlead + params.gap_kg * err + (self._gap_int if use_int else 0.0)
         v = max(0.0, min(v, params.gap_vcap))
         if params.gap_v21:
             if self._v_prev is not None:
@@ -79,9 +88,33 @@ class Controller():
         if waypoints.target_speeds and params.target_speed > 0:
             factor = min(1.0, waypoints.target_speeds[0] / params.target_speed)
         self.v_ref = min(v, params.gap_vcap * factor)
+        self._vref_last = self.v_ref
         self.v_lead_est = vlead
         self.gap_desired = desired
+        self.coasting = 0
         return self.v_ref
+
+    def coast_v_ref(self, ts, speed, last_good):
+        """CLASPR fallback 'coast': leader lost. For gap_coast_s the leader keeps its last estimated speed (the headway law
+        still runs on a gap predicted from it); afterwards the reference ramps down at gap_coast_decel m/s^2 (to 0)."""
+        lg_gap, lg_t = last_good[1]['gap'], last_good[2]
+        vlead = speed if self._vlead is None else self._vlead
+        if self._coast_gap is None:
+            self._coast_gap, self._coast_t = lg_gap, lg_t
+        dtf = max(0.0, min(0.5, ts - self._coast_t))
+        self._coast_gap += (vlead - speed) * dtf
+        self._coast_t = ts
+        if ts - lg_t <= params.gap_coast_s:
+            desired = params.gap_d0 + params.gap_h * speed
+            v = vlead + params.gap_kg * (self._coast_gap - desired) + (self._gap_int if (params.gap_v21 or params.gap_integral) else 0.0)
+            v = max(0.0, min(v, params.gap_vcap))
+        else:
+            v = max(0.0, (self._vref_last if self._vref_last is not None else speed) - params.gap_coast_decel * dtf)
+        self.v_ref = v
+        self._vref_last = v
+        self.v_lead_est = vlead
+        self.coasting = 1
+        return v
 
     def get_control_instructions(self, timestamp, pose, waypoints, gap_info=None):
         self.last_timestamp = timestamp
@@ -92,26 +125,32 @@ class Controller():
         ego = pose.transform    # Position and Orientation of vehicle (Transform Object)
         speed = pose.forward_speed
 
-        if params.gap_law and (waypoints is None or len(waypoints.waypoints) < 3 or gap_info is None or gap_info.get('gap') is None):
-            # CLASPR: perception dropout hold. Reuse the last good waypoints/gap for gap_hold_s of frame time, then brake (Ch3).
+        if params.gap_law:
+            lost = waypoints is None or len(waypoints.waypoints) < 3 or gap_info is None or gap_info.get('gap') is None
             lg = getattr(self, '_last_good', None)
             ts = (gap_info or {}).get('sim_time')
-            if lg is not None and ts is not None and ts - lg[2] <= params.gap_hold_s:
-                waypoints, gap_info = lg[0], lg[1]
+            self.coasting = 0
+            if not lost:
+                self._last_good = (waypoints, gap_info, gap_info['sim_time'])
+                self.held = False
+                self.compute_v_ref(gap_info, speed, waypoints)
+            elif lg is None or ts is None:
+                return 0, 0, 0.5, 0                    # never saw a leader yet: brake (as Ch3)
+            elif params.gap_fallback == 'ch3_stop':
+                if ts - lg[2] <= params.gap_hold_s:    # v2/v3 behaviour: reuse last waypoints/gap for gap_hold_s, then brake
+                    waypoints, gap_info = lg[0], lg[1]
+                    self.held = True
+                    self.compute_v_ref(gap_info, speed, waypoints)
+                else:
+                    print('Braking! No more waypoints to follow.')
+                    return 0, 0, 0.5, 0
+            else:                                      # coast-with-prediction (default)
+                waypoints = lg[0]
                 self.held = True
-            else:
-                print('Braking! No more waypoints to follow.')
-                return 0, 0, 0.5, 0
-        elif params.gap_law:
-            self._last_good = (waypoints, gap_info, gap_info['sim_time'])
-            self.held = False
-        if waypoints == None or len(waypoints.waypoints) < 3:
+                self.coast_v_ref(ts, speed, lg)
+        elif waypoints == None or len(waypoints.waypoints) < 3:
             print('Braking! No more waypoints to follow.')
             return 0, 0, 0.5, 0
-        if params.gap_law:
-            if gap_info is None or gap_info.get('gap') is None:
-                return 0, 0, 0.5, 0
-            self.compute_v_ref(gap_info, speed, waypoints)
 
         try:
             if params.controller_type == "pid":
@@ -123,6 +162,7 @@ class Controller():
             throttle, brake = 0.0, 0.5
             steer = 0.0
        
+        self._sat = bool(throttle >= 0.98 or brake >= 0.98)   # conditional integration input
         return steer, throttle, brake, 1000 * (time.time() - start_time)
 
     def get_pid_control_instructions(self, vehicle, speed, waypoints):
