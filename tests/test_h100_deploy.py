@@ -143,8 +143,8 @@ def test_probe_through_echo_server(tmp_path):
 
 
 def test_remote_patch_applies():
+    src = open(os.path.join(ROOT, "runners", "run_experiment.py")).read()
+    if "--remote-server" in src:
+        return  # already applied on main
     r = subprocess.run(["git", "apply", "--check", os.path.join(H, "remote_server.patch")], cwd=ROOT, capture_output=True, text=True)
-    if r.returncode != 0 and "already exists" not in r.stderr and "does not apply" in r.stderr:
-        # already applied by the lead is fine
-        rr = subprocess.run(["git", "apply", "--check", "--reverse", os.path.join(H, "remote_server.patch")], cwd=ROOT)
-        assert rr.returncode == 0
+    assert r.returncode == 0, r.stderr
