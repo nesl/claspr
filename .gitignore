@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+results/*
+!results/summaries/
+!results/summaries/**
+docs/internal/
+*.engine
+*.onnx
+*.pt
+*.mp4

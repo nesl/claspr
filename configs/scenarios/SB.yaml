@@ -1,0 +1,42 @@
+# Class B: emergency braking (Ch3). Values taken from the Ch3 scenario and client code.
+name: SB
+description: Ego approaches a static obstacle; model server detects and returns a brake command.
+carla: {map: Town05, weather: {cloudiness: 0, precipitation: 0, wind: 0, sun_altitude: 75, sun_azimuth: 0}}
+timing: async            # async | sync_wallclock (see configs/carla/epic_headless.yaml)
+ego:
+  blueprint: audi.tt     # also carlamotors.carlacola (truck), kawasaki.ninja (motorbike)
+  spawn: {x: -122.958664, y_from: "100.0 + bbox.extent.x", z: 0.60, yaw: -90}
+  speed_force: {when_y_below: 90.0, speed_mph: [20, 40, 60]}   # set_target_velocity once, then PID hold
+  throttle_pid: {kp: 0.6, deadband_mps: 1.0, deadband_throttle: 0.4}
+obstacle:
+  car: vehicle.tesla.model3
+  person: walker.pedestrian.0001
+  bike: vehicle.kawasaki.ninja
+  spawn: {x: -122.235184, y: -122.393723, z: 0.10, yaw: 0}
+  physics: false
+camera:
+  type: rgb
+  width: 800
+  height: 600
+  fov: 60
+  pose: {x: 2.5, y: 0.0, z: 1.8, pitch: -10}
+detector:
+  classes: [car, motorcycle, bicycle, person]
+  roi_center_x_px: [300, 500]
+  conf: 0.3
+  consecutive_hits: 3
+  server_extra_delay_ms: 13      # Ch3 server sleep(0.013); kept for parity
+brake:
+  audi.tt:               {target_decel: 7.0, max_decel: 7.3, kp: 0.2,  max_ramp: 0.05}
+  carlamotors.carlacola: {target_decel: 3.0, max_decel: 3.0, kp: 0.45, max_ramp: 0.15}
+  kawasaki.ninja:        {target_decel: 6.0, max_decel: 6.0, kp: 0.2,  max_ramp: 0.05}
+stop_speed_mps: 0.1
+frame_queue: 10
+video_every_n_frames: 5
+# Ch3 reference configuration used for the E0 cross-check
+e0_cross_check:
+  speed_mph: 40
+  obstacle: car
+  roles:
+    cloud:  {model: yolo11x, format: pt}
+    device: {model: yolo11m, format: pt}

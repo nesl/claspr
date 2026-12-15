@@ -1,0 +1,13 @@
+# Class A: surveillance (approaching vehicle). To be rebuilt from the Ch3 OpenLoop scenario.
+# Fields marked TODO are filled after the Class A code review.
+name: SA
+description: Fixed camera watches a vehicle approach; report first-detection distance and speed-estimation error.
+carla: {map: Town02}
+timing: async
+target: {blueprint: vehicle.audi.a2, speed_mps: 10.0}   # KeepVelocity(10) in Ch3
+camera: {static: true, width: TODO, height: TODO, fov: TODO, pose: TODO, depth: true}
+models:
+  device: {note: "Ch3 used RPi5 ncnn yolo11n; CLASPR device tier is Orin (TensorRT)"}
+  edge:   {model: yolo11l, format: engine_fp16}
+  cloud:  {model: yolo11x, format: pt}
+metrics: [first_detection_distance_m, speed_error_mps]

@@ -1,0 +1,14 @@
+# Class C: leader-follower (Ch3). Not yet implemented in the CLASPR runner.
+name: SC
+description: Ego follows a leader at a target gap; perception and control placed on device or cloud.
+carla: {map: Town01}
+timing: sync_wallclock   # Ch3: synchronous world ticked at fixed rate, pipeline in a separate thread
+simulator_fps: 10
+ego: {blueprint: vehicle.lincoln.mkz_2017, spawn: {x: 396.0, y: 175.0, z: 0.3, yaw: -90}}
+leader: {blueprint: vehicle.nissan.patrol, ahead_m: 30.0, speed_mps: 15.0, drive_distance_m: 100.0, physics: false}
+target_gap_m: 15.0
+camera: {width: 960, height: 512, fov: 90, pose: {x: 1.3, y: 0.0, z: 1.8, pitch: -15}, depth: true}
+perception: {detector: [yolov8s, yolov8x], tracker: [sort, deep_sort]}
+control: {controller: [pid, mpc], pid_longitudinal: {kp: 1.0, ki: 0.0, kd: 0.05}}
+placement: {perception: [device, cloud], control: [device, cloud]}
+metrics: [bumper_gap, gap_error, perception_error, jerk_m_s3, legacy_ctrl_rate]

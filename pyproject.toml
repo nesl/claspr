@@ -1,0 +1,13 @@
+[project]
+name = "claspr"
+version = "0.0.0"
+description = "Control-loop-aware switching and placement for robots"
+requires-python = ">=3.8,<3.11"
+dependencies = ["numpy", "PyYAML", "opencv-python-headless", "ultralytics", "carla==0.9.15"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["runners", "analysis"]

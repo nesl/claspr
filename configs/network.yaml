@@ -1,0 +1,18 @@
+# Delay profiles replayed by runners/netdelay.py. Trace files hold one RTT in ms
+# per line (same format as NetWaggle `kind: trace`), cycled in order. Each
+# message direction is delayed by RTT/2 of the next trace entry for that
+# direction. The start index is drawn per run from the run seed and logged.
+profiles:
+  none:
+    trace: null
+  wifi:
+    trace: network/traces/wifi.txt
+    note: WiFi raw RTT, 20480 B probe
+  5g:
+    trace: network/traces/5g.txt
+    note: 5G quantile-mapped (normalize-5g.py) to p10/p50/p90 = 22/29/54 ms
+  public_cloud:
+    trace: network/traces/public_cloud.txt
+    note: 5G raw RTT, 20480 B probe (p50 about 121 ms). Later use.
+split: half               # one-way delay = RTT / 2
+random_start_index: true  # per run, from run seed

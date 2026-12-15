@@ -1,0 +1,9 @@
+# CARLA 0.9.15 server, headless, Epic quality (same quality level as Ch3).
+image: carlasim/carla:0.9.15
+gpu: 0                    # RTX 3090 Ti
+rpc_port: 2000
+flags: ["-RenderOffScreen", "-quality-level=Epic", "-ResX=1280", "-ResY=720",
+        "-benchmark", "-fps=20", "-nosound"]
+# Real-time pass criterion for async scenarios: sim_time / wall_time in [0.95, 1.05]
+# over the run. If it fails, set timing: sync_wallclock in the scenario.
+realtime_ratio: [0.95, 1.05]

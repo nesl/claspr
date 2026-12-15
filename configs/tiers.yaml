@@ -1,0 +1,38 @@
+# Compute tiers. `latency_file` points at a measured per-model inference-latency
+# table (CSV: model,precision,p50_ms,p90_ms,p99_ms) produced on that tier.
+# During E0 everything runs on flash: the "device" stand-in is a model server on
+# the A6000 and CARLA runs on the 3090 Ti.
+carla_gpu: 0            # RTX 3090 Ti (nvidia-smi index)
+tiers:
+  device_orin:
+    host: 172.17.13.100  # Jetson AGX Orin. Not used until multi-host runs.
+    port: 10000
+    gpu: null
+    engine_format: tensorrt
+    latency_file: results/summaries/latency_device_orin.csv
+    enabled: false
+  device_thor:
+    host: null           # placeholder
+    port: 10000
+    gpu: null
+    engine_format: tensorrt
+    latency_file: results/summaries/latency_device_thor.csv
+    enabled: false
+  edge_a6000:
+    host: 127.0.0.1
+    port: 10000
+    gpu: 1               # RTX A6000
+    engine_format: tensorrt_fp16
+    latency_file: results/summaries/latency_edge_a6000.csv
+    enabled: true
+  cloud_h100:
+    host: null           # placeholder
+    port: 10000
+    gpu: null
+    engine_format: pt
+    latency_file: results/summaries/latency_cloud_h100.csv
+    enabled: false
+# E0 local stand-ins: which tier plays which Ch3 role.
+e0_roles:
+  device: {tier: edge_a6000, note: "stand-in for Orin; model server on the A6000, no network delay"}
+  cloud:  {tier: edge_a6000, note: "stand-in for the Ch3 A5000 cloud; network delay from the profile"}
