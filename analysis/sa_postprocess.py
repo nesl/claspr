@@ -98,6 +98,11 @@ def postprocess(out, scn, video_every=5):
     rows = []
     win = SpeedWindow(sp["window"])
     win_gc = SpeedWindow(sp["window"])
+    win_gm = SpeedWindow(sp["window"])      # plane = road mesh surface (world.ground_projection)
+    win_gg = SpeedWindow(sp["window"])      # plane = GT bbox bottom z of the frame
+    bb = meta.get("target_bbox_extent_offset")
+    bb_bottom_off = (bb[3][2] - bb[2]) if bb else 0.0     # bbox bottom relative to the actor origin
+    gz_map = sp.get("ground_z_mesh", 0.22)
     cam = Camera.from_cfg(scn["camera"])
     gz = sp.get("ground_z", 0.0)
     first_t = events["first_detection"]["sim_time"] if "first_detection" in events else None
@@ -118,6 +123,17 @@ def postprocess(out, scn, video_every=5):
                 if gp is not None:
                     gpos = tuple(float(x) for x in gp)
                     est_gc = win_gc.add(_f(fr["capture_sim"]), gpos)
+            est_gm = est_gg = None
+            if p["matched"]:
+                b = p["best"]
+                uu, vv = (b["x1"] + b["x2"]) / 2.0, b["y2"]
+                gpm = ground_point(cam, uu, vv, gz_map)
+                if gpm is not None:
+                    est_gm = win_gm.add(_f(fr["capture_sim"]), tuple(float(x) for x in gpm))
+                gzg = _f(fr.get("tgt_z"))
+                gpg = ground_point(cam, uu, vv, gzg + bb_bottom_off) if gzg is not None else None
+                if gpg is not None:
+                    est_gg = win_gg.add(_f(fr["capture_sim"]), tuple(float(x) for x in gpg))
             rows.append({"frame_id": p["sid"], "sim_time": _f(fr["capture_sim"]),
                          "t_since_first_s": _f(fr["capture_sim"]) - first_t, "matched": int(p["matched"]),
                          "n_window": len(win.t), "est_speed": est, "true_speed": true_v,
@@ -127,11 +143,13 @@ def postprocess(out, scn, video_every=5):
                          "est_x": pos[0], "est_y": pos[1], "est_z": pos[2],
                          "tgt_x": _f(fr.get("tgt_x")), "tgt_y": _f(fr.get("tgt_y")), "tgt_z": _f(fr.get("tgt_z")),
                          "est_speed_gc": est_gc, "error_gc": None if est_gc is None else est_gc - true_v,
+                         "est_speed_gm": est_gm, "error_gm": None if est_gm is None else est_gm - true_v,
+                         "est_speed_gg": est_gg, "error_gg": None if est_gg is None else est_gg - true_v,
                          "gc_x": gpos[0], "gc_y": gpos[1], "gc_z": gpos[2],
                          "est_speed_online": _f(srv[p["sid"]].get("est_speed_online"))})
     cols = ["frame_id", "sim_time", "t_since_first_s", "matched", "n_window", "est_speed", "true_speed", "error",
             "dist_centre", "dist_surface", "depth_m", "est_x", "est_y", "est_z", "tgt_x", "tgt_y", "tgt_z",
-            "est_speed_gc", "error_gc", "gc_x", "gc_y", "gc_z", "est_speed_online"]
+            "est_speed_gc", "error_gc", "est_speed_gm", "error_gm", "est_speed_gg", "error_gg", "gc_x", "gc_y", "gc_z", "est_speed_online"]
     with open(os.path.join(out, "speed_est.csv"), "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=cols)
         w.writeheader()
@@ -146,6 +164,12 @@ def postprocess(out, scn, video_every=5):
     summary["speed_gc"] = {"n_est": len(egc), "mae": float(np.mean(np.abs(egc))) if egc else None,
                            "bias": float(np.mean(egc)) if egc else None,
                            "rmse": float(np.sqrt(np.mean(np.square(egc)))) if egc else None}
+
+    for key, ek in (("speed_gc_mesh", "error_gm"), ("speed_gc_gtbottom", "error_gg")):
+        e_ = [r[ek] for r in rows if r[ek] is not None]
+        summary[key] = {"n_est": len(e_), "mae": float(np.mean(np.abs(e_))) if e_ else None,
+                        "bias": float(np.mean(e_)) if e_ else None,
+                        "rmse": float(np.sqrt(np.mean(np.square(e_)))) if e_ else None}
 
     # ---- detection summary ------------------------------------------------------------------------
     for k in ("first_detection", "confirmed_detection"):

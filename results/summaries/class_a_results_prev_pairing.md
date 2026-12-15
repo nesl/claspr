@@ -16,8 +16,14 @@ Runs: cloud x5, edge x5. Geometry is provisional (docs/scenarios.md). Distances 
 | speed bias (est - true, m/s) | -0.048 +- 0.290 (n=5) | -0.024 +- 0.161 (n=5) |
 | speed MAE, bottom-centre ground-plane method (m/s) | 0.782 +- 0.032 (n=5) | 0.735 +- 0.025 (n=5) |
 | speed bias, bottom-centre ground-plane method (m/s) | 0.633 +- 0.247 (n=5) | 0.735 +- 0.025 (n=5) |
+| ground-plane MAE, plane = road mesh z 0.22 (m/s) | 0.445 +- 0.197 (n=5) | 0.274 +- 0.029 (n=5) |
+| ground-plane bias, plane = road mesh z 0.22 (m/s) | 0.168 +- 0.234 (n=5) | 0.264 +- 0.024 (n=5) |
+| ground-plane MAE, plane = GT bbox bottom per frame (m/s) | 0.443 +- 0.199 (n=5) | 0.270 +- 0.030 (n=5) |
+| ground-plane bias, plane = GT bbox bottom per frame (m/s) | 0.163 +- 0.234 (n=5) | 0.259 +- 0.024 (n=5) |
 | speed estimates per run | 37.0 +- 1.7 (n=5) | 30.0 +- 2.5 (n=5) |
 | processed frames matched to GT | 46.0 +- 1.7 (n=5) | 39.0 +- 2.5 (n=5) |
+| RGB/depth pairs rejected (frame/timestamp/pose mismatch) | n/a | n/a |
+| RGB/depth frames left unpaired | 0.4 +- 0.5 (n=5) | 0.4 +- 0.5 (n=5) |
 | e2e latency mean (ms) | 25.8 +- 0.7 (n=5) | 18.6 +- 0.6 (n=5) |
 | e2e latency p90 (ms) | 28.4 +- 1.1 (n=5) | 20.6 +- 1.2 (n=5) |
 | e2e latency p99 (ms) | 43.5 +- 14.0 (n=5) | 32.2 +- 6.4 (n=5) |
@@ -34,32 +40,32 @@ Runs: cloud x5, edge x5. Geometry is provisional (docs/scenarios.md). Distances 
 
 ## Speed error vs distance (centre, m): both methods
 
-Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = median depth of the central 20% of the box; ground = bottom-centre pixel of the box back-projected onto the ground plane.
+Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = median depth of the central 20% of the box; ground z0 = bottom-centre pixel back-projected onto plane z = 0; ground mesh = same with plane z = 0.22 (road mesh); ground gt = plane at the GT bbox bottom of each frame.
 
-| bin | cloud depth | cloud ground | edge depth | edge ground |
-|---|---|---|---|---|
-| 10-20 m | 1.00 [40; +0.32] | 0.59 [40; +0.25] | 0.51 [45; +0.18] | 0.55 [45; +0.55] |
-| 20-30 m | 0.24 [53; -0.11] | 0.77 [53; +0.70] | 0.10 [53; -0.10] | 0.72 [53; +0.72] |
-| 30-40 m | 0.24 [51; -0.24] | 0.90 [51; +0.79] | 0.12 [45; -0.12] | 0.91 [45; +0.91] |
-| 40-50 m | 0.16 [41; -0.14] | 0.84 [41; +0.69] | 0.13 [7; -0.13] | 0.92 [7; +0.92] |
-| 50-60 m | n/a | n/a | n/a | n/a |
-| 60-80 m | n/a | n/a | n/a | n/a |
-| 80-100 m | n/a | n/a | n/a | n/a |
-| 100-150 m | n/a | n/a | n/a | n/a |
+| bin | cloud depth | cloud ground z0 | cloud ground mesh | cloud ground gt | edge depth | edge ground z0 | edge ground mesh | edge ground gt |
+|---|---|---|---|---|---|---|---|---|
+| 10-20 m | 1.00 [40; +0.32] | 0.59 [40; +0.25] | 0.34 [40; -0.20] | 0.34 [40; -0.20] | 0.51 [45; +0.18] | 0.55 [45; +0.55] | 0.10 [45; +0.09] | 0.10 [45; +0.08] |
+| 20-30 m | 0.24 [53; -0.11] | 0.77 [53; +0.70] | 0.38 [53; +0.23] | 0.38 [53; +0.22] | 0.10 [53; -0.10] | 0.72 [53; +0.72] | 0.25 [53; +0.25] | 0.25 [53; +0.24] |
+| 30-40 m | 0.24 [51; -0.24] | 0.90 [51; +0.79] | 0.52 [51; +0.32] | 0.51 [51; +0.31] | 0.12 [45; -0.12] | 0.91 [45; +0.91] | 0.44 [45; +0.43] | 0.44 [45; +0.43] |
+| 40-50 m | 0.16 [41; -0.14] | 0.84 [41; +0.69] | 0.58 [41; +0.23] | 0.57 [41; +0.22] | 0.13 [7; -0.13] | 0.92 [7; +0.92] | 0.44 [7; +0.44] | 0.43 [7; +0.43] |
+| 50-60 m | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| 60-80 m | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| 80-100 m | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| 100-150 m | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 
 ## Speed error vs time since first detection (s): both methods
 
-Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = median depth of the central 20% of the box; ground = bottom-centre pixel of the box back-projected onto the ground plane.
+Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = median depth of the central 20% of the box; ground z0 = bottom-centre pixel back-projected onto plane z = 0; ground mesh = same with plane z = 0.22 (road mesh); ground gt = plane at the GT bbox bottom of each frame.
 
-| bin | cloud depth | cloud ground | edge depth | edge ground |
-|---|---|---|---|---|
-| 0-1 s | 0.16 [6; -0.16] | 0.57 [6; +0.11] | n/a | n/a |
-| 1-2 s | 0.15 [46; -0.14] | 0.94 [46; +0.87] | 0.15 [21; -0.15] | 0.93 [21; +0.93] |
-| 2-3 s | 0.28 [51; -0.28] | 0.81 [51; +0.64] | 0.09 [49; -0.09] | 0.85 [49; +0.85] |
-| 3-4 s | 0.21 [49; -0.07] | 0.75 [49; +0.72] | 0.13 [49; -0.13] | 0.65 [49; +0.65] |
-| 4-6 s | 1.18 [33; +0.43] | 0.61 [33; +0.21] | 0.66 [31; +0.35] | 0.54 [31; +0.54] |
-| 6-8 s | n/a | n/a | n/a | n/a |
-| 8-14 s | n/a | n/a | n/a | n/a |
+| bin | cloud depth | cloud ground z0 | cloud ground mesh | cloud ground gt | edge depth | edge ground z0 | edge ground mesh | edge ground gt |
+|---|---|---|---|---|---|---|---|---|
+| 0-1 s | 0.16 [6; -0.16] | 0.57 [6; +0.11] | 0.54 [6; -0.33] | 0.54 [6; -0.34] | n/a | n/a | n/a | n/a |
+| 1-2 s | 0.15 [46; -0.14] | 0.94 [46; +0.87] | 0.59 [46; +0.39] | 0.59 [46; +0.39] | 0.15 [21; -0.15] | 0.93 [21; +0.93] | 0.48 [21; +0.46] | 0.48 [21; +0.45] |
+| 2-3 s | 0.28 [51; -0.28] | 0.81 [51; +0.64] | 0.46 [51; +0.17] | 0.46 [51; +0.17] | 0.09 [49; -0.09] | 0.85 [49; +0.85] | 0.38 [49; +0.38] | 0.37 [49; +0.37] |
+| 3-4 s | 0.21 [49; -0.07] | 0.75 [49; +0.72] | 0.36 [49; +0.25] | 0.36 [49; +0.24] | 0.13 [49; -0.13] | 0.65 [49; +0.65] | 0.20 [49; +0.19] | 0.19 [49; +0.18] |
+| 4-6 s | 1.18 [33; +0.43] | 0.61 [33; +0.21] | 0.35 [33; -0.23] | 0.35 [33; -0.24] | 0.66 [31; +0.35] | 0.54 [31; +0.54] | 0.09 [31; +0.08] | 0.09 [31; +0.08] |
+| 6-8 s | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| 8-14 s | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 
 ## Per run
 
@@ -75,19 +81,3 @@ Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = m
 | SA_edge_yolo11l_rep3_run | 54.31 | 42.48 | 0.138 | 26 | 18.3 | reached_end_distance |
 | SA_edge_yolo11l_rep4_run | 58.74 | 56.86 | 0.134 | 31 | 19.4 | reached_end_distance |
 | SA_edge_yolo11l_rep5_run | 58.14 | 38.48 | 0.410 | 30 | 17.7 | reached_end_distance |
-
-## Second speed estimator: bottom-centre ground-plane point (offline, same saved runs)
-
-The box bottom-centre pixel (cx, y2) of the GT-matched detection is back-projected onto the ground plane
-z = 0 (road height, Town02 road 12) with the static camera pose and f = W/(2 tan(FOV/2)), then the same
-10-detection sliding-window least-squares speed is applied (`analysis/sa_reprocess.py`, no new runs). A
-ground-plane intersection was chosen over depth at that pixel because the bottom pixel is on the car edge,
-where depth often hits the road or background. Both methods are in the tables above.
-
-- Ground-plane method: MAE 0.78 (cloud) and 0.74 (edge) m/s, almost all positive bias (+0.63 / +0.74): it
-  overestimates speed by about 7% at every distance. It is smoother at 10-20 m for cloud (0.59 vs 1.00) but
-  worse than the depth method between 20 and 50 m (0.7-0.9 vs 0.1-0.25).
-- The bias is a scale error of the plane intersection: the camera is 5 m up, so a 0.3 to 0.4 m mismatch
-  between the box bottom and z = 0 gives about 7%. For reference, the projected GT 3D box has its bottom at z = 0.22 (chassis ride
-  height) and gives 10.4 m/s with the same plane z = 0, i.e. the scale error depends directly on which height
-  the box bottom represents. No tuning of the plane height was done.

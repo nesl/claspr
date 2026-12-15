@@ -34,7 +34,8 @@ detector:
 speed:
   central_frac: 0.2      # central 20% (width and height) of the box, median depth
   window: 10             # detections in the least-squares window
-  ground_z: 0.0          # road height (Town02 road 12) for the second, ground-contact estimator
+  ground_z: 0.0          # OpenDRIVE/waypoint road height (uncalibrated variant of the ground-contact estimator)
+  ground_z_mesh: 0.22    # rendered road surface under lane -1 (world.ground_projection, x = 25..154); the physical plane
 client:
   send_policy: latest_only
   frame_queue: 10

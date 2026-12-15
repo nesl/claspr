@@ -11,6 +11,7 @@ import os
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MET = ("depth", "ground z0", "ground mesh", "ground gt")
 BINS = [(10, 20), (20, 30), (30, 40), (40, 50), (50, 60), (60, 80), (80, 100), (100, 150)]
 TBINS = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 6), (6, 8), (8, 14)]
 
@@ -84,6 +85,10 @@ def main():
     row("speed bias (est - true, m/s)", lambda s: g(s, "speed", "bias"), 3)
     row("speed MAE, bottom-centre ground-plane method (m/s)", lambda s: g(s, "speed_gc", "mae"), 3)
     row("speed bias, bottom-centre ground-plane method (m/s)", lambda s: g(s, "speed_gc", "bias"), 3)
+    row("ground-plane MAE, plane = road mesh z 0.22 (m/s)", lambda s: g(s, "speed_gc_mesh", "mae"), 3)
+    row("ground-plane bias, plane = road mesh z 0.22 (m/s)", lambda s: g(s, "speed_gc_mesh", "bias"), 3)
+    row("ground-plane MAE, plane = GT bbox bottom per frame (m/s)", lambda s: g(s, "speed_gc_gtbottom", "mae"), 3)
+    row("ground-plane bias, plane = GT bbox bottom per frame (m/s)", lambda s: g(s, "speed_gc_gtbottom", "bias"), 3)
     row("speed estimates per run", lambda s: g(s, "speed", "n_est"), 1)
     row("processed frames matched to GT", lambda s: s.get("n_matched"), 1)
     row("RGB/depth pairs rejected (frame/timestamp/pose mismatch)", lambda s: g(s, "pairing", "rejected"), 1)
@@ -107,9 +112,10 @@ def main():
                                    ("t_since_first_s", TBINS, "Speed error vs time since first detection (s)", "s")):
         L += ["## " + title + ": both methods", "",
               "Mean |error| (m/s) [n estimates; mean signed error], pooled over reps. depth = median depth of the "
-              "central 20% of the box; ground = bottom-centre pixel of the box back-projected onto the ground plane.", "",
-              "| bin | " + " | ".join("%s %s" % (t, m) for t in runs for m in ("depth", "ground")) + " |",
-              "|---|" + "---|" * (2 * len(runs))]
+              "central 20% of the box; ground z0 = bottom-centre pixel back-projected onto plane z = 0; ground mesh = same "
+              "with plane z = 0.22 (road mesh); ground gt = plane at the GT bbox bottom of each frame.", "",
+              "| bin | " + " | ".join("%s %s" % (t, m) for t in runs for m in MET) + " |",
+              "|---|" + "---|" * (len(MET) * len(runs))]
         pooled = {}
         for t in runs:
             rows = []
@@ -118,11 +124,13 @@ def main():
                 if os.path.exists(p):
                     rows += read_csv(p)
             pooled[(t, "depth")] = binned(rows, key, bins, "error")
-            pooled[(t, "ground")] = binned(rows, key, bins, "error_gc")
+            pooled[(t, "ground z0")] = binned(rows, key, bins, "error_gc")
+            pooled[(t, "ground mesh")] = binned(rows, key, bins, "error_gm")
+            pooled[(t, "ground gt")] = binned(rows, key, bins, "error_gg")
         for i, (lo, hi) in enumerate(bins):
             cells = []
             for t in runs:
-                for m in ("depth", "ground"):
+                for m in MET:
                     _, _, n, mm, sg = pooled[(t, m)][i]
                     cells.append("n/a" if not n else "%.2f [%d; %+.2f]" % (mm, n, sg))
                     csv_rows.append({"metric": "mae_%s_by_%s_%s-%s" % (m, key, lo, hi), "tier": t, "n": n,

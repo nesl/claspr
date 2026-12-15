@@ -40,3 +40,8 @@ Earlier (offset) results: first 56.2/51.8, confirmed 53.3/45.2, MAE 0.33/0.21.
 - Depth method MAE 0.21 +- 0.11 / 0.31 +- 0.13 m/s (about 0.1 for 20-50 m, 0.6-0.8 at 10-20 m); ground-plane method MAE 0.78 / 0.76 with bias +0.7 (about +7%, z = 0 untuned).
 - Compared with the previous pairing: differences within rep spread; edge speed error is 1.5x cloud here (opposite of before), not significant with n = 5. Previous tables kept in class_a_results_prev_pairing.md/.csv.
 - Q: does the ground-plane estimator need a calibrated plane height (e.g. wheel-contact z), or is the bias itself the finding?
+
+## Update 3: ground-plane calibration (offline, no runs)
+- Physical road plane under lane -1 is z = 0.22 (rendered mesh, `world.ground_projection`); the OpenDRIVE waypoint height 0.0 is not the rendered surface. GT bbox bottom per frame equals 0.22 too.
+- Ground-plane estimator, MAE / bias m/s (cloud, edge): z = 0: 0.78/+0.69, 0.76/+0.75; z = 0.22: 0.35/+0.22, 0.32/+0.28; GT bbox bottom: 0.34/+0.22, 0.32/+0.27. The +7% bias was the 0.22 m plane error.
+- Remaining +0.2-0.3 m/s bias (growing with range) is the YOLO box bottom sitting 1.2-2.4 px above the projected bbox bottom at 20-60 m; the ground-plane method is better than depth at 10-20 m (0.17-0.24 vs 0.58-0.81) and worse at 20-50 m. Reported in class_a_results.md/.csv (columns ground z0 / mesh / gt).
