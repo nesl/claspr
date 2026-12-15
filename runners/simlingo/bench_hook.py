@@ -28,7 +28,35 @@ class BG(threading.Thread):
                 sum(i * i for i in range(2000))
             time.sleep(max(0.0, 0.05 - (time.perf_counter() - t)))
 
+def prof(agent, mi):
+    """Where do the embed and head stages go? Times extract_feature (ViT + mlp1), the LLM forward and the rest."""
+    m = agent.model
+    enc = m.vision_model.image_encoder.model
+    acc = {"vit": [], "llm": []}
+    def wrap(obj, name, key):
+        f = getattr(obj, name)
+        def g(*a, **k):
+            torch.cuda.synchronize(); t0 = time.perf_counter(); r = f(*a, **k); torch.cuda.synchronize()
+            acc[key].append((time.perf_counter() - t0) * 1e3); return r
+        setattr(obj, name, g)
+    wrap(enc, "extract_feature", "vit")
+    wrap(m.language_model, "forward", "llm")
+    tot, emb, hd = [], [], []
+    for i in range(35):
+        torch.cuda.synchronize(); t0 = time.perf_counter()
+        with torch.no_grad(): m(mi)
+        torch.cuda.synchronize()
+        if i >= 8:
+            tot.append((time.perf_counter() - t0) * 1e3); emb.append(m.stage["embed_ms"]); hd.append(m.stage["head_ms"])
+    n = len(tot)
+    print("PROF total %.1f embed %.1f head %.1f | vit(extract_feature) %.1f llm.forward %.1f | embed-vit (glue) %.1f head-llm (glue) %.1f" % (
+        st.mean(tot), st.mean(emb), st.mean(hd), st.mean(acc["vit"][-n:]), st.mean(acc["llm"][-n:]),
+        st.mean(emb) - st.mean(acc["vit"][-n:]), st.mean(hd) - st.mean(acc["llm"][-n:])), flush=True)
+    os._exit(0)
+
 def run(agent, mi):
+    if os.environ.get("SL_PROF"):
+        prof(agent, mi)
     m = agent.model
     base_aff = os.sched_getaffinity(0)
     def timed(n=40, gap=0.0, label=""):
