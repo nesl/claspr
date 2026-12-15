@@ -25,6 +25,11 @@ def git_info():
     return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
 
 
+# Foundation-model rungs are served by runners.fm.server in their own conda env.
+FM_RUNGS = {"yoloworld": "claspr-det", "gdino_tiny": "claspr-det", "gdino_base": "claspr-det", "detr": "claspr-det",
+            "qwen3b_grounding": "claspr-vlm", "qwen3b_decision": "claspr-vlm"}
+
+
 def md5(path):
     import hashlib
     return hashlib.md5(open(path, "rb").read()).hexdigest()
@@ -59,6 +64,8 @@ def main():
     ap.add_argument("--server-host", default="127.0.0.1")
     ap.add_argument("--server-port", type=int, default=10000)
     ap.add_argument("--model-gpu", type=int, default=1)       # nvidia-smi index (A6000)
+    ap.add_argument("--pad-file", default=None)               # server-time samples (ms, one per line) to pad to (e.g. real Orin profile)
+    ap.add_argument("--timeout-ready", type=float, default=None)
     ap.add_argument("--pad-orin", action="store_true")        # device emulation: pad to Ch3 Orin server-time samples
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
     ap.add_argument("--camera-fps", type=float, default=None)
@@ -91,13 +98,18 @@ def main():
     tkind = a.trigger or det.get("trigger", "time_window")
     trig = {"trigger": tkind, "k": a.k or (3 if tkind == "frames_3" else det.get("k", 2)),
             "window_s": a.window_s or det.get("window_s", 0.5)}
-    pad_file = os.path.join(ROOT, "configs/latency/orin_yolo11m_server_time_ms.txt") if a.pad_orin else None
+    pad_file = a.pad_file or (os.path.join(ROOT, "configs/latency/orin_yolo11m_server_time_ms.txt") if a.pad_orin else None)
+    is_fm = a.model in FM_RUNGS
+    srv_py = os.path.expanduser("~/miniconda3/envs/%s/bin/python" % FM_RUNGS[a.model]) if is_fm else sys.executable
     env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu),
                PYTHONPATH=ROOT)
+    if is_fm:
+        env.update(PYTHONNOUSERSITE="1", HF_HOME="/home/pragya/claspr_hf", VLLM_ENABLE_V1_MULTIPROCESSING="0",
+                   TOKENIZERS_PARALLELISM="false")
     ready = os.path.join(out, "server.ready")
     if os.path.exists(ready):
         os.remove(ready)
-    cmd = [sys.executable, "-m", "runners.model_server", "--model", a.model, "--port", str(a.server_port),
+    cmd = [srv_py, "-m", "runners.fm.server" if is_fm else "runners.model_server", "--model", a.model, "--port", str(a.server_port),
            "--out-dir", out, "--extra-delay-ms", str(scn["detector"]["server_extra_delay_ms"]),
            "--roi", *[str(v) for v in scn["detector"]["roi_center_x_px"]], "--conf", str(scn["detector"]["conf"]),
            "--trigger", trig["trigger"], "--k", str(trig["k"]),
@@ -109,7 +121,7 @@ def main():
     srv_log = open(os.path.join(out, "server.log"), "w")
     srv = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=srv_log, stderr=subprocess.STDOUT)
     t0 = time.time()
-    while not os.path.exists(ready) and time.time() - t0 < 180 and srv.poll() is None:
+    while not os.path.exists(ready) and time.time() - t0 < (a.timeout_ready or (900 if is_fm else 180)) and srv.poll() is None:
         time.sleep(0.5)
     if not os.path.exists(ready):
         srv.kill()
@@ -140,7 +152,8 @@ def main():
         "warmup_calls": a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0),
         "trigger": trig["trigger"], "trigger_k": trig["k"], "trigger_window_s": trig["window_s"],
         "trigger_frame_time": "capture_wall" if trig["trigger"] == "time_window" else None,
-        "emulated": bool(a.pad_orin), "emulation": "orin_yolo11m_server_time_padding" if a.pad_orin else None,
+        "emulated": bool(pad_file), "emulation": ("orin_yolo11m_server_time_padding" if a.pad_orin else "server_time_padding:" + pad_file) if pad_file else None,
+        "server": "runners.fm.server" if is_fm else "runners.model_server", "server_python": srv_py,
         "pad_file": pad_file, "trace": trace_path, "trace_start_index": trace.start,
         "trace_md5": md5(trace_path) if trace_path else None, "trace_len": len(trace.vals) if trace.vals else 0,
         "delay_split": "RTT/2 per direction", "frames_dir": frames_dir,

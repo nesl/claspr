@@ -71,6 +71,26 @@ def build_kval(reps=5):
     return runs
 
 
+FM_RUNGS = ["yoloworld", "gdino_tiny", "qwen3b_grounding"]
+FM_SCEN = [(40, "car"), (20, "person"), (60, "car"), (30, "person")]
+FM_PLACEMENTS = [("edge", "edge_a6000", "none"), ("cloud_wifi", "cloud_shared_a6000", "wifi"),
+                 ("cloud_5g", "cloud_shared_a6000", "5g")]
+
+
+def build_fm(reps=3):
+    """FM rungs live in SB. device placement is NOT run (pending real Orin latency profiles; use --pad-file)."""
+    runs = []
+    for rungs in (FM_RUNGS[:2], FM_RUNGS[2:]):          # fast detectors first, the VLM last
+        for speed, obst in FM_SCEN:
+            for rep in range(1, reps + 1):
+                for model in rungs:
+                    for name, tier, net in FM_PLACEMENTS:
+                        runs.append({"speed": speed, "obstacle": obst, "rep": rep, "seed": 1000 + rep, "config": name,
+                                     "tier": tier, "model": model, "network": net, "pad": False, "save_frames": False,
+                                     "label": "fm1", "timeout_s": 150})
+    return runs
+
+
 def run_id(r):
     return "SB_%s_%s_%dmph_%s_%s_rep%d_%s" % (r["tier"], r["model"], r["speed"], r["obstacle"], r["network"],
                                               r["rep"], r.get("label", LABEL))
@@ -82,6 +102,8 @@ def run_cmd(r, py, out_root, port):
            "--seed", str(r["seed"]), "--label", r.get("label", LABEL), "--send-policy", r.get("policy", "latest_only"), "--camera-fps", "10",
            "--warmup", "10", "--vehicle", "audi.tt", "--carla-port", str(port), "--server-port", "10000",
            "--out-root", out_root]
+    if r.get("timeout_s"):
+        cmd += ["--timeout-s", str(r["timeout_s"])]
     if r.get("trigger"):
         cmd += ["--trigger", r["trigger"]]
     if r["pad"]:
@@ -153,7 +175,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=420)
     ap.add_argument("--stop-after", default=None, help="HH:MM local time: stop starting runs after this")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval"])
+    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval", "fm"])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--exec-one", default=None)
     ap.add_argument("--state", default="/tmp/claspr_t1_carla_state.json")
@@ -161,7 +183,7 @@ def main():
     if a.exec_one:
         sys.exit(exec_one(a.exec_one, a.state))
 
-    runs = {"1b": build_1b, "kval": build_kval}.get(a.matrix, build_matrix)(a.reps)
+    runs = {"1b": build_1b, "kval": build_kval, "fm": build_fm}.get(a.matrix, build_matrix)(a.reps)
     if a.only:
         keep = {tuple(x.split(":")) for x in a.only.split(",")}
         runs = [r for r in runs if (str(r["speed"]), r["obstacle"]) in keep]
@@ -187,7 +209,7 @@ def main():
         for attempt in range(1, a.retries + 1):
             shutil.rmtree(os.path.join(sb, rid), ignore_errors=True)
             shutil.rmtree(os.path.join(a.out_root, "frames", rid), ignore_errors=True)
-            spec = {"run": r, "port": a.port, "out_root": a.out_root, "timeout": a.timeout,
+            spec = {"run": r, "port": a.port, "out_root": a.out_root, "timeout": 1500 if r.get("timeout_s") else a.timeout,
                     "restart_every": a.restart_every, "force_restart": attempt > 1}
             t0 = time.time()
             rc = subprocess.call(["flock", "-x", LOCK, py, "-m", "analysis.run_screen", "--exec-one",
