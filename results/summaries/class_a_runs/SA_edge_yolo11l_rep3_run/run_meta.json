@@ -1,0 +1,161 @@
+{
+ "run_id": "SA_edge_yolo11l_rep3_run",
+ "scenario": "SA",
+ "tier": "edge",
+ "model": "yolo11l",
+ "weights": "/home/pragya/claspr_models/engines/yolo11l_fp16_a6000.engine",
+ "format": "tensorrt_fp16",
+ "rep": 3,
+ "seed": 1003,
+ "send_policy": "latest_only",
+ "camera_fps": 10.0,
+ "warmup_calls": 10,
+ "network": "none",
+ "emulated": false,
+ "git": {
+  "hash": "3802ff09e060f4b8e52930cce46fb3b6dba07a33",
+  "dirty": false
+ },
+ "end_reason": "reached_end_distance",
+ "carla": {
+  "image": "carlasim/carla:0.9.15",
+  "port": 2200,
+  "flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",
+  "settings": "WorldSettings(synchronous_mode=False,no_rendering_mode=False,fixed_delta_seconds=-7.92402e+78,substepping=True,max_substep_delta_time=0.01,max_substeps=10,max_culling_distance=0,deterministic_ragdolls=True)"
+ },
+ "gpus": {
+  "carla": "device=0 (RTX 3090 Ti)",
+  "model": "index 1 (RTX A6000)"
+ },
+ "host": "nesl-Z790-CLASSIFIED",
+ "python": "3.8.20",
+ "scenario_config": {
+  "name": "SA",
+  "description": "Fixed camera watches a vehicle approach; report first-detection distance and speed-estimation error.",
+  "carla": {
+   "map": "Town02",
+   "weather": {
+    "cloudiness": 0,
+    "precipitation": 0,
+    "wind": 0,
+    "sun_altitude": 75,
+    "sun_azimuth": 0
+   },
+   "road": {
+    "road_id": 12,
+    "length_m": 176,
+    "x_range": [
+     5.5,
+     181.5
+    ],
+    "lane_minus1_y": 105.4,
+    "lane_plus1_y": 109.5
+   }
+  },
+  "timing": "async",
+  "camera": {
+   "width": 800,
+   "height": 600,
+   "fov": 90,
+   "fps": 10,
+   "pose": {
+    "x": 14.0,
+    "y": 101.6,
+    "z": 5.0,
+    "yaw": 0.0,
+    "pitch": -3.0
+   },
+   "depth": true
+  },
+  "target": {
+   "blueprint": "vehicle.audi.a2",
+   "spawn": {
+    "x": 154.0,
+    "y": 105.4,
+    "z": 0.5,
+    "yaw": 180.0
+   },
+   "speed_mps": 10.0,
+   "heading_yaw": 180.0,
+   "end_distance_m": 10.0,
+   "max_wall_s": 40.0,
+   "preroll_s": 1.5
+  },
+  "detector": {
+   "car_class_id": 2,
+   "conf": 0.3,
+   "iou_gt": 0.3,
+   "confirm_frames": 3,
+   "warmup_calls": 10,
+   "imgsz": [
+    480,
+    640
+   ]
+  },
+  "speed": {
+   "central_frac": 0.2,
+   "window": 10
+  },
+  "client": {
+   "send_policy": "latest_only",
+   "frame_queue": 10
+  },
+  "video_every_n_frames": 5,
+  "tiers": {
+   "cloud": {
+    "model": "yolo11x",
+    "format": "pt",
+    "weights": "yolo11x.pt",
+    "server_gpu": 1
+   },
+   "edge": {
+    "model": "yolo11l",
+    "format": "tensorrt_fp16",
+    "weights": "engines/yolo11l_fp16_a6000.engine",
+    "server_gpu": 1
+   },
+   "device": {
+    "model": "yolo11n",
+    "status": "TODO",
+    "note": "Ch3 used RPi5 ncnn; CLASPR device tier is Orin TensorRT. Waits for real Orin profiling; not run."
+   }
+  },
+  "reference_thesis_numbers": {
+   "first_detection_m": {
+    "cloud": ">50",
+    "edge": 38,
+    "device": 20
+   },
+   "speed_error_mps": {
+    "edge": "about 1, about 2x cloud"
+   }
+  }
+ },
+ "target_bbox_extent_offset": [
+  1.852684736251831,
+  0.8943392634391785,
+  0.7745251059532166,
+  [
+   1.2223606848937862e-10,
+   0.0003417967236600816,
+   0.7818072438240051
+  ]
+ ],
+ "torch": "2.2.0+cu121",
+ "ultralytics": "8.3.253",
+ "cuda": "12.1",
+ "tensorrt": "10.3.0",
+ "engine_build": {
+  "engine": "/home/pragya/claspr_models/engines/yolo11l_fp16_a6000.engine",
+  "weights": "/home/pragya/claspr_models/yolo11l.pt",
+  "imgsz": [
+   480,
+   640
+  ],
+  "tensorrt": "10.3.0",
+  "torch": "2.2.0+cu121",
+  "cuda": "12.1",
+  "ultralytics": "8.3.253",
+  "gpu": "NVIDIA RTX A6000"
+ }
+}
