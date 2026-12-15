@@ -59,7 +59,8 @@ def start_edge_servers(live, out_root):
     for rung, port in live["edge_servers"].items():
         d = os.path.join(out_root, "servers", rung)
         os.makedirs(d, exist_ok=True)
-        py = live.get("python", {}).get(rung, sys.executable)
+        py = os.path.expanduser(live.get("python", {}).get(rung, sys.executable))
+        env = dict(env, PYTHONNOUSERSITE="1") if rung in live.get("python", {}) else env
         procs.append(subprocess.Popen([py, "-m", "runners.sd.server", "--model", rung, "--port", str(port), "--out-dir", d,
                                        "--warmup", "10"], env=env, cwd=ROOT,
                                       stdout=open(os.path.join(d, "server.log"), "w"), stderr=subprocess.STDOUT))

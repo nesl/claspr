@@ -136,6 +136,7 @@ timed:                         # timed episodes (runners/sd/run_batch.py); decis
   live:
     gpu: 1                     # edge servers on the A6000 (nvidia-smi index)
     edge_servers: {yolo11m: 10711, yolo11x: 10712, yoloworld: 10713}      # runners/sd/server.py, started by run_batch
+    python: {yoloworld: ~/miniconda3/envs/claspr-det/bin/python}      # envs with the rung's dependencies (CLIP for YOLO-World)
     load_scale: 1.0            # emulated cold-load cost = measured load_s * this
     placements:
       edge_a6000: {emulate_net: true}                  # wifi RTT trace applied (sleep RTT/2 each way)
