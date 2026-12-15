@@ -4,7 +4,7 @@
 # Caller must hold the GPU lock: flock -x /tmp/claspr_a6000.lock run_route.sh ...
 set -euo pipefail
 ROUTE=$(readlink -f "$1"); OUT=$(readlink -f "${2}"); PORT="${3:-2400}"; TM="${4:-8400}"
-SL="${SIMLINGO_DIR:-/home/pragya/claspr-wt/t5/third_party/simlingo}"
+SL="${SIMLINGO_DIR:-/home/pragya/claspr/third_party/simlingo}"
 PY=~/miniconda3/envs/claspr-simlingo/bin/python
 CKPT="${SIMLINGO_CKPT:-/home/pragya/claspr_models/simlingo_hf/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt}"
 $PY "$(dirname "$0")/patch_evaluator.py" "$SL"
