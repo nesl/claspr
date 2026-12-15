@@ -133,27 +133,60 @@ braked,far_range,fire_dist_m,k,kinds,label,model,n_matched,n_unmatched,network,o
 1,1,162.30465744824218,2,person stray box (IoU 0),fm1,gdino_tiny,0,2,wifi,person,1,1,60.0,SB_cloud_shared_a6000_gdino_tiny_20mph_person_wifi_rep1_fm1,20,cloud_shared_a6000
 1,1,172.98114060253906,2,person stray box (IoU 0),fm1,gdino_tiny,0,2,5g,person,1,1,60.0,SB_cloud_shared_a6000_gdino_tiny_30mph_person_5g_rep1_fm1,30,cloud_shared_a6000
 1,1,208.31041001171874,2,bicycle stray box (IoU 0); motorcycle stray box (IoU 0),fm1,gdino_tiny,0,2,wifi,person,1,1,60.0,SB_cloud_shared_a6000_gdino_tiny_30mph_person_wifi_rep1_fm1,30,cloud_shared_a6000
-1,0,175.18259857983398,2,,fm1,gdino_tiny,2,0,5g,car,0,0,190.0,SB_cloud_shared_a6000_gdino_tiny_40mph_car_5g_rep1_fm1,40,cloud_shared_a6000
-1,0,187.4807133564453,2,,fm1,gdino_tiny,2,0,wifi,car,0,0,190.0,SB_cloud_shared_a6000_gdino_tiny_40mph_car_wifi_rep1_fm1,40,cloud_shared_a6000
-1,0,186.24087189526367,2,,fm1,gdino_tiny,2,0,5g,car,0,0,190.0,SB_cloud_shared_a6000_gdino_tiny_60mph_car_5g_rep1_fm1,60,cloud_shared_a6000
-1,0,188.81249283642578,2,,fm1,gdino_tiny,2,0,wifi,car,0,0,190.0,SB_cloud_shared_a6000_gdino_tiny_60mph_car_wifi_rep1_fm1,60,cloud_shared_a6000
+1,0,175.18259857983398,2,,fm1,gdino_tiny,2,0,5g,car,0,0,180.0,SB_cloud_shared_a6000_gdino_tiny_40mph_car_5g_rep1_fm1,40,cloud_shared_a6000
+1,0,178.06169175,2,,fm1,gdino_tiny,2,0,5g,car,0,0,180.0,SB_cloud_shared_a6000_gdino_tiny_40mph_car_5g_rep2_fm1,40,cloud_shared_a6000
+1,1,187.4807133564453,2,,fm1,gdino_tiny,2,0,wifi,car,0,1,180.0,SB_cloud_shared_a6000_gdino_tiny_40mph_car_wifi_rep1_fm1,40,cloud_shared_a6000
+1,1,195.7958760151367,2,bicycle stray box (IoU 0); motorcycle stray box (IoU 0),fm1,gdino_tiny,0,2,wifi,car,1,1,180.0,SB_cloud_shared_a6000_gdino_tiny_40mph_car_wifi_rep2_fm1,40,cloud_shared_a6000
+1,1,186.24087189526367,2,,fm1,gdino_tiny,2,0,5g,car,0,1,180.0,SB_cloud_shared_a6000_gdino_tiny_60mph_car_5g_rep1_fm1,60,cloud_shared_a6000
+1,1,188.81249283642578,2,,fm1,gdino_tiny,2,0,wifi,car,0,1,180.0,SB_cloud_shared_a6000_gdino_tiny_60mph_car_wifi_rep1_fm1,60,cloud_shared_a6000
 0,,,2,,fm1,qwen3b_grounding,,,wifi,person,,,,SB_cloud_shared_a6000_qwen3b_grounding_20mph_person_wifi_rep1_fm1,20,cloud_shared_a6000
 0,,,2,,fm1,qwen3b_grounding,,,wifi,car,,,,SB_cloud_shared_a6000_qwen3b_grounding_40mph_car_wifi_rep1_fm1,40,cloud_shared_a6000
 1,1,41.72225998730468,2,,fm1,yoloworld,2,0,5g,person,0,1,40.0,SB_cloud_shared_a6000_yoloworld_20mph_person_5g_rep1_fm1,20,cloud_shared_a6000
 1,1,42.891777504394526,2,,fm1,yoloworld,2,0,wifi,person,0,1,40.0,SB_cloud_shared_a6000_yoloworld_20mph_person_wifi_rep1_fm1,20,cloud_shared_a6000
+1,1,44.92999314160156,2,,fm1,yoloworld,2,0,wifi,person,0,1,40.0,SB_cloud_shared_a6000_yoloworld_20mph_person_wifi_rep2_fm1,20,cloud_shared_a6000
 1,1,40.41665695996093,2,,fm1,yoloworld,2,0,5g,person,0,1,40.0,SB_cloud_shared_a6000_yoloworld_30mph_person_5g_rep1_fm1,30,cloud_shared_a6000
 1,0,35.62735794873046,2,,fm1,yoloworld,2,0,wifi,person,0,0,40.0,SB_cloud_shared_a6000_yoloworld_30mph_person_wifi_rep1_fm1,30,cloud_shared_a6000
 1,0,135.56491135449218,2,,fm1,yoloworld,2,0,5g,car,0,0,140.0,SB_cloud_shared_a6000_yoloworld_40mph_car_5g_rep1_fm1,40,cloud_shared_a6000
+1,1,141.74252365917968,2,,fm1,yoloworld,2,0,5g,car,0,1,140.0,SB_cloud_shared_a6000_yoloworld_40mph_car_5g_rep2_fm1,40,cloud_shared_a6000
 1,1,142.86915062756347,2,,fm1,yoloworld,2,0,wifi,car,0,1,140.0,SB_cloud_shared_a6000_yoloworld_40mph_car_wifi_rep1_fm1,40,cloud_shared_a6000
+1,1,142.7495694050293,2,,fm1,yoloworld,2,0,wifi,car,0,1,140.0,SB_cloud_shared_a6000_yoloworld_40mph_car_wifi_rep2_fm1,40,cloud_shared_a6000
 1,1,142.16535614819335,2,,fm1,yoloworld,2,0,5g,car,0,1,140.0,SB_cloud_shared_a6000_yoloworld_60mph_car_5g_rep1_fm1,60,cloud_shared_a6000
 1,1,140.03330086560058,2,,fm1,yoloworld,2,0,wifi,car,0,1,140.0,SB_cloud_shared_a6000_yoloworld_60mph_car_wifi_rep1_fm1,60,cloud_shared_a6000
 1,0,53.03937577099609,2,,fm1,gdino_tiny,2,0,none,person,0,0,60.0,SB_edge_a6000_gdino_tiny_20mph_person_none_rep1_fm1,20,edge_a6000
 1,1,173.98005341381835,2,person stray box (IoU 0),fm1,gdino_tiny,0,2,none,person,1,1,60.0,SB_edge_a6000_gdino_tiny_30mph_person_none_rep1_fm1,30,edge_a6000
-1,0,181.57502411694335,2,,fm1,gdino_tiny,2,0,none,car,0,0,190.0,SB_edge_a6000_gdino_tiny_40mph_car_none_rep1_fm1,40,edge_a6000
-1,0,177.73238419384765,2,,fm1,gdino_tiny,2,0,none,car,0,0,190.0,SB_edge_a6000_gdino_tiny_60mph_car_none_rep1_fm1,60,edge_a6000
+1,1,181.57502411694335,2,,fm1,gdino_tiny,2,0,none,car,0,1,180.0,SB_edge_a6000_gdino_tiny_40mph_car_none_rep1_fm1,40,edge_a6000
+1,1,184.7575459370117,2,,fm1,gdino_tiny,2,0,none,car,0,1,180.0,SB_edge_a6000_gdino_tiny_40mph_car_none_rep2_fm1,40,edge_a6000
+1,0,177.73238419384765,2,,fm1,gdino_tiny,2,0,none,car,0,0,180.0,SB_edge_a6000_gdino_tiny_60mph_car_none_rep1_fm1,60,edge_a6000
 0,,,2,,fm1,qwen3b_grounding,,,none,person,,,,SB_edge_a6000_qwen3b_grounding_20mph_person_none_rep1_fm1,20,edge_a6000
 0,,,2,,fm1,qwen3b_grounding,,,none,car,,,,SB_edge_a6000_qwen3b_grounding_40mph_car_none_rep1_fm1,40,edge_a6000
 1,1,42.25476120800781,2,person mislocalised (0<IoU<0.3),fm1,yoloworld,0,2,none,person,1,1,40.0,SB_edge_a6000_yoloworld_20mph_person_none_rep1_fm1,20,edge_a6000
+1,0,37.34408615917968,2,,fm1,yoloworld,2,0,none,person,0,0,40.0,SB_edge_a6000_yoloworld_20mph_person_none_rep2_fm1,20,edge_a6000
 1,1,40.220932472656244,2,,fm1,yoloworld,2,0,none,person,0,1,40.0,SB_edge_a6000_yoloworld_30mph_person_none_rep1_fm1,30,edge_a6000
 1,0,136.22515724987792,2,,fm1,yoloworld,2,0,none,car,0,0,140.0,SB_edge_a6000_yoloworld_40mph_car_none_rep1_fm1,40,edge_a6000
+1,0,138.88240860791015,2,,fm1,yoloworld,2,0,none,car,0,0,140.0,SB_edge_a6000_yoloworld_40mph_car_none_rep2_fm1,40,edge_a6000
 1,0,134.65433262677,2,,fm1,yoloworld,2,0,none,car,0,0,140.0,SB_edge_a6000_yoloworld_60mph_car_none_rep1_fm1,60,edge_a6000
+1,0,26.455383766601557,2,,screen2,yolo11m-orin-trt,2,0,none,person,0,0,,SB_device_orin_real_yolo11m_20mph_person_none_rep1_screen2,20,device_orin_real
+1,0,38.786919105957026,2,,screen2,yolo11m-orin-trt,2,0,none,person,0,0,,SB_device_orin_real_yolo11m_20mph_person_none_rep2_screen2,20,device_orin_real
+1,0,33.92353867382812,2,,screen2,yolo11m-orin-trt,2,0,none,person,0,0,,SB_device_orin_real_yolo11m_20mph_person_none_rep3_screen2,20,device_orin_real
+1,0,27.46351670117187,2,,screen2,yolo11m-orin-trt,2,0,none,person,0,0,,SB_device_orin_real_yolo11m_20mph_person_none_rep4_screen2,20,device_orin_real
+1,0,31.08120774121093,2,,screen2,yolo11m-orin-trt,2,0,none,person,0,0,,SB_device_orin_real_yolo11m_20mph_person_none_rep5_screen2,20,device_orin_real
+1,1,99.0543503651123,2,,screen2,yolo11m-orin-trt,2,0,5g,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_5g_rep1_screen2,40,device_orin_real
+1,1,93.967697609375,2,,screen2,yolo11m-orin-trt,2,0,5g,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_5g_rep2_screen2,40,device_orin_real
+1,1,96.24513672680663,2,,screen2,yolo11m-orin-trt,2,0,5g,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_5g_rep3_screen2,40,device_orin_real
+1,1,101.99648522229003,2,,screen2,yolo11m-orin-trt,2,0,5g,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_5g_rep4_screen2,40,device_orin_real
+1,1,103.7845578083496,2,,screen2,yolo11m-orin-trt,2,0,5g,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_5g_rep5_screen2,40,device_orin_real
+1,1,90.78239296765136,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_none_rep1_screen2,40,device_orin_real
+1,1,96.0472702869873,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_none_rep2_screen2,40,device_orin_real
+1,1,92.81817101330566,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_none_rep3_screen2,40,device_orin_real
+1,1,96.68473099560546,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_none_rep4_screen2,40,device_orin_real
+1,1,95.03650139660644,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_none_rep5_screen2,40,device_orin_real
+1,1,102.24181603283691,2,,screen2,yolo11m-orin-trt,2,0,wifi,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_wifi_rep1_screen2,40,device_orin_real
+1,1,95.44926308483886,2,,screen2,yolo11m-orin-trt,2,0,wifi,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_wifi_rep2_screen2,40,device_orin_real
+1,1,94.61492775769042,2,,screen2,yolo11m-orin-trt,2,0,wifi,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_wifi_rep3_screen2,40,device_orin_real
+1,1,93.53683708996581,2,,screen2,yolo11m-orin-trt,2,0,wifi,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_wifi_rep4_screen2,40,device_orin_real
+1,1,98.00906609387206,2,,screen2,yolo11m-orin-trt,2,0,wifi,car,0,1,90.0,SB_device_orin_real_yolo11m_40mph_car_wifi_rep5_screen2,40,device_orin_real
+1,1,101.11259888500976,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_60mph_car_none_rep1_screen2,60,device_orin_real
+1,1,94.62454460949706,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_60mph_car_none_rep2_screen2,60,device_orin_real
+1,1,92.05030297131347,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_60mph_car_none_rep3_screen2,60,device_orin_real
+1,0,89.96000336499023,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,0,90.0,SB_device_orin_real_yolo11m_60mph_car_none_rep4_screen2,60,device_orin_real
+1,1,90.0129399189453,2,,screen2,yolo11m-orin-trt,2,0,none,car,0,1,90.0,SB_device_orin_real_yolo11m_60mph_car_none_rep5_screen2,60,device_orin_real

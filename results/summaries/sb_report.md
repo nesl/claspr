@@ -1,6 +1,6 @@
 # sb report: trigger k/W re-summary and FM rungs in SB
 
-Worktree /home/pragya/claspr-wt/sb (branch w-sb). Status written 10:30; FM runs continue in the background until 16:30.
+Worktree /home/pragya/claspr-wt/sb (branch w-sb). Status refreshed 12:10; the FM driver stops starting runs at 14:45.
 
 ## 1. Trigger default and offline re-summary (done)
 - Default is now time_window k=2, W=0.5 s on frame capture wall time (SB.yaml, run_experiment, model_server, fm/server, runners/trigger.py, docs/log_schema.md, tests); frames_3 remains (k=3).
@@ -42,6 +42,8 @@ Worktree /home/pragya/claspr-wt/sb (branch w-sb). Status written 10:30; FM runs 
 - analysis/phantom.py (+ tests/test_phantom.py, postprocess adds phantom_brake, phantom_n_fire_matched/unmatched to every new summary.json), analysis/phantom_report.py -> results/summaries/phantom_brake.md / phantom_brake_runs.csv; GT box per frame projected from the logged ego location, fixed heading and camera mount, static obstacle pose and bounding box (configs/obstacle_bbox.json from analysis/dump_obstacle_bbox.py; walker box centre raised by its half height because CARLA reports z=0, validated: projected GT vs YOLO person boxes IoU about 0.5, car IoU 0.8).
 - Rule A: any frame of the firing set has no qualifying detection (class, ROI, conf as the server) with IoU >= 0.3 to the GT box. Rule B: A, or the earliest firing frame is beyond the rung's r50 (largest 10 m bin where at least half of pooled frames of that model and obstacle are true hits). Rule B flags many YOLO11 car brakes by construction (the trigger fires near the range edge); rule A is the one to read.
 - Result: YOLO11m/x have 0 rule-A phantom brakes in all 120 screen2 runs and 10 k2w05 runs, and 0 under every replayed (k, W) including k=1 (trigger_k_resummary.md has the phantom column), so lowering k did not add phantom brakes for YOLO11 in these scenes. Phantom brakes so far are FM rungs on pedestrians: Grounding DINO tiny fires on stray 'person', 'bicycle' or 'motorcycle' boxes that do not overlap the pedestrian (IoU 0; 4 of 6 brakes in the pedestrian 20/30 mph cells at rep 1), YOLO-World once on a person box that is mislocalised (0 < IoU < 0.3). Counts per rung x scenario x placement are in phantom_brake.md and fm_rungs_sb.md (phantom A rate column).
+
+- Real-Orin device runs (35 runs, tier device_orin_real, TensorRT FP16 YOLO11m, label screen2; raw logs from the orin worktree): 0 rule-A phantom brakes in all cells (car 40 none/wifi/5g, car 60 none, person 20 none; 5 reps each). The real-Orin vs padded-72 ms vs cloud YOLO11x comparison table (same cells) is the orin agent's results/summaries/orin_sb_device.md; per-frame e2e for Orin runs is model-based because the flash and Orin clocks are not synchronised (runners/orin/clockfix.py). The FM-rung device cells are covered by the orin agent, not here.
 
 ## 4. Other
 - deploy/h100/remote_server.patch applied: run_experiment --remote-server / --remote-logs (default behaviour unchanged; tests/test_remote_server.py; README and docs/log_schema.md updated).
