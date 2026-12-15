@@ -29,6 +29,7 @@ def test_fake_batch_runs_all_policies(tmp_path):
     assert int(by["static_phase"]["n_switches"]) >= 1          # changes model at phase boundaries
     assert "yolo11m@device_orin" in by["always_device"]["rungs_FOLLOW"]
     assert all(r["collided"] == "0" for r in rows)
+    assert all(float(r["trigger_gap_m"]) < 100 for r in rows)      # brake trigger came from the obstacle, not the leader
     meta = open(os.path.join(out, "SD_arbiter_wifi_rep1", "arbiter_meta.json")).read()
     assert '"timed": false' in meta and '"policy": "arbiter"' in meta
 

@@ -60,7 +60,7 @@ def run_loop(cfg, env, arbiter, out_dir, dt=0.1, realtime=False, max_steps=10000
         if coupled and rep is not None and "detections" in rep:
             hit = detections_hazard(rep["detections"], roi, conf)
             hazard_last = hit
-            if not triggered and drv.s.stage in ("follow", "cruise") and trig.update(t, hit, i):
+            if not triggered and drv.s.stage == "cruise" and trig.update(t, hit, i):   # the followed leader must not trigger
                 triggered = True
                 trigger_info = {"t": t, "frame_id": i, "gap_obstacle_m": gob, "ego_speed": obs["ego_speed"]}
         thr, brk, done = drv.update(obs, row["phase"], triggered=triggered, coupled=coupled)

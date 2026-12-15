@@ -119,6 +119,8 @@ def main(argv=None):
                 def detect_fn_for(rung):
                     def fn(frame, meta):
                         g = bumper_gap(env.ego_y, env.obstacle, "obstacle") if env.obstacle is not None else None
+                        if env.leader is not None and env.ego_y - env.leader[0] < 60.0:     # the followed leader is detected too
+                            return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
                         if g is not None and 0 < g < DET_RANGE_M.get(rung, 80.0):
                             return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
                         return []

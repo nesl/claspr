@@ -28,11 +28,11 @@ phases:                # scripted event order; `zone` is the context prior hande
   - name: surveil
     zone: surveil
     expect: SURVEIL
-    ego_creep_speed_mps: 3.5
+    ego_creep_speed_mps: 4.5
     station: {y: 95.0}                 # ego parks here, facing -y, camera looks down the road
     target: {blueprint: vehicle.audi.a2, spawn: {x: 392.3, y: 12.0, z: 0.5, yaw: 90.0}, speed_mps: 10.0, end_distance_m: 10.0}   # SA target, oncoming lane, about 123 m away
     ends: target within 10 m of the ego (3D centre distance), or max_phase_s
-max_total_s: 90
+max_total_s: 150
 send_policy: latest_only
 video_every_n_frames: 5
 detector:                # same detection test as SB for the hazard flag fed to the phase detector
