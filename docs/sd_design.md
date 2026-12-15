@@ -82,8 +82,8 @@ closing (v_close < 0.3 m/s or no target) D = `d_max` of the phase. Per phase par
 (`arbiter.deadline`: EMERGENCY decel 6, margin 3, d in [40, 250] ms; FOLLOW decel 4, margin 5, [80, 500];
 SURVEIL [100, 1000]). The in-lane gap only: the oncoming target of the surveil phase is not a collision threat and is
 passed in `ctx.watch_dist_m`, not as the gap.
-Example: 14 m/s, static obstacle at 40 m, decel 6, margin 3: d_stop 16.3, slack 1.55 s, D = 0.78 s capped to 250 ms.
-At 25 m: slack 0.43 s, D = 215 ms. At 20 m: 0.5*0.12 s = 61 ms.
+Example (14 m/s, static obstacle, decel 6, margin 3, EMERGENCY bounds): gap 40 m -> d_stop 16.3 m, slack 1.48 s,
+D = 738 ms capped to 250 ms; gap 25 m -> slack 0.40 s, D = 202 ms; gap 20 m -> slack 0.05 s, D = 40 ms (floor).
 
 ## 4. Phase detector (`phases.py`)
 
