@@ -64,10 +64,10 @@ def postprocess(out, scn, video_every=5):
             events["first_detection"] = {"frame_id": fd, "capture_y": _f(frames[fd]["capture_y"]),
                                          "capture_wall": _f(frames[fd]["capture_wall"]),
                                          "capture_sim": _f(frames[fd]["capture_sim"]),
-                                         "distance_m": along_dist(scn, _f(frames[fd]["capture_x"]), _f(frames[fd]["capture_y"])),
+                                         "distance_m": along_dist(scn, _f(frames[fd].get("capture_x"), 0.0), _f(frames[fd]["capture_y"])),
                                          "detections": json.loads(srv[fd]["detections"]) if fd in srv else None}
             summary["first_detection_distance_m"] = events["first_detection"]["distance_m"]
-        events["brake_received"] = {**br, "distance_m": along_dist(scn, br["x"], br["y"]),
+        events["brake_received"] = {**br, "distance_m": along_dist(scn, br.get("x", 0.0), br["y"]),
                                     "e2e_latency_ms": (br["rel_time"] - _f(fr["send_rel"])) * 1000.0,
                                     "e2e_raw_ms": (br["t_server_reply_recv"] - _f(fr["send_wall"])) * 1000.0,
                                     "net_delay_down_ms": down.get(trig, 0.0)}
@@ -76,7 +76,7 @@ def postprocess(out, scn, video_every=5):
         summary["server_processing_ms_trigger"] = br.get("server_processing_time", 0) * 1000.0
         summary["speed_mph_at_trigger"] = _f(fr["speed_mph"])
     if "stopped" in ev:
-        events["stopped"] = {**ev["stopped"], "distance_m": along_dist(scn, ev["stopped"]["x"], ev["stopped"]["y"])}
+        events["stopped"] = {**ev["stopped"], "distance_m": along_dist(scn, ev["stopped"].get("x", 0.0), ev["stopped"]["y"])}
         summary["stop_distance_m"] = events["stopped"]["distance_m"]
     # ---- time-based metrics (independent of ego speed differences) -------
     fev = ev.get("frames", {})
