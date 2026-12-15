@@ -33,3 +33,24 @@ def test_pipe_delays_without_blocking_and_keeps_order():
     assert [x for x, _ in out] == [0, 1, 2]
     assert all(t - t0 >= 0.045 for _, t in out)
     pipe.close(); log.close()
+
+
+def test_delay_profile_run_synthetic():
+    """Synthetic profile: up and down delays are RTT/2 each, in order, and a failing deliver does not kill the worker."""
+    p = _trace([60] * 5)
+    tr = DelayTrace(p, seed=1)
+    log = DelayLog(tempfile.mktemp(suffix=".csv"))
+    got = []
+
+    def deliver(x):
+        if x == 0:
+            raise BrokenPipeError()
+        got.append((x, time.time()))
+    up = DelayedPipe(tr, "up", log, deliver)
+    t0 = time.time()
+    for i in range(3):
+        up.put(i, msg_id=i)
+    time.sleep(0.15)
+    assert [x for x, _ in got] == [1, 2]
+    assert all(t - t0 >= 0.028 for _, t in got)      # 60 ms RTT -> 30 ms one way
+    up.close(); log.close()

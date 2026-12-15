@@ -25,6 +25,11 @@ def git_info():
     return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
 
 
+def md5(path):
+    import hashlib
+    return hashlib.md5(open(path, "rb").read()).hexdigest()
+
+
 def wait_port(host, port, timeout=120):
     import socket
     t0 = time.time()
@@ -58,6 +63,7 @@ def main():
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
     ap.add_argument("--camera-fps", type=float, default=None)
     ap.add_argument("--warmup", type=int, default=None)
+    ap.add_argument("--save-frames", action="store_true")      # every captured frame + ground truth
     ap.add_argument("--label", default="")
     ap.add_argument("--timeout-s", type=float, default=120)
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
@@ -103,7 +109,8 @@ def main():
 
     sys.path.insert(0, ROOT)
     from runners.client import SBClient
-    cl = SBClient(scn, a, out, delay_trace=trace)
+    frames_dir = os.path.join(a.out_root, "frames", run_id) if a.save_frames else None
+    cl = SBClient(scn, a, out, delay_trace=trace, frames_dir=frames_dir)
     reason = "error"
     try:
         cl.setup_scene()
@@ -125,6 +132,8 @@ def main():
         "warmup_calls": a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0),
         "emulated": bool(a.pad_orin), "emulation": "orin_yolo11m_server_time_padding" if a.pad_orin else None,
         "pad_file": pad_file, "trace": trace_path, "trace_start_index": trace.start,
+        "trace_md5": md5(trace_path) if trace_path else None, "trace_len": len(trace.vals) if trace.vals else 0,
+        "delay_split": "RTT/2 per direction", "frames_dir": frames_dir,
         "git": git_info(), "end_reason": reason,
         "carla": {"image": os.environ.get("CARLA_IMAGE", "carlasim/carla:0.9.15"), "port": a.carla_port,
                   "flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",

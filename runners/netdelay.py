@@ -98,7 +98,11 @@ class DelayedPipe:
                     self.cv.wait(timeout=wait)
                     continue
                 heapq.heappop(self.heap)
-            self.deliver(item)
+            try:
+                self.deliver(item)
+            except Exception:
+                # e.g. the peer already closed after issuing the brake; keep the worker alive
+                self.errors = getattr(self, "errors", 0) + 1
 
     def close(self):
         with self.cv:
