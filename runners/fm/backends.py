@@ -239,7 +239,7 @@ class QwenVLBackend(Backend):
         self.size = size
         self.mode = mode
         self.name = "qwen25vl_%s_%s" % (size.lower(), mode)
-        self.gpu_mem = gpu_mem or {"3B": 0.30, "7B": 0.55}[size]
+        self.gpu_mem = gpu_mem or float(os.environ.get("CLASPR_QWEN_GPU_MEM", 0) or 0) or {"3B": 0.30, "7B": 0.70}[size]   # 7B: 0.55 failed with 8 GB held by other processes
         self.max_model_len = max_model_len
         self.max_pixels = max_pixels
         self.parse_failures = 0
