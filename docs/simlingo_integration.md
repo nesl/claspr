@@ -109,7 +109,7 @@ Orin latency table), and this table has to be measured on the target hardware.
 
 ## 7. Measured numbers (bring-up)
 
-See sections 9 to 11. Headline: model call about 1 s per step with commentary (0.57 s with KV cache, 75 ms action-only) on an RTX A6000, peak 2.1 GB GPU memory, preprocessing about 22 ms on CPU.
+See sections 9 to 15. Default variant is action-only. Headline: action-only 34.7 ms with merged LoRA, sdpa and torch.compile (75.9 ms eager); earlier: model call about 1 s per step with commentary (0.57 s with KV cache, 75 ms action-only) on an RTX A6000, peak 2.1 GB GPU memory, preprocessing about 22 ms on CPU.
 
 ## 8. Risks and open questions
 
@@ -218,7 +218,7 @@ Bench2Drive without and with commentary).
 
 1. The 34 ms row excludes text generation: that alone accounts for 904 ms of our 979 ms. This is the
    dominant explanation and is directly measured above (variant V2).
-2. Remaining 75 ms against 34 ms. At batch 1 a 0.6 B model is launch-bound, not FLOP-bound: our
+2. Remaining 75 ms against 34 ms (resolved in sections 14 and 15: merged LoRA, sdpa attention and torch.compile reach 34.7 ms on the same GPU). Original hypothesis: at batch 1 a 0.6 B model is launch-bound, not FLOP-bound: our
    run is eager PyTorch with unmerged LoRA adapters (extra kernels in every linear layer), HF attention
    without FlashAttention-2 (not installed), a 300 M-parameter ViT on 3 tiles, and a CPU that also runs
    CARLA clients. A different GPU (H20) with a faster host CPU, merged LoRA, FlashAttention-2, CUDA
@@ -270,3 +270,131 @@ python runners/simlingo/patch_variants.py  third_party/simlingo   # timers, flag
 flock -x /tmp/claspr_a6000.lock runners/simlingo/run_matrix.sh <out_dir> <rep> sync_v1 sync_v2 sync_v1kv async_v1 async_v2 async_v1kv
 python runners/simlingo/table.py <out_dir>
 ```
+
+## 13. Why the model call was slower in the asynchronous harness
+
+Earlier measurement: action-only model call 75 ms synchronous versus 124 to 190 ms asynchronous (text
+variant: 947 versus 979 ms). All numbers below are on the RTX A6000, route 146, action-only (V2) unless
+noted. `cpu_ms` is the thread CPU time of the model call, `wall_ms` its wall time.
+
+In-situ accounting (`CLASPR_CPU`, `CLASPR_MAIN`, `CLASPR_THREADS` lines):
+
+| run | model wall ms | model thread CPU ms | note |
+|---|---|---|---|
+| sync | 75.9 | 75.7 | wall = CPU: the call is CPU-launch-bound and never waits |
+| async, new thread per plan | 190.1 | 93.5 | half of the wall time is waiting; CPU time also +18 ms |
+| async, one persistent worker thread | 77.4 | 75.8 | back to the sync value |
+
+The main thread of the harness uses only about 4 ms of CPU per 50 ms tick (CARLA client threads about
+10 ms per second each), so GIL contention from the harness is small in situ.
+
+Isolation experiments on a real saved input (`runners/simlingo/bench_hook.py`, in-process, no
+CARLA-side change; model call mean ms):
+
+| experiment | model call ms |
+|---|---|
+| back to back, idle host | 70 (embed 36, head 34) |
+| 50 ms or 500 ms idle gap between calls (GPU clock 1800 to 1890 MHz, power 114 to 222 W, P-state 2 throughout) | 71 to 72 (no effect) |
+| background Python thread, 5 ms of GIL work per 50 ms tick | 72 (+2) |
+| background Python thread, 15 ms per tick | 84 (+14); 98 under higher host load |
+| background Python thread, 30 ms per tick (host load 8) | 108 |
+| same 15 or 30 ms load in a separate process | 77 and 76 (no effect) |
+| torch intra-op threads 1/4/8, GIL switch interval 0.5 ms, model pinned to 2 cores, background load pinned to its own core | 79 to 84, unchanged versus the unpinned 84 |
+| a brand-new OS thread for every call (what the harness did) | 200 (versus 77 when the same non-main thread is reused) |
+| first CUDA ops in a brand-new thread | cuDNN convolution handle creation 30 to 52 ms on every new thread; cuBLAS 0.1 ms; sdpa 0.2 ms; first model call 91 to 111 ms versus 72 ms on the second call |
+
+Attribution: (1) creating a new thread per plan is the dominant cause, +115 ms in situ (190 versus 76 ms)
+and +123 ms in the microbenchmark (200 versus 77 ms); the identified part is the per-thread cuDNN handle
+creation (30 to 52 ms each time), the remainder was not decomposed further (per-thread library state;
+it vanishes with a persistent worker). (2) GIL contention by Python work in the same process is real but
+secondary: +14 ms at 15 ms per tick in the microbenchmark, and it does not appear in the real harness
+(persistent worker 77.4 ms versus sync 75.9 ms, +2 %); a separate process removes it entirely, which is
+how CLASPR's model server runs anyway. (3) Not factors: GPU clocks or power state during idle waits,
+torch thread count, GIL switch interval, CPU affinity, CUDA stream synchronisation (the model call is
+synchronised in all variants). Pinned memory was not tested (inputs are produced on the GPU side of the
+call and are about 4 MB). The text variant hid the same effect: its async decode produced about 3 fewer
+tokens (21.7 versus 24.5), which is worth about -105 ms and offsets the +120 ms thread cost.
+
+Consequence for closed loop (action-only, async, 20 Hz paced world, latest-only plans):
+
+| worker | model ms | plan age at actuation, mean (frames) | DS per rep |
+|---|---|---|---|
+| new thread per plan (earlier runs) | 124 to 190 | 250 to 345 ms (5 to 7) | 57.6 / 66.7 / 18.7 and 33.6 |
+| persistent thread | 77 | 168 ms (2.7) | 100 / 100 / 100 |
+| persistent thread + fast model (section 14) | 36 | 123 ms (2.5) | 100 / 100 / 100 |
+
+The earlier conclusion that the action-only agent fails in an asynchronous world was therefore partly a
+harness artefact (thread creation). With a persistent worker the same agent drives the route with
+DS 100 at plan ages of about 170 ms. The fixed per-plan cost that remains in the age is the CPU
+preprocessing (about 23 ms), waiting for the next 50 ms frame, and the model.
+
+## 14. Faster action-only model call (merge, sdpa, compile)
+
+Patches in `runners/simlingo/` (applied to the local clone, not committed there): `SL_MERGE=1` merges the
+LoRA adapters (peft `merge_and_unload`), `SL_SDPA=1` replaces the naive matmul-softmax attention of the
+InternViT blocks (used because flash-attn is not installed) with `scaled_dot_product_attention` and
+switches the Qwen2 layers from the eager to the sdpa attention class, `SL_COMPILE=vit+layers` applies
+`torch.compile` to the vision tower and to each decoder layer (the whole-model compile fails under the
+transformers version here because of its sdpa mask check), `SL_WARMUP=n` runs n model calls before the
+route (compile takes about 45 to 65 s once). Synchronous closed loop on route 146, one run each; all five
+variants score DS 100.
+
+| run | model_ms mean | p50 | p90 | p99 | embed | head | tick (CPU) | DS | n |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline (eager, LoRA unmerged) | 75.9 | 71.9 | 86.7 | 100.5 | 36.0 | 39.8 | 28.3 | 100 | 355 |
+| + LoRA merged | 60.0 | 58.4 | 63.4 | 71.6 | 36.4 | 23.5 | 27.7 | 100 | 361 |
+| sdpa attention only | 54.8 | 51.9 | 65.8 | 73.1 | 22.4 | 32.2 | 22.6 | 100 | 333 |
+| merged + compile (vit, whole LLM) | 47.4 | 47.3 | 48.6 | 55.1 | 31.1 | 16.2 | 28.3 | 100 | 372 |
+| merged + compile reduce-overhead | 47.0 | 46.1 | 47.4 | 48.2 | 30.7 | 16.1 | 23.1 | 100 | 409 |
+| merged + sdpa + compile (vit, LLM layers) | 34.7 | 33.0 | 40.0 | 42.8 | 20.0 | 14.5 | 23.7 | 100 | 361 |
+
+Stage profile (CUDA-synchronised, same input, ms):
+
+| configuration | total | embed | head | ViT + projector | LLM forward |
+|---|---|---|---|---|---|
+| baseline | 73.4 | 36.8 | 36.4 | 35.2 | 35.9 |
+| LoRA merged | 59.0 | 37.2 | 21.7 | 35.5 | 21.2 |
+| sdpa only | 54.0 | 23.1 | 30.8 | 21.4 | 30.3 |
+| merged + sdpa | 39.2 | 23.3 | 15.9 | 21.6 | 15.4 |
+| merged + compile (ViT, whole LLM) | 48.9 | 32.2 | 16.5 | 30.6 | 16.0 |
+| merged + sdpa + compile (ViT, layers) | 34.4 | 20.7 | 13.6 | 19.2 | 13.1 |
+
+The Python glue around the two blocks (placeholder replacement, adaptors) costs about 2 ms.
+
+Correctness: on three saved inputs (steps 60, 120, 180 of a baseline run) the largest absolute difference
+of the output waypoints against the unmodified bf16 model:
+
+| variant | speed waypoints, max abs diff (output range 8.6 to 24.9) | route waypoints, max abs diff (range 19.0) |
+|---|---|---|
+| sdpa only (no merge) | 0.09 to 0.36 | 0.03 to 0.04 |
+| LoRA merged | 0.13 to 1.31 (the large value is a far speed waypoint at step 180) | 0.01 to 0.03 |
+| merged + compile | 0.13 to 1.16 | 0.01 to 0.02 |
+| merged + sdpa + compile | 0.13 to 1.00 | 0.02 to 0.03 |
+
+The differences are bf16 rounding level; the merge adds some on the far speed waypoints, the controller
+uses the near ones. Closed-loop DS is 100 for every variant.
+
+Result: the model call of the action-only path goes from 75.9 ms (p99 100) to 34.7 ms (p99 43), a 2.2x
+speed-up, with about 16 ms of it from merging LoRA, about 14 ms (vision tower, 35 to 21 ms) plus 6 ms (LLM) from
+sdpa attention, and about 5 ms from compilation. CUDA graphs (reduce-overhead) gave no gain
+(47.0 versus 47.4 ms), so launch overhead of the compiled graphs is not the bottleneck. In the async
+harness with a persistent worker the call is 36.4 ms, plans are 123 ms old at actuation, and three reps
+score DS 100.
+
+## 15. How much of the 34 ms gap is explained
+
+| step | model call, ms (A6000) | explained by |
+|---|---|---|
+| baseline with commentary | 979 | text decode 864 ms (88 %) |
+| action-only | 75.9 | skipping the text (section 10) |
+| + LoRA merge | 60.0 | 16 ms: unmerged adapters add two small matmuls to every linear layer |
+| + sdpa attention | 54.8 (unmerged) / 39 (merged) | 14 ms in the ViT (the naive attention materialises 3 x 16 x 1025 x 1025 scores per layer) and 6 ms in the LLM |
+| + torch.compile (vit + LLM layers) | 34.7 | fused kernels, another 4 to 5 ms |
+| literature (LinkVLA Table 2, H20 GPU) | 34 | action-only, one trajectory per frame, CoT cost omitted |
+
+With the same engineering (no flash-attn, which is not installed here, but sdpa, merged LoRA, compile) the
+A6000 reaches 34.7 ms, so the whole remaining 2.2x between our action-only 75.9 ms and the reported 34 ms is
+accounted for by software (unmerged LoRA, naive vision attention, eager execution) rather than by the GPU
+class; the 34 ms figure is plausible for an optimised action-only model-only call. What stays outside
+that number in our pipeline is the CPU preprocessing (JPEG round trip, tiling: about 23 ms), the
+controller, the delay line and the frame phase: end-to-end plan age at actuation is about 120 ms.
