@@ -314,6 +314,6 @@ Energy proxy: tegrastats on the Orin per connection (`server.tegra`, 200 ms) for
 sampling is not part of the first batch.
 
 Known limits of the first batch: wifi only; 3 reps (no confidence intervals beyond min/max); the phase detector sees ground-truth gap;
-JPEG framing not used until it lands on main (`--framing jpeg`; the TCP backend selects it when `runners.framing` provides
-`pack_frame`/`unpack_reply`, otherwise it records `pickle(jpeg unavailable)`); a rung run on a different Python env (yoloworld) is only
+JPEG framing is available (`run_batch --framing jpeg`, TCP backend uses `runners.framing.pack(msg, framing="jpeg")`; persistent servers must be
+started after that change, the Orin service must be restarted by the orin agent); a rung run on a different Python env (yoloworld) is only
 available if it loads in the env of `run_batch`.
