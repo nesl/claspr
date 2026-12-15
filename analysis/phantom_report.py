@@ -21,15 +21,6 @@ from analysis import phantom as P
 BIN = 10.0
 
 
-def r50(frames):
-    """frames: list of (dist, true_hit). Largest bin upper edge with >= 50 % true hits and >= 5 frames; None if none."""
-    b = defaultdict(list)
-    for d, t in frames:
-        b[int(d // BIN)].append(t)
-    ok = [k for k, v in b.items() if len(v) >= 5 and np.mean(v) >= 0.5]
-    return (max(ok) + 1) * BIN if ok else None
-
-
 def classify(fr, fire):
     """Describe the unmatched firing detections: wrong class / stray box / mislocalised."""
     byid = {f["frame_id"]: f for f in fr}
@@ -69,7 +60,7 @@ def main():
         key = (meta["model"], meta["obstacle"])
         pool[key] += [(f["dist"], f["true_hit"]) for f in fr]
         per.append({"d": d, "lab": lab, "meta": meta, "fr": fr, "res": res})
-    rm = {k: r50(v) for k, v in pool.items()}
+    rm = {k: P.r50(v) for k, v in pool.items()}
     rows = []
     for r in per:
         m, res = r["meta"], r["res"]

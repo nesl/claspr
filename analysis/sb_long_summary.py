@@ -25,8 +25,6 @@ import os
 
 import numpy as np
 
-from runners import geometry as geo
-from runners.route import along_dist
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGETS = {"car", "motorcycle", "bicycle", "person"}
@@ -36,74 +34,7 @@ CAR_BB = {"loc": (0.0292, 0.0, 0.7359), "ext": (2.3959, 1.0817, 0.7438)}   # tes
 CENSOR_M = 213.0       # SB: obstacle starts at 222 m; a first detection above this is on the first frames (censored)
 
 
-def iou(a, b):
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    inter = ix * iy
-    u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter / u if u > 0 else 0.0
-
-
-def _rd(p):
-    return list(csv.DictReader(open(p))) if os.path.exists(p) else []
-
-
-def run_frames(d):
-    """Per processed frame: dist (m along route), gt box, true_hit, fp count. None if the run has no logs."""
-    meta = json.load(open(os.path.join(d, "run_meta.json")))
-    scn = meta["scenario_config"]
-    ev = json.load(open(os.path.join(d, "client_events.json")))
-    ob = ev.get("obstacle")
-    bb_loc, bb_ext = (tuple(ob["bb_loc"]), tuple(ob["bb_ext"])) if ob else (CAR_BB["loc"], CAR_BB["ext"])
-    s = scn["obstacle"]["spawn"]
-    ob_m = geo.tf_matrix(s["x"], s["y"], s["z"], yaw=s["yaw"])
-    corners = geo.bbox_corners_world(ob_m, bb_loc, bb_ext)
-    cam, p = scn["camera"], scn["camera"]["pose"]
-    mount = geo.tf_matrix(p["x"], p["y"], p["z"], pitch=p["pitch"])
-    yaw = scn["ego"]["spawn"]["yaw"]
-    roi, conf = scn["detector"]["roi_center_x_px"], scn["detector"]["conf"]
-    decision = "decision" in meta["model"]
-    fr = {int(r["frame_id"]): r for r in _rd(os.path.join(d, "frames.csv"))}
-    out = []
-    for r in _rd(os.path.join(d, "server_frames.csv")):
-        i = int(r["frame_id"])
-        if i not in fr:
-            continue
-        f = fr[i]
-        x, y, z = float(f["capture_x"]), float(f["capture_y"]), float(f["capture_z"])
-        cam_m = geo.tf_matrix(x, y, z, yaw=yaw) @ mount
-        pj = geo.project_box(corners, cam_m, cam["width"], cam["height"], cam["fov"])
-        gt = [pj["x1"], pj["y1"], pj["x2"], pj["y2"]] if pj["visible"] else None
-        dets = json.loads(r["detections"]) if r["detections"] else []
-        tgt = [dd for dd in dets if dd["cls"].lower() in TARGETS and dd["conf"] > conf]
-        q = [dd for dd in tgt if roi[0] <= (dd["x1"] + dd["x2"]) / 2 <= roi[1]]
-        best = max([iou([dd["x1"], dd["y1"], dd["x2"], dd["y2"]], gt) for dd in q] or [0.0]) if gt else 0.0
-        fp = sum(1 for dd in tgt if gt is None or iou([dd["x1"], dd["y1"], dd["x2"], dd["y2"]], gt) < 0.1)
-        out.append({"frame_id": i, "dist": along_dist(scn, x, y), "gt": gt, "true_hit": (best >= IOU_T) and not decision,
-                    "iou": best, "fp": None if decision else fp, "hit": r["hit"] == "1",
-                    "fire": json.loads(r["trigger_hit_frames"]) if r.get("trigger_hit_frames") else None,
-                    "gt_area": pj["area"]})
-    return meta, out
-
-
-def rung_ranges(per_run):
-    """{model: (max true-hit distance pooled, r50)} and per-run leave-one-out max."""
-    pooled = {}
-    for rid, (meta, fr) in per_run.items():
-        pooled.setdefault(meta["model"], []).extend(fr)
-    res = {}
-    for m, fr in pooled.items():
-        hits = [f["dist"] for f in fr if f["true_hit"]]
-        r50 = None
-        if "decision" not in m and fr:
-            bins = {}
-            for f in fr:
-                b = int(f["dist"] // 10) * 10
-                bins.setdefault(b, []).append(f["true_hit"])
-            ok = [b for b, v in bins.items() if np.mean(v) >= 0.5]
-            r50 = float(max(ok)) if ok else None
-        res[m] = {"max_true": max(hits) if hits else None, "r50": r50}
-    return res
+from analysis.phantom import iou, loo_max_true, rung_ranges, run_frames   # noqa: E402  (single implementation)
 
 
 def process(root):
@@ -117,9 +48,7 @@ def process(root):
         sm = json.load(open(os.path.join(d, "summary.json")))
         ev = json.load(open(os.path.join(d, "events.json")))
         decision = "decision" in meta["model"]
-        others = [f for d2, (m2, f2) in runs.items() if m2["model"] == meta["model"] and d2 != d for f in f2]
-        loo_hits = [f["dist"] for f in others if f["true_hit"]]
-        loo = max(loo_hits) if loo_hits else None
+        loo = loo_max_true(runs, d, meta["model"])
         fire = None
         for f in fr:
             if f["fire"]:
