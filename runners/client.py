@@ -35,6 +35,7 @@ class SBClient:
         self.brake_cfg = scn["brake"][self.veh_name]
         self.client = carla.Client(args.carla_host, args.carla_port)
         self.client.set_timeout(30.0)
+        self.framing = getattr(args, "framing", None) or scn.get("client", {}).get("framing", "pickle")
         self.policy = args.send_policy or scn.get("client", {}).get("send_policy", "latest_only")
         assert self.policy in ("latest_only", "fifo_all"), self.policy
         self.q = Queue(maxsize=scn["frame_queue"] if self.policy == "fifo_all" else 1)
@@ -376,7 +377,7 @@ class SBClient:
                     arr = np.frombuffer(image.raw_data, dtype=np.uint8).copy()
                     arr = arr.reshape((image.height, image.width, 4))[:, :, :3][:, :, ::-1]
                     fid = self.frame_counter
-                    ser = pack({"frame_id": fid, "timestamp": cap_wall, "rgb_frame": arr, "frame_type": "I"})
+                    ser = pack({"frame_id": fid, "timestamp": cap_wall, "rgb_frame": arr, "frame_type": "I"}, framing=self.framing)
                     send_wall = time.time()
                     sl = self.ego.get_location()
                     self.frames[fid] = {

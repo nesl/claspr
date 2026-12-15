@@ -91,9 +91,10 @@ def main():
     ap.add_argument("--pad-file", default=None)               # server-time samples (ms, one per line) to pad to (e.g. real Orin profile)
     ap.add_argument("--timeout-ready", type=float, default=None)
     ap.add_argument("--pad-orin", action="store_true")        # device emulation: pad to Ch3 Orin server-time samples
+    ap.add_argument("--framing", default=None, choices=["pickle", "jpeg"])   # camera frame wire format (default: SB.yaml client.framing)
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
     ap.add_argument("--camera-fps", type=float, default=None)
-    ap.add_argument("--trigger", default=None, choices=["time_window", "frames_3"])
+    ap.add_argument("--trigger", default=None, choices=["time_window", "time_window_rate", "frames_3"])
     ap.add_argument("--k", type=int, default=None)
     ap.add_argument("--window-s", type=float, default=None)
     ap.add_argument("--warmup", type=int, default=None)
@@ -123,6 +124,7 @@ def main():
     trig = {"trigger": tkind, "k": a.k or (3 if tkind == "frames_3" else det.get("k", 2)),
             "window_s": a.window_s or det.get("window_s", 0.5)}
     pad_file = a.pad_file or (os.path.join(ROOT, "configs/latency/orin_yolo11m_server_time_ms.txt") if a.pad_orin else None)
+    framing = a.framing or scn.get("client", {}).get("framing", "pickle")
     is_fm = a.model in FM_RUNGS
     srv_py = os.path.expanduser("~/miniconda3/envs/%s/bin/python" % FM_RUNGS[a.model]) if is_fm else sys.executable
     env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu),
@@ -179,7 +181,7 @@ def main():
         "send_policy": cl.policy, "camera_fps": cl.camera_fps,
         "warmup_calls": a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0),
         "trigger": trig["trigger"], "trigger_k": trig["k"], "trigger_window_s": trig["window_s"],
-        "trigger_frame_time": "capture_wall" if trig["trigger"] == "time_window" else None,
+        "trigger_frame_time": "capture_wall" if trig["trigger"] != "frames_3" else None, "framing": framing,
         "emulated": bool(pad_file), "emulation": ("orin_yolo11m_server_time_padding" if a.pad_orin else "server_time_padding:" + pad_file) if pad_file else None,
         "server": "runners.fm.server" if is_fm else "runners.model_server", "server_python": srv_py,
         "pad_file": pad_file, "trace": trace_path, "trace_start_index": trace.start,

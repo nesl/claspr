@@ -44,6 +44,8 @@ client:
   #              frames captured meanwhile are dropped except the newest.  CLASPR default.
   # fifo_all:    send every frame in order, Ch3 behaviour (10-slot queue, new frames dropped when full).
   send_policy: latest_only
+  # framing: wire format of the camera frame: jpeg (q90, decoded by the server) | pickle (Ch3, raw RGB array in zlib(pickle))
+  framing: jpeg
 brake:
   audi.tt:               {target_decel: 7.0, max_decel: 7.3, kp: 0.2,  max_ramp: 0.05}
   carlamotors.carlacola: {target_decel: 3.0, max_decel: 3.0, kp: 0.45, max_ramp: 0.15}

@@ -42,3 +42,26 @@ def test_defaults_k2_w05():
     tr = Trigger()
     assert (tr.kind, tr.k, tr.window_s) == ("time_window", 2, 0.5)
     assert feed(tr, [(0.0, 1), (0.45, 1)]) == [False, True]       # two hits 0.45 s apart fit in 0.5 s
+
+
+def test_rate_aware_window_grows_with_slow_results():
+    tr = Trigger("time_window_rate", 2, 0.5)
+    now = 100.0
+    for i in range(6):                       # slow rung: a result every 3 s
+        assert not tr.update(i * 3.0, False, i, now=now + i * 3.0)
+        assert abs(tr.last_window - (0.5 if i < 5 else 3.6)) < 1e-9     # floor until 5 results exist, then 1.2 * 3 s
+    assert abs(tr.window() - 3.6) < 1e-9
+    assert not tr.update(18.0, True, 6, now=118.0)
+    assert tr.update(21.0, True, 7, now=121.0)         # 3 s apart fits in W=3.6 s
+    assert tr.hit_ids() == [6, 7]
+    fixed = Trigger("time_window", 2, 0.5)
+    fixed.update(18.0, True, 6)
+    assert not fixed.update(21.0, True, 7)             # the fixed window does not
+
+
+def test_rate_window_floor_and_fast_rung():
+    tr = Trigger("time_window_rate", 2, 0.5)
+    for i in range(30):
+        tr.update(i * 0.1, False, i, now=50.0 + i * 0.03)   # fast rung, 30 ms results
+    assert tr.window() == 0.5                                  # floor dominates
+    assert tr.describe()["trigger"] == "time_window_rate" and "window_rule" in tr.describe()

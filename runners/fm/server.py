@@ -47,7 +47,7 @@ def main(argv=None):
     ap.add_argument("--roi", type=float, nargs=2, default=[300, 500])
     ap.add_argument("--conf", type=float, default=0.3)
     ap.add_argument("--consecutive", type=int, default=None, help="alias of --k (frames mode)")
-    ap.add_argument("--trigger", choices=["time_window", "frames_3"], default="time_window")
+    ap.add_argument("--trigger", choices=["time_window", "time_window_rate", "frames_3"], default="time_window")
     ap.add_argument("--k", type=int, default=2)
     ap.add_argument("--window-s", type=float, default=0.5)
     ap.add_argument("--pad-file", default=None)
@@ -87,7 +87,7 @@ def main(argv=None):
     conn, _ = sock.accept()
 
     fields = ["frame_id", "t_recv", "t_start", "t_reply", "extra_ms", "infer_ms", "pad_target_ms",
-              "pad_ms", "total_ms", "hit", "consecutive", "detections", "trigger_hit_frames"] + EXTRA
+              "pad_ms", "total_ms", "hit", "consecutive", "detections", "trigger_hit_frames", "trigger_W_s"] + EXTRA
     fh = open(os.path.join(a.out_dir, "server_frames.csv"), "w", newline="")
     log = csv.DictWriter(fh, fieldnames=fields)
     log.writeheader()
@@ -128,7 +128,8 @@ def main(argv=None):
                    "infer_ms": "%.3f" % ((t2 - t1) * 1000), "pad_target_ms": "%.3f" % pad_target,
                    "pad_ms": "%.3f" % pad_ms, "total_ms": "%.3f" % total_ms, "hit": int(hit),
                    "consecutive": consecutive, "detections": json.dumps(dets),
-                   "trigger_hit_frames": json.dumps(trig.hit_ids()) if brake else ""}
+                   "trigger_hit_frames": json.dumps(trig.hit_ids()) if brake else "",
+                   "trigger_W_s": "" if trig.last_window is None else "%.4f" % trig.last_window}
             for k in EXTRA:
                 if k in tim:
                     row[k] = "%.3f" % tim[k] if isinstance(tim[k], float) else tim[k]
