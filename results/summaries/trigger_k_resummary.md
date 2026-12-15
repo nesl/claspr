@@ -131,3 +131,17 @@ Rule (3, 0.3 s) is what the runs used: its brake-received distance is the measur
 | 60 | cloud | wifi | 2 | 0.5 | 24.3 | 16.5 (2.2) | 0.29 | -22.8 (0.3) | 1.00 | 1.00 |
 | 60 | cloud | wifi | 3 | 0.3 | 24.3 | 13.3 (2.2) | 0.41 | -25.9 (0.1) | 1.00 | 1.00 |
 | 60 | cloud | wifi | 3 | 0.5 | 24.3 | 13.3 (2.2) | 0.41 | -25.9 (0.1) | 1.00 | 1.00 |
+
+
+## Live validation (40 mph car, k=2, W=0.5 s, none network)
+
+Live = new runs with the new default trigger (seeds 1001-1005, same scene); offline = replay of the screen2 runs under (2, 0.5) (brake rx exact replay, stop estimated); screen2 = the logged (3, 0.3) runs. Mean (sd). Differences live minus offline are run-to-run variation plus estimate error.
+
+| tier | source | n | first det (m) | brake rx (m) | det to brake (s) | stop (m) |
+|---|---|---|---|---|---|---|
+| device | live k=2 W=0.5 | 2 | 89.6 (1.1) | 85.4 (2.1) | 0.28 | 67.2 (1.2) |
+| device | offline k=2 W=0.5 (stop est.) | 5 | 92.9 (3.1) | 87.0 (3.5) | 0.35 | 68.9 (4.3) |
+| device | screen2 logged k=3 W=0.3 | 5 | 91.8 (4.4) | 83.9 (4.1) | 0.46 | 65.8 (4.9) |
+| cloud | live k=2 W=0.5 | 1 | 97.6 (0.0) | 92.2 (0.0) | 0.26 | 72.7 (0.0) |
+| cloud | offline k=2 W=0.5 (stop est.) | 5 | 101.5 (4.1) | 95.4 (1.8) | 0.37 | 77.5 (2.3) |
+| cloud | screen2 logged k=3 W=0.3 | 5 | 99.3 (1.7) | 92.9 (1.7) | 0.36 | 75.1 (2.1) |

@@ -96,10 +96,47 @@ def process_run(d, rules=RULES):
     return meta, out
 
 
+def live_section(root, res):
+    """Compare live k=2, W=0.5 s runs (label k2w05, 40 mph car) with the offline estimate for the same rule."""
+    live = {}
+    for d in sorted(glob.glob(os.path.join(root, "*_k2w05"))):
+        if not os.path.exists(os.path.join(d, "summary.json")):
+            continue
+        s = json.load(open(os.path.join(d, "summary.json")))
+        m = json.load(open(os.path.join(d, "run_meta.json")))
+        live.setdefault("device" if m["emulated"] else "cloud", []).append(s)
+    if not live:
+        return []
+    L = ["", "## Live validation (40 mph car, k=2, W=0.5 s, none network)", "",
+         "Live = new runs with the new default trigger (seeds 1001-1005, same scene); offline = replay of the screen2 runs under (2, 0.5) "
+         "(brake rx exact replay, stop estimated); screen2 = the logged (3, 0.3) runs. Mean (sd). Differences live minus offline are "
+         "run-to-run variation plus estimate error.", "",
+         "| tier | source | n | first det (m) | brake rx (m) | det to brake (s) | stop (m) |", "|---|---|---|---|---|---|---|"]
+    def ms(v):
+        return "%.1f (%.1f)" % (np.mean(v), np.std(v, ddof=1) if len(v) > 1 else 0.0)
+    for tier in ("device", "cloud"):
+        if tier not in live:
+            continue
+        g = live[tier]
+        L.append("| %s | live k=2 W=0.5 | %d | %s | %s | %.2f | %s |" % (
+            tier, len(g), ms([x["first_detection_distance_m"] for x in g]), ms([x["brake_received_distance_m"] for x in g]),
+            np.mean([x["time_first_detection_to_brake_wall_s"] for x in g]), ms([x["stop_distance_m"] for x in g])))
+        for k, W, name in ((2, 0.5, "offline k=2 W=0.5 (stop est.)"), (3, 0.3, "screen2 logged k=3 W=0.3")):
+            r = [x for x in res if x["obstacle"] == "car" and x["speed_mph"] == 40 and x["tier"] == tier and x["network"] == "none"
+                 and x["k"] == k and abs(x["W_s"] - W) < 1e-9]
+            if r:
+                r = r[0]
+                L.append("| %s | %s | %d | %.1f (%.1f) | %.1f (%.1f) | %.2f | %.1f (%.1f) |" % (
+                    tier, name, r["n"], r["first_det_m_mean"], r["first_det_m_sd"], r["brake_rx_m_mean"], r["brake_rx_m_sd"],
+                    r["t_det_to_brake_s_mean"], r["stop_m_est_mean"], r["stop_m_est_sd"]))
+    return L + [""]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/home/pragya/claspr/results/SB")
     ap.add_argument("--label", default="screen2")
+    ap.add_argument("--live-root", default="results/SB")
     ap.add_argument("--out-prefix", default="results/summaries/trigger_k_resummary")
     a = ap.parse_args()
     rows = []
@@ -146,6 +183,7 @@ def main():
                 r["speed_mph"], r["tier"], r["network"], r["k"], r["W_s"], r["first_det_m_mean"], r["brake_rx_m_mean"], r["brake_rx_m_sd"],
                 r["t_det_to_brake_s_mean"], r["stop_m_est_mean"], r["stop_m_est_sd"], r["collided_est_mean"], r["unsafe_est_mean"]))
         L.append("")
+    L += live_section(a.live_root, res)
     open(a.out_prefix + ".md", "w").write("\n".join(L))
     print(len(rows), "rule rows", len(res), "groups")
 
