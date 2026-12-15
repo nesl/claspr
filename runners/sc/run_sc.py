@@ -487,6 +487,8 @@ class Run:
             t_pipe.join(timeout=15)
         finally:
             for proc, lf, name in procs:
+                if proc.poll() is not None and not self.error:
+                    self.error = "server %s died (rc=%s)" % (name, proc.returncode)
                 try:
                     proc.terminate()
                     proc.wait(timeout=10)
@@ -507,6 +509,8 @@ class Run:
                 self.world.apply_settings(s)
             except Exception:
                 pass
+        if not self.error and len(self.frame_rows) < 5:
+            self.error = "pipeline produced %d frames" % len(self.frame_rows)
         self.write_outputs()
 
     def write_outputs(self):
