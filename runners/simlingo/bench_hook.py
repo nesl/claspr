@@ -54,9 +54,36 @@ def prof(agent, mi):
         st.mean(emb) - st.mean(acc["vit"][-n:]), st.mean(hd) - st.mean(acc["llm"][-n:])), flush=True)
     os._exit(0)
 
+def threadcost(agent, mi):
+    """What does a brand-new OS thread pay on its first CUDA ops?"""
+    import torch.nn.functional as F
+    m = agent.model
+    def probe(tag):
+        out = {}
+        def w():
+            a = torch.randn(512, 512, device="cuda", dtype=torch.bfloat16); torch.cuda.synchronize()
+            t0 = time.perf_counter(); (a @ a); torch.cuda.synchronize(); out["matmul"] = (time.perf_counter() - t0) * 1e3
+            x = torch.randn(3, 3, 448, 448, device="cuda", dtype=torch.bfloat16); wt = torch.randn(1024, 3, 14, 14, device="cuda", dtype=torch.bfloat16); torch.cuda.synchronize()
+            t0 = time.perf_counter(); F.conv2d(x, wt, stride=14); torch.cuda.synchronize(); out["conv"] = (time.perf_counter() - t0) * 1e3
+            q = torch.randn(3, 16, 1025, 64, device="cuda", dtype=torch.bfloat16); torch.cuda.synchronize()
+            t0 = time.perf_counter(); F.scaled_dot_product_attention(q, q, q); torch.cuda.synchronize(); out["sdpa"] = (time.perf_counter() - t0) * 1e3
+            t0 = time.perf_counter()
+            with torch.no_grad(): m(mi)
+            torch.cuda.synchronize(); out["model_call"] = (time.perf_counter() - t0) * 1e3
+            t0 = time.perf_counter()
+            with torch.no_grad(): m(mi)
+            torch.cuda.synchronize(); out["model_call_2nd"] = (time.perf_counter() - t0) * 1e3
+        th = threading.Thread(target=w); th.start(); th.join()
+        print("THREAD %s first-call ms: %s" % (tag, {k: round(v, 1) for k, v in out.items()}), flush=True)
+    for i in range(4):
+        probe("fresh thread %d" % i)
+    os._exit(0)
+
 def run(agent, mi):
     if os.environ.get("SL_PROF"):
         prof(agent, mi)
+    if os.environ.get("SL_THREADCOST"):
+        threadcost(agent, mi)
     m = agent.model
     base_aff = os.sched_getaffinity(0)
     def timed(n=40, gap=0.0, label=""):
