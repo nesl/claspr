@@ -50,7 +50,7 @@ class Controller():
                 steer, throttle, brake = self.get_pid_control_instructions(ego, speed, waypoints)
             else:
                 steer, throttle, brake = self.get_mpc_control_instructions(ego, speed, waypoints) # This is called
-        except ValueError:
+        except (ValueError, IndexError):  # CLASPR: IndexError (spline with < 2 points in MPC) crashed the Ch3 server
             print('Braking! No more waypoints to follow.')
             throttle, brake = 0.0, 0.5
             steer = 0.0

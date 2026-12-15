@@ -45,3 +45,4 @@ Log schema: `docs/log_schema.md` (Class C section).
    The cloud is unpadded; no network delay (localhost); the Ch3 Class C links were real LAN/WiFi links.
 10. Frames are logged and the camera/frame timing differs from Ch3 (Ch3 logged only `actual_distance`, `perceived_distance`
     and `acceleration` per sim millisecond key). New: real jerk from ego acceleration, bumper gap, per-frame pipeline age.
+- 11. MPC: an IndexError from a too-short waypoint spline (not caught in Ch3, crashed the server) is handled like ValueError (brake 0.5, 'no more waypoints').
