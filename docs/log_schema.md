@@ -193,3 +193,14 @@ Join the arbiter logs to `ticks.csv` on `sim_time` (and `frame_id` when a frame 
 ### arbiter_meta.json
 Resolved arbiter config: switching policy, deadline parameters, phase detector parameters, decision table
 (rows, defaults), profile files read (with `emulated` placements), network state.
+
+## Remote model servers
+`python -m runners.run_experiment ... --remote-server --server-host HOST --server-port PORT [--remote-logs USER@HOST:DIR]`
+talks to a server that is already running elsewhere (H100 cloud tier, real Orin; see deploy/h100). Nothing is spawned
+locally; with `--remote-logs` the server's per-run log directory is fetched with rsync after the run so post-processing sees
+`server_frames.csv`. Without the flag the behaviour is unchanged (local server on the A6000).
+
+## Phantom-brake fields (summary.json)
+`phantom_brake` (rule A: some frame of the firing set has no qualifying detection with IoU >= 0.3 against the projected GT box),
+`phantom_n_fire_matched`, `phantom_n_fire_unmatched`. Definitions and the far-range rule B: analysis/phantom.py and
+results/summaries/phantom_brake.md.

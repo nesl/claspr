@@ -23,4 +23,5 @@ scenarios, with trace-driven network delay.
 
 Each run writes `results/<scenario>/<run_id>/` containing `ticks.csv`,
 `events.json`, `delays.csv`, `run_meta.json` and `video.mp4`.
-See `docs/log_schema.md`.
+See `docs/log_schema.md`. To use a model server already running on another host
+(H100 cloud tier, Orin) add `--remote-server --server-host HOST --server-port PORT [--remote-logs USER@HOST:DIR]`.
