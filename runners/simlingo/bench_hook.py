@@ -1,0 +1,70 @@
+"""In-process micro-benchmark of the SimLingo model call on a real saved input (enabled with SL_BENCH=<step>).
+Isolates why the model call is slower in the async harness: idle gaps, background GIL/CPU load,
+torch threads, CPU affinity, GIL switch interval. Prints BENCH lines, then exits the process."""
+import os, sys, time, threading, statistics as st
+import numpy as np, torch
+
+def nv():
+    try:
+        import pynvml
+        pynvml.nvmlInit(); h = pynvml.nvmlDeviceGetHandleByIndex(1)
+        return (pynvml.nvmlDeviceGetClockInfo(h, pynvml.NVML_CLOCK_SM), pynvml.nvmlDeviceGetPowerUsage(h) // 1000,
+                pynvml.nvmlDeviceGetPerformanceState(h))
+    except Exception as e:
+        return (-1, -1, -1)
+
+class BG(threading.Thread):
+    """Mimics the harness main thread: 20 Hz tick, `work_ms` of GIL-holding python plus image-sized numpy work."""
+    def __init__(self, work_ms, cores=None):
+        super().__init__(daemon=True); self.work_ms, self.cores, self.stop = work_ms, cores, False
+    def run(self):
+        if self.cores: os.sched_setaffinity(0, self.cores)
+        import cv2
+        img = np.random.randint(0, 255, (512, 1024, 4), dtype=np.uint8)
+        while not self.stop:
+            t = time.perf_counter()
+            cv2.cvtColor(img[:, :, :3], cv2.COLOR_BGR2RGB)
+            while (time.perf_counter() - t) * 1e3 < self.work_ms:
+                sum(i * i for i in range(2000))
+            time.sleep(max(0.0, 0.05 - (time.perf_counter() - t)))
+
+def run(agent, mi):
+    m = agent.model
+    base_aff = os.sched_getaffinity(0)
+    def timed(n=40, gap=0.0, label=""):
+        ts, em, hd = [], [], []
+        c0 = nv()
+        for i in range(n + 5):
+            torch.cuda.synchronize(); t = time.perf_counter()
+            with torch.no_grad(): m(mi)
+            torch.cuda.synchronize()
+            if i >= 5:
+                ts.append((time.perf_counter() - t) * 1e3); em.append(m.stage['embed_ms']); hd.append(m.stage['head_ms'])
+            if gap: time.sleep(gap)
+        c1 = nv(); ts_s = sorted(ts)
+        print("BENCH %-34s mean %6.1f p50 %6.1f p90 %6.1f p99 %6.1f | embed %5.1f head %5.1f | sm_clock %d MHz power %d W pstate %d | load1 %.1f"
+              % (label, st.mean(ts), ts_s[len(ts) // 2], ts_s[int(.9 * len(ts))], ts_s[-1], st.mean(em), st.mean(hd), c1[0], c1[1], c1[2], os.getloadavg()[0]), flush=True)
+        return st.mean(ts)
+    print("BENCH torch_threads", torch.get_num_threads(), "switchinterval", sys.getswitchinterval(), "affinity", len(base_aff), "cores", flush=True)
+    timed(label="baseline back-to-back")
+    timed(label="baseline back-to-back (rep)")
+    timed(gap=0.05, n=30, label="50 ms idle gap between calls")
+    timed(gap=0.5, n=15, label="500 ms idle gap between calls")
+    for w in (5, 15):
+        bg = BG(w); bg.start(); time.sleep(0.2)
+        timed(label="bg thread %d ms/tick" % w)
+        for nt in (1, 4, 8):
+            torch.set_num_threads(nt); timed(n=25, label="  bg %d ms, torch threads %d" % (w, nt))
+        torch.set_num_threads(12)
+        old = sys.getswitchinterval(); sys.setswitchinterval(5e-4); timed(n=25, label="  bg %d ms, switchinterval 0.5ms" % w); sys.setswitchinterval(old)
+        cores = sorted(base_aff)
+        os.sched_setaffinity(0, set(cores[:2])); timed(n=25, label="  bg %d ms, model pinned 2 cores" % w)
+        os.sched_setaffinity(0, base_aff)
+        bg.stop = True; time.sleep(0.2)
+    # separate process-like isolation: bg pinned to its own core, model on others
+    bg = BG(15, cores={sorted(base_aff)[-1]}); bg.start(); time.sleep(0.2)
+    os.sched_setaffinity(0, set(sorted(base_aff)[:8])); timed(n=25, label="bg 15 ms on own core, model 8 cores")
+    os.sched_setaffinity(0, base_aff); bg.stop = True
+    torch.save({"stage": "saved"}, "/dev/null")
+    print("BENCH done", flush=True)
+    os._exit(0)
