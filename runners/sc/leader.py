@@ -136,6 +136,9 @@ class ProfileLeader:
             self.cum.append(self.cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
         # speed profile -> s(t) table at 1 ms
         p = profile
+        if "segments" in p:
+            self._build_segments(p)
+            return
         launch = p.get("launch_accel", 0.0)          # both vehicles start from standstill: launch ramp 0 -> cruise_speed
         t_launch = p["cruise_speed"] / launch if launch > 0 else 0.0
         t, s, v = 0.0, 0.0, (0.0 if launch > 0 else p["cruise_speed"])
@@ -173,6 +176,43 @@ class ProfileLeader:
         self.profile = p
         self.phase_t = [("launch" if launch > 0 else "cruise", 0.0), ("cruise", t_launch), ("decel", p["cruise_s"]), ("hold_low", t_dec_end), ("accel", t_acc_start),
                         ("cruise_high", t_acc_end)]
+        self._last = None
+        self.cmd_speed = float("nan")
+
+    def _build_segments(self, p):
+        """Generic piecewise profile: segments = [{name, to: speed, accel: |a|} (ramp) | {name, hold: seconds}],
+        executed in order from rest; the last speed is held afterwards (used by SC_stress: hard-brake event)."""
+        step = 0.001
+        self.s_tab, self.v_tab, self.phase_t = [0.0], [0.0], []
+        v, s, t = 0.0, 0.0, 0.0
+        for seg in p["segments"]:
+            self.phase_t.append((seg["name"], t))
+            if "to" in seg:
+                a = seg["accel"] if seg["to"] >= v else -seg["accel"]
+                n = int(round(abs(seg["to"] - v) / seg["accel"] / step))
+                for _ in range(n):
+                    v += a * step
+                    s += v * step
+                    t += step
+                    self.s_tab.append(s)
+                    self.v_tab.append(v)
+                v = seg["to"]
+            else:
+                for _ in range(int(round(seg["hold"] / step))):
+                    s += v * step
+                    t += step
+                    self.s_tab.append(s)
+                    self.v_tab.append(v)
+        for _ in range(int(p.get("tail_s", 20) / step)):    # keep the last speed afterwards
+            s += v * step
+            self.s_tab.append(s)
+            self.v_tab.append(v)
+        self.t0 = None
+        self.running = True
+        self.end_conditions = False
+        self.end_reason = None
+        self.phases = []
+        self.profile = p
         self._last = None
         self.cmd_speed = float("nan")
 

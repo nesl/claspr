@@ -32,7 +32,7 @@ def summarize(rd):
     c = meta["config"]
     s = {"run_dir": rd, "run_id": os.path.basename(rd), "version": os.path.basename(rd).split("_")[0] + "", "carla_gpu": meta.get("carla_gpu"), "placement": "%s/%s" % (c["perception"], c["control"]),
          "network": c.get("network", "none"), "controller": c["controller"], "tracker": c["tracker"],
-         "seed": meta["seed"], "emulated": meta["emulated"], "n_ticks": len(ticks), "error": ev.get("error")}
+         "seed": meta["seed"], "rung": c.get("rung"), "emulated": meta["emulated"], "n_ticks": len(ticks), "error": ev.get("error")}
     if len(ticks) < 20:
         return s
     t = [fnum(r["t_rel"]) for r in ticks]
@@ -67,7 +67,7 @@ def summarize(rd):
     st_ = [fnum(r["sim_time"]) for r in ticks]
     ph = {p_["phase"]: p_["sim_time"] for p_ in ev.get("phases", [])}
     order = [p_["phase"] for p_ in ev.get("phases", [])]
-    for name in ("cruise", "hold_low"):
+    for name in ("cruise", "hold_low", "stopped", "cruise2"):
         if name in ph:
             nxt = [ph[o] for o in order if ph[o] > ph[name]]
             t1 = min(nxt) if nxt else float("inf")
@@ -78,6 +78,26 @@ def summarize(rd):
     # leader speed tracking vs commanded profile
     ls, lc = [fnum(r["tgt_speed"]) for r in ticks], [fnum(r["tgt_speed_cmd"]) for r in ticks]
     s["leader_speed_track_rmse"] = rms([a - b for a, b in zip(ls[3:], lc[3:]) if not (math.isnan(a) or math.isnan(b))])
+    # time-to-collision (closing speed from the logged ego and leader speeds) and detection recall in the hard-brake window
+    cl = np.array(spd) - np.array([fnum(r["tgt_speed"]) for r in ticks])
+    bgv = np.array([fnum(r["bumper_gap"]) for r in ticks])
+    ok_ = (cl > 0.1) & (bgv > 0)
+    s["ttc_min"] = float(np.min(bgv[ok_] / cl[ok_])) if ok_.any() else float("inf")
+    if "hardbrake" in ph:
+        W = c.get("recall_window_s", 4.0)
+        fr_ = [r for r in frames if ph["hardbrake"] <= fnum(r["capture_sim_time"]) < ph["hardbrake"] + W]
+        def tp(r):
+            pe = fnum(r["perception_error"]); return (not math.isnan(pe)) and abs(pe) < 6.0
+        s["hb_frames"] = len(fr_)
+        s["hb_recall"] = sum(1 for r in fr_ if tp(r)) / len(fr_) if fr_ else float("nan")
+        allf = [r for r in frames if fnum(r["capture_sim_time"]) >= ph.get("cruise", 0)]
+        s["recall_all"] = sum(1 for r in allf if tp(r)) / len(allf) if allf else float("nan")
+        # hold-last gap between first loss and recovery inside the window: longest run of frames without a true detection
+        run = best = 0
+        for r in fr_:
+            run = 0 if tp(r) else run + 1
+            best = max(best, run)
+        s["hb_longest_miss_frames"] = best
     lg = [fnum(r["ctrl_rate_legacy_ma15"]) for r in ticks]
     s["ctrl_rate_legacy_ma15_mean"] = mean(lg)
     s["deadline_miss_frac"] = sum(int(r["deadline_miss"]) for r in ticks) / len(ticks)
@@ -135,7 +155,7 @@ def summarize(rd):
 
 
 GROUP = ["version", "placement", "network", "controller"]
-METRICS = ["n_ticks", "gap_err_rms", "gap_err_rms_after10s", "gap_err_settled_mean", "gap_err_settled_sd", "gap_err_cruise_mean", "gap_err_cruise_sd", "gap_err_hold_low_mean", "gap_err_hold_low_sd",
+METRICS = ["n_ticks", "gap_err_rms", "gap_err_rms_after10s", "gap_err_settled_mean", "gap_err_settled_sd", "gap_err_cruise_mean", "gap_err_cruise_sd", "gap_err_stopped_mean", "gap_err_stopped_sd", "gap_err_cruise2_mean", "gap_err_cruise2_sd", "ttc_min", "hb_recall", "recall_all", "hb_longest_miss_frames", "gap_err_hold_low_mean", "gap_err_hold_low_sd",
            "jerk_raw_mean_abs", "jerk_raw_max_abs", "jerk_filt_mean_abs", "jerk_filt_max_abs", "jerk_fd_raw_mean_abs", "jerk_fd_raw_max_abs", "jerk_fd_filt_mean_abs", "jerk_fd_filt_max_abs", "gap_err_abs_max",
            "bumper_gap_min", "collision", "jerk_mean_abs", "jerk_max_abs", "ego_speed_max", "leader_speed_track_rmse",
            "perc_gap_err_mean", "perc_gap_err_abs_mean", "ctrl_rate_legacy_ma15_mean", "frame_rate_hz", "deadline_miss_frac",

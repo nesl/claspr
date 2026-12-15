@@ -1,0 +1,30 @@
+# Class C stress scenario: the v2 leader profile plus a HARD-BRAKE event (kinematic leader, physics off).
+# Leader from rest: launch 3 m/s^2 -> 10 m/s cruise (10 s, ego settles to ~10 m/s) -> HARD BRAKE 10 -> 0 m/s at -6 m/s^2
+# (1.67 s, 8.3 m) -> stopped 6 s -> re-accelerate 2 m/s^2 to 10 m/s -> cruise 4 s -> decel 1.5 m/s^2 to 5 m/s -> hold 6 s -> accel 1 m/s^2 to 12 m/s.
+# The run ends at max_sim_s before the leader reaches the end of the 280 m straight (the route would turn at the junction).
+# Ego: same start (y=308 on the x=396 straight, lincoln mkz), speed cap 15 m/s, headway law d0 15 m + 1.5 s * v_ego,
+# stop_for_vehicles=True, default controller fallback = coast (2 s at last leader speed, then -1.5 m/s^2), gap integral on.
+stress:
+  leader_mode: profile
+  leader_profile:
+    start_y: 308.0
+    segments:
+      - {name: launch,    to: 10.0, accel: 3.0}
+      - {name: cruise,    hold: 10.0}
+      - {name: hardbrake, to: 0.0,  accel: 6.0}
+      - {name: stopped,   hold: 6.0}
+      - {name: reaccel,   to: 10.0, accel: 2.0}
+      - {name: cruise2,   hold: 4.0}
+      - {name: decel,     to: 5.0,  accel: 1.5}
+      - {name: hold_low,  hold: 6.0}
+      - {name: accel,     to: 12.0, accel: 1.0}
+  max_sim_s: 42
+  recall_window_s: 4.0          # detection recall is measured from the start of the hardbrake phase for this long
+  rungs:                        # remote detectors (control and tracking stay on flash): label -> where it runs
+    yolo11m_trt_orin: {host: 172.17.13.100, port: 10510, locks: [orin]}
+    yoloworld_orin:   {host: 172.17.13.100, port: 10512, locks: [orin]}
+    yoloworld_edge:   {host: 127.0.0.1,     port: 10520, locks: [a6000]}
+    gdino_tiny_edge:  {host: 127.0.0.1,     port: 10521, locks: [a6000]}
+    yolov8x_cloud:    {perception: cloud, locks: [a6000]}      # reference: the v3 cloud perception (YOLOv8x on the A6000)
+  networks: [none, wifi, 5g]
+  reps: 3

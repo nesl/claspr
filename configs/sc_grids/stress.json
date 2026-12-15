@@ -1,0 +1,637 @@
+{
+ "base": {
+  "carla_port": 2300,
+  "server_port": 10200,
+  "cloud_port": 10201,
+  "gpu": "1",
+  "timeout_s": 600,
+  "stop_for_vehicles": true,
+  "leader_mode": "profile",
+  "leader_profile": {
+   "start_y": 308.0,
+   "segments": [
+    {
+     "name": "launch",
+     "to": 10.0,
+     "accel": 3.0
+    },
+    {
+     "name": "cruise",
+     "hold": 10.0
+    },
+    {
+     "name": "hardbrake",
+     "to": 0.0,
+     "accel": 6.0
+    },
+    {
+     "name": "stopped",
+     "hold": 6.0
+    },
+    {
+     "name": "reaccel",
+     "to": 10.0,
+     "accel": 2.0
+    },
+    {
+     "name": "cruise2",
+     "hold": 4.0
+    },
+    {
+     "name": "decel",
+     "to": 5.0,
+     "accel": 1.5
+    },
+    {
+     "name": "hold_low",
+     "hold": 6.0
+    },
+    {
+     "name": "accel",
+     "to": 12.0,
+     "accel": 1.0
+    }
+   ]
+  },
+  "scenario_end": "fixed",
+  "max_sim_s": 42,
+  "gap_d0": 15.0,
+  "gap_h": 1.5,
+  "gap_kg": 0.6,
+  "speed_cap": 15.0,
+  "tracker": "sort",
+  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt",
+  "controller": "pid",
+  "scenario": "SC_stress",
+  "recall_window_s": 4.0
+ },
+ "runs": [
+  {
+   "run_id": "st_yolo11m_trt_orin_none_r0",
+   "seed": 1000,
+   "network": "none",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_none_r0",
+   "seed": 1000,
+   "network": "none",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_none_r0",
+   "seed": 1000,
+   "network": "none",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_none_r0",
+   "seed": 1000,
+   "network": "none",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_none_r0",
+   "seed": 1000,
+   "network": "none",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  },
+  {
+   "run_id": "st_yolo11m_trt_orin_wifi_r0",
+   "seed": 1000,
+   "network": "wifi",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_wifi_r0",
+   "seed": 1000,
+   "network": "wifi",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_wifi_r0",
+   "seed": 1000,
+   "network": "wifi",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_wifi_r0",
+   "seed": 1000,
+   "network": "wifi",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_wifi_r0",
+   "seed": 1000,
+   "network": "wifi",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  },
+  {
+   "run_id": "st_yolo11m_trt_orin_5g_r0",
+   "seed": 1000,
+   "network": "5g",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_5g_r0",
+   "seed": 1000,
+   "network": "5g",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_5g_r0",
+   "seed": 1000,
+   "network": "5g",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_5g_r0",
+   "seed": 1000,
+   "network": "5g",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_5g_r0",
+   "seed": 1000,
+   "network": "5g",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  },
+  {
+   "run_id": "st_yolo11m_trt_orin_none_r1",
+   "seed": 1001,
+   "network": "none",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_none_r1",
+   "seed": 1001,
+   "network": "none",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_none_r1",
+   "seed": 1001,
+   "network": "none",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_none_r1",
+   "seed": 1001,
+   "network": "none",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_none_r1",
+   "seed": 1001,
+   "network": "none",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  },
+  {
+   "run_id": "st_yolo11m_trt_orin_wifi_r1",
+   "seed": 1001,
+   "network": "wifi",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_wifi_r1",
+   "seed": 1001,
+   "network": "wifi",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_wifi_r1",
+   "seed": 1001,
+   "network": "wifi",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_wifi_r1",
+   "seed": 1001,
+   "network": "wifi",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_wifi_r1",
+   "seed": 1001,
+   "network": "wifi",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  },
+  {
+   "run_id": "st_yolo11m_trt_orin_5g_r1",
+   "seed": 1001,
+   "network": "5g",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_5g_r1",
+   "seed": 1001,
+   "network": "5g",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_5g_r1",
+   "seed": 1001,
+   "network": "5g",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_5g_r1",
+   "seed": 1001,
+   "network": "5g",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_5g_r1",
+   "seed": 1001,
+   "network": "5g",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  },
+  {
+   "run_id": "st_yolo11m_trt_orin_none_r2",
+   "seed": 1002,
+   "network": "none",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_none_r2",
+   "seed": 1002,
+   "network": "none",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_none_r2",
+   "seed": 1002,
+   "network": "none",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_none_r2",
+   "seed": 1002,
+   "network": "none",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_none_r2",
+   "seed": 1002,
+   "network": "none",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  },
+  {
+   "run_id": "st_yolo11m_trt_orin_wifi_r2",
+   "seed": 1002,
+   "network": "wifi",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_wifi_r2",
+   "seed": 1002,
+   "network": "wifi",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_wifi_r2",
+   "seed": 1002,
+   "network": "wifi",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_wifi_r2",
+   "seed": 1002,
+   "network": "wifi",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_wifi_r2",
+   "seed": 1002,
+   "network": "wifi",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  },
+  {
+   "run_id": "st_yolo11m_trt_orin_5g_r2",
+   "seed": 1002,
+   "network": "5g",
+   "rung": "yolo11m_trt_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10510
+  },
+  {
+   "run_id": "st_yoloworld_orin_5g_r2",
+   "seed": 1002,
+   "network": "5g",
+   "rung": "yoloworld_orin",
+   "locks": [
+    "orin"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "172.17.13.100",
+   "orin_port": 10512
+  },
+  {
+   "run_id": "st_yoloworld_edge_5g_r2",
+   "seed": 1002,
+   "network": "5g",
+   "rung": "yoloworld_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10520
+  },
+  {
+   "run_id": "st_gdino_tiny_edge_5g_r2",
+   "seed": 1002,
+   "network": "5g",
+   "rung": "gdino_tiny_edge",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "device",
+   "control": "device",
+   "orin_host": "127.0.0.1",
+   "orin_port": 10521
+  },
+  {
+   "run_id": "st_yolov8x_cloud_5g_r2",
+   "seed": 1002,
+   "network": "5g",
+   "rung": "yolov8x_cloud",
+   "locks": [
+    "a6000"
+   ],
+   "perception": "cloud",
+   "control": "device"
+  }
+ ]
+}
