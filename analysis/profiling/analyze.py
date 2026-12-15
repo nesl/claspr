@@ -113,7 +113,7 @@ def main():
         row = {"rung": m, "n_lat": 0 if lat is None else len(lat)}
         if lat is not None and len(lat):
             tot = lat["wall_ms"]
-            for q in (50, 95, 99):
+            for q in (50, 90, 95, 99):
                 row["total_p%d_ms" % q] = pct(tot, q)
                 row["pre_p%d_ms" % q] = pct(lat.preprocess_ms, q)
                 if lat.prefill_ms.notna().any():
@@ -144,17 +144,18 @@ def main():
                 i3 = first_run(flags, 3)
                 fd.append(float(grp.dist.values[i1]) if i1 is not None else float("nan"))
                 fd3.append(float(grp.dist.values[i3]) if i3 is not None else float("nan"))
-            ft = []
-            for tag, grp in A.groupby("tag"):
-                grp = grp.sort_values("cap_idx")
-                tm = Trigger("time_window", 3, 0.3)
-                d_ = float("nan")
-                for t_, h_, dd in zip(grp.t.values, grp.det.values, grp.dist.values):
-                    if tm.update(t_, bool(h_)):
-                        d_ = float(dd)
-                        break
-                ft.append(d_)
-            row["first_trigger_k3_w0.3s_dist_m"] = "/".join("%.1f" % x for x in ft)
+            for lab, (kk, ww) in (("k3_w0.3s", (3, 0.3)), ("k2_w0.5s", (2, 0.5))):
+                ft = []
+                for tag, grp in A.groupby("tag"):
+                    grp = grp.sort_values("cap_idx")
+                    tm = Trigger("time_window", kk, ww)
+                    d_ = float("nan")
+                    for t_, h_, dd in zip(grp.t.values, grp.det.values, grp.dist.values):
+                        if tm.update(t_, bool(h_)):
+                            d_ = float(dd)
+                            break
+                    ft.append(d_)
+                row["first_trigger_%s_dist_m" % lab] = "/".join("%.1f" % x for x in ft)
             row["first_det_dist_m"] = "/".join("%.1f" % x for x in fd)
             row["first_det3_dist_m"] = "/".join("%.1f" % x for x in fd3)
         summ.append(row)

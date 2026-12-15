@@ -1,0 +1,23 @@
+{
+ "model": "qwen7b_decision",
+ "runs": {
+  "cloud": 123,
+  "device": 125
+ },
+ "n_frames": 123,
+ "n_lat": 200,
+ "warmup": 10,
+ "load_s": 74.26146245002747,
+ "gpu_used_mb_before": 11.0,
+ "gpu_used_mb_after_load": 25885.0,
+ "gpu_used_mb_end": 25887.0,
+ "gpu_used_mb_after_acc": 26680.0,
+ "torch_peak_alloc_mb": 23601.22705078125,
+ "parse_failures": 0,
+ "name": "qwen25vl_7b_decision",
+ "max_pixels": 480000,
+ "min_pixels": 3136,
+ "gpu_memory_utilization": 0.55,
+ "max_model_len": 4096,
+ "note": "800x600 = 480000 px <= max_pixels, so no downscale; resized to multiples of 28"
+}

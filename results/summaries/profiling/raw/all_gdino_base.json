@@ -1,0 +1,18 @@
+{
+ "model": "gdino_base",
+ "runs": {
+  "cloud": 123,
+  "device": 125
+ },
+ "n_frames": 123,
+ "n_lat": 200,
+ "warmup": 10,
+ "load_s": 2.668119430541992,
+ "gpu_used_mb_before": 11.0,
+ "gpu_used_mb_after_load": 1181.0,
+ "gpu_used_mb_end": 2599.0,
+ "gpu_used_mb_after_acc": 2599.0,
+ "torch_peak_alloc_mb": 1999.814453125,
+ "parse_failures": null,
+ "name": "gdino_base"
+}
