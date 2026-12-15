@@ -1,0 +1,13 @@
+rung,condition,rep,framing,braked,collided,first_trigger_m,brake_rx_m,stop_m,phantom,phantom_iou_rule,W_first_s,W_at_fire_s,W_max_s,server_total_p50_ms,end_reason
+gdino_tiny,fixed W=0.5 s,1,pickle,0,1,,,,,,,,,731.680,timeout
+gdino_tiny,fixed W=0.5 s,2,pickle,0,1,,,,,,,,,744.582,timeout
+gdino_tiny,fixed W=0.5 s,3,pickle,0,1,,,,,,,,,615.379,timeout
+qwen3b_decision,fixed W=0.5 s,1,pickle,0,1,,,,,,,,,524.354,passed_obstacle
+qwen3b_decision,fixed W=0.5 s,2,pickle,0,1,,,,,,,,,525.517,timeout
+qwen3b_decision,fixed W=0.5 s,3,pickle,0,1,,,,,,,,,526.128,timeout
+gdino_tiny,rate-aware,1,jpeg,1,0,171.342,150.170,132.675,0.000,0.000,0.500,0.743,0.743,608.324,stopped
+gdino_tiny,rate-aware,2,jpeg,1,0,195.136,172.730,155.674,0.000,0.000,0.500,0.757,0.761,607.720,stopped
+gdino_tiny,rate-aware,3,jpeg,1,0,177.314,156.102,138.588,0.000,0.000,0.500,0.751,0.751,607.955,stopped
+qwen3b_decision,rate-aware,1,jpeg,1,0,41.110,22.809,5.452,0.000,1.000,0.500,0.698,0.699,523.630,stopped
+qwen3b_decision,rate-aware,2,jpeg,1,0,61.144,41.234,23.665,0.000,1.000,0.500,0.697,0.698,523.525,stopped
+qwen3b_decision,rate-aware,3,jpeg,0,1,,,,,,0.500,0.693,0.724,525.861,timeout

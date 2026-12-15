@@ -1,0 +1,5 @@
+rung,condition,n,braked,collided,first_trigger_m,brake_rx_m,stop_m,phantom,W_at_fire_s,W_max_s,server_total_p50_ms
+gdino_tiny,fixed W=0.5 s,3,0,3,,,,0.00,,,697.21
+gdino_tiny,rate-aware,3,3,0,181.26,159.67,142.31,0.00,0.75,0.76,608.00
+qwen3b_decision,fixed W=0.5 s,3,0,3,,,,0.00,,,525.33
+qwen3b_decision,rate-aware,3,2,1,51.13,32.02,14.56,0.00,0.70,0.72,524.34
