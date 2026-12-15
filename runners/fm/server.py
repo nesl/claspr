@@ -18,6 +18,7 @@ import numpy as np
 
 from runners.framing import pack, recv_msg, send_msg, unpack
 from runners.fm.backends import make_backend
+from runners.fm.trigger import Trigger
 
 EXTRA = ["preprocess_ms", "model_ms", "postprocess_ms", "prefill_ms", "decode_ms", "out_tokens"]
 
@@ -45,7 +46,10 @@ def main(argv=None):
     ap.add_argument("--extra-delay-ms", type=float, default=13.0)
     ap.add_argument("--roi", type=float, nargs=2, default=[300, 500])
     ap.add_argument("--conf", type=float, default=0.3)
-    ap.add_argument("--consecutive", type=int, default=3)
+    ap.add_argument("--consecutive", type=int, default=None, help="alias of --k (frames mode)")
+    ap.add_argument("--trigger", choices=["window", "frames"], default="window")
+    ap.add_argument("--k", type=int, default=3)
+    ap.add_argument("--window-s", type=float, default=0.3)
     ap.add_argument("--pad-file", default=None)
     ap.add_argument("--pad-seed", type=int, default=0)
     ap.add_argument("--annotate", type=int, default=1)
@@ -59,6 +63,7 @@ def main(argv=None):
     be = make_backend(a.model)
     be.load()
     targets = set(be.target_classes)
+    trig = Trigger(a.trigger, a.consecutive or a.k, a.window_s)
     samples = load_samples(a.pad_file) if a.pad_file else None
     rng = random.Random(a.pad_seed)
 
@@ -70,6 +75,7 @@ def main(argv=None):
     meta = {"model": a.model, "warmup_calls": a.warmup, "warmup_ms": warm_ms, "pad_file": a.pad_file,
             "pad_seed": a.pad_seed, "extra_delay_ms": a.extra_delay_ms}
     meta.update(be.meta())
+    meta.update(trig.meta())
     json.dump(meta, open(os.path.join(a.out_dir, "server_meta.json"), "w"))
 
     sock = socket.socket()
@@ -85,7 +91,6 @@ def main(argv=None):
     fh = open(os.path.join(a.out_dir, "server_frames.csv"), "w", newline="")
     log = csv.DictWriter(fh, fieldnames=fields)
     log.writeheader()
-    consecutive = 0
     try:
         while True:
             data = recv_msg(conn)
@@ -105,7 +110,8 @@ def main(argv=None):
             dets = [dict(d, conf=round(d["conf"], 4), x1=round(d["x1"], 1), y1=round(d["y1"], 1),
                          x2=round(d["x2"], 1), y2=round(d["y2"], 1)) for d in dets]
             hit = is_hit(dets, targets, a.roi, a.conf)
-            consecutive = consecutive + 1 if hit else 0
+            brake = trig.update(hit, msg.get("timestamp", t_recv))
+            consecutive = trig.consecutive
 
             pad_target = pad_ms = 0.0
             if samples:
@@ -115,7 +121,6 @@ def main(argv=None):
                 if pad_ms > 0:
                     time.sleep(pad_ms / 1000.0)
 
-            brake = consecutive >= a.consecutive
             t_reply = time.time()
             total_ms = (t_reply - t_start) * 1000.0
             row = {"frame_id": frame_id, "t_recv": "%.6f" % t_recv, "t_start": "%.6f" % t_start,

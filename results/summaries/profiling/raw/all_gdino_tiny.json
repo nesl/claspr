@@ -1,0 +1,18 @@
+{
+ "model": "gdino_tiny",
+ "runs": {
+  "cloud": 120,
+  "device": 131
+ },
+ "n_frames": 120,
+ "n_lat": 200,
+ "warmup": 10,
+ "load_s": 2.7516679763793945,
+ "gpu_used_mb_before": 11.0,
+ "gpu_used_mb_after_load": 949.0,
+ "gpu_used_mb_end": 2259.0,
+ "gpu_used_mb_after_acc": 2259.0,
+ "torch_peak_alloc_mb": 1761.03466796875,
+ "parse_failures": null,
+ "name": "gdino_tiny"
+}

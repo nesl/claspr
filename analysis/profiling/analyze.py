@@ -15,6 +15,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from runners.fm.trigger import Trigger
+
 TARGET = {"car", "truck", "motorcycle", "bicycle", "person", "vehicle"}
 IOU_THR = 0.3
 CONF_THR = 0.3          # server default; per-rung override below
@@ -69,18 +71,17 @@ def main():
                 "out_tokens", "prompt_tokens", "parse_fail"]
     summ = []
     per_model_acc = {}
-    models = sorted({os.path.basename(p).split("_", 1)[1][:-5] for p in glob.glob(a.raw + "/*.json")})
+    models = sorted({os.path.basename(p).split("_", 1)[1][:-5] for p in glob.glob(a.raw + "/all_*.json")})
     for m in models:
         metas = {}
         acc_rows = []
         lat = None
-        for jp in sorted(glob.glob(a.raw + "/*_%s.json" % m)):
-            tag = os.path.basename(jp).split("_", 1)[0]
-            meta = json.load(open(jp))
-            metas[tag] = meta
-            df = load_frame_table(jp[:-5] + ".csv", tim_keys)
-            if tag not in gts:
-                continue
+        jp = os.path.join(a.raw, "all_%s.json" % m)
+        meta = json.load(open(jp))
+        metas["all"] = meta
+        dfall = load_frame_table(jp[:-5] + ".csv", tim_keys)
+        for tag in gts:
+            df = dfall[dfall.tag == tag]
             g = gts[tag]
             acc = df[df.phase == "acc"].sort_values("cap_idx")
             thr = CONF_BY_MODEL.get(m, CONF_THR)
@@ -103,10 +104,8 @@ def main():
                             best = max(best, v)
                     det = int(best >= IOU_THR)
                 acc_rows.append({"tag": tag, "cap_idx": r.cap_idx, "dist": float(gr.dist_cam_surface_m),
-                                 "gap": float(gr.bumper_gap_m), "visible": vis, "det": det, "iou": best})
-            if lat is None or tag == "cloud" or True:
-                l = df[df.phase == "lat"]
-                lat = l if lat is None else pd.concat([lat, l])
+                                 "gap": float(gr.bumper_gap_m), "t": float(gr.capture_wall), "visible": vis, "det": det, "iou": best})
+        lat = dfall[dfall.phase == "lat"]
         A = pd.DataFrame(acc_rows)
         per_model_acc[m] = A
         first_meta = next(iter(metas.values()))
@@ -144,6 +143,17 @@ def main():
                 i3 = first_run(flags, 3)
                 fd.append(float(grp.dist.values[i1]) if i1 is not None else float("nan"))
                 fd3.append(float(grp.dist.values[i3]) if i3 is not None else float("nan"))
+            ft = []
+            for tag, grp in A.groupby("tag"):
+                grp = grp.sort_values("cap_idx")
+                tm = Trigger("window", 3, 0.3)
+                d_ = float("nan")
+                for t_, h_, dd in zip(grp.t.values, grp.det.values, grp.dist.values):
+                    if tm.update(bool(h_), t_):
+                        d_ = float(dd)
+                        break
+                ft.append(d_)
+            row["first_trigger_k3_w0.3s_dist_m"] = "/".join("%.1f" % x for x in ft)
             row["first_det_dist_m"] = "/".join("%.1f" % x for x in fd)
             row["first_det3_dist_m"] = "/".join("%.1f" % x for x in fd3)
         summ.append(row)

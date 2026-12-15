@@ -1,0 +1,18 @@
+{
+ "model": "yolo11x",
+ "runs": {
+  "cloud": 120,
+  "device": 131
+ },
+ "n_frames": 120,
+ "n_lat": 200,
+ "warmup": 10,
+ "load_s": 1.4623997211456299,
+ "gpu_used_mb_before": 11.0,
+ "gpu_used_mb_after_load": 11.0,
+ "gpu_used_mb_end": 943.0,
+ "gpu_used_mb_after_acc": 943.0,
+ "torch_peak_alloc_mb": 392.37548828125,
+ "parse_failures": null,
+ "name": "yolo11x"
+}

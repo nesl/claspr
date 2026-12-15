@@ -36,8 +36,7 @@ def gpu_used_mb(idx=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
-    ap.add_argument("--frames-dir", required=True)
-    ap.add_argument("--tag", default="run")
+    ap.add_argument("--runs", nargs="+", required=True, help="TAG=frames_dir ...; every run gets an accuracy pass; latency sample spans all runs")
     ap.add_argument("--out", required=True)
     ap.add_argument("--stride", type=int, default=1)
     ap.add_argument("--lat-n", type=int, default=200)
@@ -49,9 +48,12 @@ def main():
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     from runners.fm.backends import make_backend
 
-    files = sorted(glob.glob(os.path.join(a.frames_dir, "cap_*.png")))[::a.stride]
-    if a.max_frames:
-        files = files[:a.max_frames]
+    runs = [kv.split("=", 1) for kv in a.runs]
+    runfiles = {}
+    for tag, d in runs:
+        fl = sorted(glob.glob(os.path.join(d, "cap_*.png")))[::a.stride]
+        runfiles[tag] = fl[:a.max_frames] if a.max_frames else fl
+    files = runfiles[runs[0][0]]
     os.makedirs(a.out, exist_ok=True)
     be = make_backend(a.model)
     base_mb = gpu_used_mb()
@@ -75,22 +77,24 @@ def main():
 
     rows = []
 
-    def run(f, phase):
+    def run(f, phase, tag):
         fr = read(f)
         t = time.perf_counter()
         dets, tim = be.detect(fr)
         wall = (time.perf_counter() - t) * 1000
-        rows.append({"phase": phase, "cap_idx": int(os.path.basename(f)[4:-4]), "wall_ms": wall,
+        rows.append({"tag": tag, "phase": phase, "cap_idx": int(os.path.basename(f)[4:-4]), "wall_ms": wall,
                      "timing": json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in tim.items()}),
                      "detections": json.dumps([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in d.items()} for d in dets]),
                      "raw": getattr(be, "last_raw", "")})
 
-    for f in files:
-        run(f, "acc")
+    for tag, _ in runs:
+        for f in runfiles[tag]:
+            run(f, "acc", tag)
     peak_acc_mb = gpu_used_mb()
-    lat_files = [files[i] for i in np.linspace(0, len(files) - 1, min(a.lat_n, len(files))).astype(int)]
+    allf = [f for t, _ in runs for f in runfiles[t]]  # sample over all runs (runs may have <200 frames)
+    lat_files = [allf[i] for i in np.linspace(0, len(allf) - 1, min(a.lat_n, len(allf))).astype(int)]
     for f in lat_files:
-        run(f, "lat")
+        run(f, "lat", "lat")
     peak_torch = None
     try:
         import torch
@@ -99,12 +103,12 @@ def main():
     except Exception:
         pass
     end_mb = gpu_used_mb()
-    path = os.path.join(a.out, "%s_%s" % (a.tag, a.model))
+    path = os.path.join(a.out, "all_%s" % a.model)
     with open(path + ".csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
-    meta = {"model": a.model, "tag": a.tag, "n_frames": len(files), "n_lat": len(lat_files), "warmup": a.warmup,
+    meta = {"model": a.model, "runs": {t: len(v) for t, v in runfiles.items()}, "n_frames": len(files), "n_lat": len(lat_files), "warmup": a.warmup,
             "load_s": load_s, "gpu_used_mb_before": base_mb, "gpu_used_mb_after_load": after_load_mb,
             "gpu_used_mb_end": end_mb, "gpu_used_mb_after_acc": peak_acc_mb,
             "torch_peak_alloc_mb": peak_torch, "parse_failures": getattr(be, "parse_failures", None)}

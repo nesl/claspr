@@ -44,3 +44,12 @@ def test_backend_cpu(name):
     assert isinstance(dets, list)
     for k in ("preprocess_ms", "model_ms", "postprocess_ms"):
         assert k in tim
+
+
+def test_trigger_window():
+    from runners.fm.trigger import Trigger
+    t = Trigger("window", 3, 0.3)
+    assert [t.update(True, x) for x in (0.0, 0.1, 0.35)] == [False, False, False]  # 0.0 expired
+    assert t.update(True, 0.4)  # 0.1,0.35,0.4 within 0.3
+    f = Trigger("frames", 3)
+    assert [f.update(h, 0) for h in (1, 1, 0, 1, 1, 1)] == [False, False, False, False, False, True]

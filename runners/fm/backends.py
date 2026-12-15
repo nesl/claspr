@@ -176,11 +176,10 @@ class GroundingDinoBackend(HFDetectorBase):
 
 
 # ---------------------------------------------------------------- VLM ---
-GROUNDING_PROMPT = ("Locate every vehicle and pedestrian in the image. Output the bounding boxes in JSON "
-                    "format: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"car|truck|motorcycle|bicycle|person\"}]. "
-                    "Output [] if there are none.")
-DECISION_PROMPT = ("You are the perception module of a car driving forward on this road. Is there an obstacle "
-                   "(vehicle, pedestrian, cyclist) in the path of the car ahead? Answer with exactly one word: yes or no.")
+GROUNDING_PROMPT = "Locate every car, truck, motorcycle, bicycle and person in the image, output bbox coordinates in JSON format."
+# NOTE: an explicit 'output [] if none' clause made Qwen2.5-VL-3B answer [] even for visible cars (tested), so it is omitted.
+DECISION_PROMPT = ("Is there a car, truck, pedestrian or cyclist anywhere ahead on the road in front of the camera, "
+                   "even far away? Answer with exactly one word: yes or no.")
 
 
 def parse_boxes(text):
@@ -217,7 +216,7 @@ def parse_boxes(text):
             lab = str(it.get("label", "car")).lower()
             c = next((k for k in SB_CLASSES if k in lab), None)
             if c is None:
-                c = {"pedestrian": "person", "vehicle": "car", "bike": "bicycle", "cyclist": "bicycle"}.get(lab, lab)
+                c = "car" if "vehicle" in lab else "person" if "pedestrian" in lab else "bicycle" if ("bike" in lab or "cyclist" in lab) else lab
             dets.append({"cls": c, "conf": 1.0, "x1": float(b[0]), "y1": float(b[1]),
                          "x2": float(b[2]), "y2": float(b[3])})
         except Exception:
