@@ -87,3 +87,16 @@ python -m runners.orin.clockfix results/real_screen/SB/*/          # model-based
 python -m runners.orin.sb_summary --real results/real_screen --ref /home/pragya/claspr/results --out results/summaries
 ```
 `runners/orin/run_experiment_orin.py` is `runners/run_experiment.py` with the model server started over ssh on the Orin (`runners/orin/server_orin.py --weights ~/claspr/models/yolo11m_fp16_orin.engine --host 0.0.0.0 --port 10500`, tegrastats logged to `server.tegra` and copied back). It adds to `run_meta.json`: `orin` (L4T/JetPack/CUDA/TensorRT/torch versions, power mode, tegrastats summary of the server process, flash<->Orin ping RTT) and `emulated=false`. Port 10500 is reachable from flash without changes on the Orin. CARLA runs on the 3090 Ti (port 2500). Results and comparison: results/summaries/orin_sb_device.md.
+
+## Persistent Orin services (many consecutive runs; start / stop)
+
+`runners/orin/service.py` keeps one backend loaded and serves one connection at a time, forever: after the brake reply or a client disconnect it goes back to `accept()`. Same wire protocol and per-frame logic as `runners/model_server.py` / `runners/fm/server.py` (13 ms parity sleep, ROI 300-500, conf 0.3, time_window k=2 W=0.5 s), replies additionally carry `detections` (usable as a remote detector). Each connection gets its own dir `~/claspr/state/<backend>/run_NNNN/` (`server_frames.csv`, `server_meta.json`, `server.tegra`); `current_run` always names the dir of the next/running connection (this is what `run_experiment --remote-server --remote-logs USER@HOST:DIR` reads), `ready` exists once the model is warm. A supervisor loop restarts the service after a crash.
+
+On the Orin (`ssh nesl@172.17.13.100`):
+```
+bash ~/claspr/repo/runners/orin/svc.sh start yolo11m_trt 10500     # TensorRT FP16 YOLO11m (the engine built on the Orin)
+bash ~/claspr/repo/runners/orin/svc.sh status
+bash ~/claspr/repo/runners/orin/svc.sh stop yolo11m_trt x
+```
+From flash: `python -m runners.run_experiment ... --remote-server --server-host 172.17.13.100 --server-port 10500 --remote-logs nesl@172.17.13.100:/home/nesl/claspr/state/yolo11m_trt` (then `python -m runners.orin.clockfix RUN_DIR` for the e2e: clocks are not synchronised).
+Ports: 10500 YOLO11m TRT service (idle, kept running), 10510 = the cc agent's own `runners/sc/orin_det_server.py` (same engine), 10520 FM rungs of this agent (`runners/orin/fm_batch.sh`, one model block at a time). Rule: never two heavy jobs on the Orin at once; `fm_batch.sh` waits until no connection is established on 10500/10510 before every run (`ss -Htn state established`). Backends available to `service.py`: yolo11m_trt, yolo11n_trt, yolo11m_pt16, yoloworld_x, gdino_tiny, qwen3b_decision, qwen3b_grounding (HF weights must be present in /dev/shm/claspr/hf: `runners/orin/fetch_models.sh`).
