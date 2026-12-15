@@ -1,0 +1,228 @@
+# SD: composite scenario and arbiter (design, status of the skeleton)
+
+Code: `runners/sd/`. Config: `configs/scenarios/SD.yaml`. Logs: `docs/log_schema.md`, section Class D.
+Tests: `tests/test_sd_*.py` (CPU only, synthetic inputs, plus replay on real SB/SC logs when `results/` is present).
+
+## 1. Scenario
+
+One drive on one map (Town01), no world reload. Three phases in a fixed script; the arbiter does not know the
+script, it sees speed, gap, detections and a coarse scenario `zone` prior.
+
+| phase | borrowed from | what happens | what the arbiter should do |
+|---|---|---|---|
+| follow | SC (Town01, ego lane, leader 30 m ahead) | ego follows a slow leader (5 m/s); the leader turns off (removed) at y = 240 | cheap/accurate rung, relaxed deadline |
+| obstacle | SB (static car, SB brake ramp) | ego cruises at 14 m/s, a static car appears ahead in the lane; ego must stop | fast rung, tight deadline, switch ahead of the event |
+| surveil | SA (approaching vehicle seen by a stationary camera) | obstacle removed (Ch3 destroyed it on brake), ego creeps to a station, parks; a car drives toward it from 123 m in the oncoming lane | accurate / grounding rung, long deadline |
+
+Geometry (CARLA coordinates; one straight road, 309 m): Town01 road 8 runs along x = 394.3 from y = 318.5 down to
+y = 9.7 (OpenDRIVE of `carlasim/carla:0.9.15`, two arcs shorter than 1 m, lane width 4 m). Ego lane centre x = 396.3
+(SC spawns at x = 396), oncoming lane x = 392.3.
+
+| item | position |
+|---|---|
+| ego spawn | (396.3, 312), yaw -90 |
+| leader | 30 m ahead, 5 m/s, removed at y = 240 |
+| obstacle | (396.3, 150), tesla model3, physics off, same lane |
+| station | y = 135, ego parks facing -y |
+| target | spawns at (392.3, 12) yaw +90, 10 m/s, run ends at 10 m (3D) |
+
+Why a single map: SA is on Town02 and SB on Town05; reloading the world mid-run costs seconds and would be mixed into
+every switch measurement. The straight road 8 gives about 300 m, enough for 10 s follow + 5 s emergency + 12 s watch.
+Choice made from the OpenDRIVE file (CPU only, no GPU). It has NOT been confirmed with the CARLA map API (the 3090 Ti
+holds four other CARLA servers, a fifth would not fit): confirm with `map.get_waypoint` in the first live run
+(road id 8, lane -1 centre x about 396.3, no junction between y = 20 and y = 310).
+Departures from the sources: the SA camera is mounted on the moving ego (SA: static roadside), the target
+approaches in the oncoming lane (SA: same lane as the camera line), and the SA approach is 123 m instead of 140 m.
+
+## 2. Architecture
+
+```
+                 +--------------------+     PhaseInputs(t, ego_speed, gap, target_speed,
+ CARLA / KinEnv -> driver (SDDriver)   |      n_dets, hazard_in_roi, brake_cmd, ctx{zone})
+   obs, frames   +----------+---------+
+                            |                      
+                            v                      
+                  +-----------------+   phase    +-------------------+  deadline_ms
+                  | PhaseDetector   | ---------> | deadline.py       | -----------+
+                  | (rules+hyst.)   |            | (speed, gap, ttc) |            |
+                  +-----------------+            +-------------------+            v
+                                                                        +-------------------+   profiles
+   NetworkState (profile name, RTT p90) ------------------------------> | DecisionTable     | <-- profiling_rungs.csv
+                                                                        | rows -> computed  |     class_*_results.csv
+                                                                        +---------+---------+     orin_profiling.csv
+                                                           (rung, placement)      |
+                                                                                  v
+                  +-------------------------------------------------------------------+
+                  | SwitchManager: slots cold/loading/warm/active/draining, k_warm,   |
+                  | request(), prewarm(), route(), gap and in-flight policies         |
+                  +---------+----------------------+---------------------+-----------+
+                            |                      |                     |
+                       TcpBackend             TcpBackend            FakeBackend
+                    (model_server.py,      (fm/server.py,         (tests, dry run)
+                     port A, YOLO)          port B, VLM)
+                            |
+                  ArbiterLogger -> arbiter_ticks.csv, arbiter_switches.csv, arbiter_meta.json
+```
+
+Modules (`runners/sd/`): `deadline.py`, `phases.py`, `profile.py`, `network.py`, `table.py`, `backends.py`,
+`switching.py`, `arbiter.py`, `arbiter_log.py`, `build.py` (assemble from SD.yaml), `driver.py` (scripted driver and
+`KinEnv`), `loop.py` (run loop and `ticks.csv`), `run_sd.py` (CARLA dry run).
+
+## 3. Deadline formula (`deadline.py`)
+
+```
+v_close = max(ego_speed - target_speed, 0)            (target_speed = 0 for a static obstacle)
+d_stop  = v_close^2 / (2 * decel)
+slack_s = (gap - d_stop - margin) / v_close           time until braking has to start
+D       = clip(alpha * slack_s * 1000, d_min, d_max)  ms
+```
+D is the budget for the whole perception-to-actuation latency of one frame (frame age at send, client overhead,
+uplink, model, downlink). `alpha` (0.5) keeps half of the slack for actuation and the brake ramp. If nothing is
+closing (v_close < 0.3 m/s or no target) D = `d_max` of the phase. Per phase parameters are in SD.yaml
+(`arbiter.deadline`: EMERGENCY decel 6, margin 3, d in [40, 250] ms; FOLLOW decel 4, margin 5, [80, 500];
+SURVEIL [100, 1000]). The in-lane gap only: the oncoming target of the surveil phase is not a collision threat and is
+passed in `ctx.watch_dist_m`, not as the gap.
+Example: 14 m/s, static obstacle at 40 m, decel 6, margin 3: d_stop 16.3, slack 1.55 s, D = 0.78 s capped to 250 ms.
+At 25 m: slack 0.43 s, D = 215 ms. At 20 m: 0.5*0.12 s = 61 ms.
+
+## 4. Phase detector (`phases.py`)
+
+Interface: `PhaseDetector.update(PhaseInputs) -> label`, `reset()`. Labels FOLLOW, EMERGENCY, SURVEIL.
+`RuleDetector` (default), priority EMERGENCY > SURVEIL > FOLLOW:
+
+| transition | rule |
+|---|---|
+| to EMERGENCY | for `enter_n` (2) consecutive inputs: ttc < 4 s, or the deceleration needed to stop 3 m short of the target > 3 m/s^2, or (hazard detection in the ROI and gap < 15 m and closing), or brake command >= 0.8 while moving. No dwell requirement (safety). |
+| EMERGENCY exit | calm (ttc > 8 s or stopped) and not in danger for `exit_hold_s` (1 s), and dwell >= `min_dwell_s` (2 s); goes to SURVEIL if `ctx.zone == surveil`, else FOLLOW |
+| to SURVEIL | `ctx.zone == surveil`, or (no zone prior) speed < 2 m/s with no target within 40 m for 2 s; leave when zone changes or speed > 4 m/s (no zone) |
+| to FOLLOW | otherwise |
+
+The required-deceleration rule replaced an earlier "hazard in ROI and ttc < 12 s" rule, which flagged every followed
+leader as an emergency (found in the first kinematic run).
+`ReplayDetector` feeds logged `ticks.csv` rows (SB/SC schema: `sim_time, ego_speed, bumper_gap, tgt_speed, brake,
+detections`) through any detector; tests replay real SB runs (one transition FOLLOW -> EMERGENCY at the brake
+event, gap about 93 m at 20 mph, found through the brake-command rule) and SC moving runs. Known weakness: on SC
+moving runs (leader opening away at 15 m/s, controller brakes at 0.5 to 1.0) the detector flips between FOLLOW and
+EMERGENCY a few times, because the SC pipeline brakes hard when the leader is far; not tuned further.
+
+## 5. Decision table (`table.py`, `profile.py`)
+
+Schema (YAML key `decision_table` in SD.yaml, loadable stand-alone with `DecisionTable.from_yaml`):
+
+```yaml
+decision_table:
+  defaults: {overhead_ms: 12.0, safety: 1.0, acc_tie_eps: 0.02, validate_rows: true, accuracy_metric: det_rate_visible}
+  placements:                      # name: link local|remote, cost_factor (placeholder energy/GPU cost), source a6000|orin
+    device_orin: {link: local,  cost_factor: 0.6, source: orin, fallback_scale: 8.0, extras_scale: 8.0}
+    edge_a6000:  {link: remote, cost_factor: 1.0, source: a6000, port: 10000}
+    cloud:       {link: remote, cost_factor: 1.5, source: a6000, port: 10100}
+  rungs:                           # rungs missing in the CSVs, or cold_start/load overrides
+    - {rung: yolo11n, placements: [...], lat_p50_ms: 4, lat_p90_ms: 5, gpu_mem_mb: 120, accuracy: {det_rate_visible: 0.12}}
+  phase_accuracy: {EMERGENCY: {simlingo_action_only: 0.0}}   # accuracy priors overriding the CSV
+  rung_allow: {EMERGENCY: [yolo11n, yolo11m, yolo11x, yoloworld]}
+  rows:                            # first match wins; phase / network may be "*"; deadline_ms is [lo, hi)
+    - {phase: EMERGENCY, network: wifi, deadline_ms: [60, 250], rung: yolo11x, placement: edge_a6000}
+```
+
+Feasibility rule: `pred = lat_p90 * safety + RTT_p90(network, remote placements only) + overhead_ms <= D`.
+Choice: highest accuracy among feasible candidates; candidates within `acc_tie_eps` of the best are tie-broken by
+cost = gpu_mem_mb / 1000 * placement cost_factor (PLACEHOLDER for energy/GPU cost), then lower predicted latency.
+Nothing feasible: the fastest candidate is returned with `feasible = false`. A matching explicit row is used only if
+it is feasible (`validate_rows`), else the computed choice (`computed_fallback`). `compile_rows` materialises the
+computed choice on a (phase x network x deadline) grid, for review.
+
+Profile source: `profiling_rungs.csv` (p50/p95/p99, no p90: `lat_p90` = p95, an upper bound, stated in the code),
+`profiling/raw/all_<rung>.json` (`load_s`: yolo 1.4 s, yoloworld 3.5 s, gdino_tiny 2.8 s, detr 2.3 s, qwen3b 48 to 49 s),
+`class_*_results.csv` (loaded as tier-level context, not used for ranking), `orin_profiling.csv` (optional, same
+columns as `profiling_rungs.csv`; does not exist: Orin access is blocked, see `results/summaries/orin_report.md`).
+Until it exists the `device_orin` placement is EMULATED: A6000 latency x 8 (Ch3 Orin YOLO11m server time 72 ms incl.
+13 ms sleep vs 7 ms on the A6000), flagged in `arbiter_meta.json`. Cold start: 630 ms first YOLO inference
+(`docs/internal/ch3_errata.md`).
+
+Example outputs with the current profiles and `overhead 12 ms` (RTT p90: wifi 24 ms, 5g 54 ms, public_cloud 186 ms):
+
+| phase | net | D = 100 ms | D = 250 ms | D = 600 ms |
+|---|---|---|---|---|
+| FOLLOW | wifi | yolo11x @ edge (48 ms) | yolo11x @ orin* (111) | yolo11x @ orin* |
+| EMERGENCY | wifi | yoloworld @ edge (50) | yoloworld @ orin* (123) | same |
+| EMERGENCY | public_cloud | yolo11m @ orin* (69) | yoloworld @ orin* | same |
+| SURVEIL | wifi | yoloworld @ edge | gdino_tiny @ edge (205) | gdino_tiny @ edge |
+| SURVEIL | public_cloud | yolo11m @ orin* | yoloworld @ orin* | gdino_tiny @ edge (367) |
+
+(* emulated Orin; the tie-break prefers it because of the placeholder cost factor 0.6. The Qwen grounding rung
+(3.1 s p50) never fits; it needs a surveil deadline above 3 s or an asynchronous use.)
+
+## 6. Warm-standby switching (`switching.py`, `backends.py`)
+
+Slot states per `rung@placement`: COLD -> LOADING -> WARM -> ACTIVE -> DRAINING -> WARM or COLD. `k_warm` (3 in
+SD.yaml) bounds resident slots; the least recently used WARM slot is evicted for a new load.
+`request(key)`:
+1. already active/pending: no-op;
+2. target WARM: handoff only (`handoff_ms`, 2 ms);
+3. target COLD: evict if needed, `begin_load`; ready at `t_load0 + load_ms`; then handoff.
+Policies (`SwitchPolicy`): `gap_policy` while a switch is pending: `continue_old` (old model serves until the
+handoff; no service gap; needs both resident), `hold` (no inference, caller holds its last command, frames counted
+as `frames_held`), `drop` (frames discarded, `frames_dropped`); `free_old_on_load` unloads the old model before the
+load (memory bound: a 13.8 GB VLM beside others). `inflight_policy`: `drain` (old slot goes DRAINING until its
+frames are answered) or `drop` (counted `inflight_dropped`; late replies come back flagged `stale`).
+`prewarm(key)` loads a standby without switching; the arbiter prewarms (a) the choice for `next_phase` on phase
+entry and (b) the choice for a phase named by `zone_prewarm` when the scenario zone prior changes (hazard zone
+entered while still following). Each switch writes a `SwitchEvent`: request, ready, active times, `load_ms`,
+`duration_ms`, `service_gap_ms`, held/dropped/in-flight counts, reason.
+Backends: `FakeBackend` (latency, jitter, load time, cold-start extra, optional real sleeping, failure injection) and
+`TcpBackend` (connect + warm-up frames to a running `runners/model_server.py` or `runners/fm/server.py`, one
+connection per backend, same wire format as `runners/framing.py`). Those servers are started outside the arbiter,
+one port per rung/placement; the SB server exits after a brake reply and accepts one connection, so it must run
+with a non-firing trigger (`--trigger frames_3 --k 1000000`) as the dry run does.
+
+## 7. Real versus stubbed
+
+| part | state |
+|---|---|
+| deadline formula, phase detector, decision table, profile reader, switching state machine, logger | real, unit tested |
+| replay of SB/SC `ticks.csv` through the detector | real (tested on stored runs) |
+| `TcpBackend` | real code, tested against a stub socket server; used live only in the dry run |
+| model load times | real measured numbers (profiling raw json); in the switching manager the load is simulated by the Fake backend unless the server is started by the arbiter (not yet: servers are pre-started) |
+| Orin (`device_orin`) latencies | EMULATED (A6000 x 8), real table missing |
+| YOLO11n, SimLingo action-only profiles | ESTIMATES in SD.yaml (not profiled on this stack), SimLingo from the integration doc (75 ms model + 22 ms preprocess) |
+| accuracy | only `det_rate_visible` / `mean_iou_visible` from the SA-geometry profiling frames (A6000, one scene); not phase specific. SimLingo has no detection accuracy; its `phase_accuracy` is a prior |
+| energy/GPU cost | placeholder (peak GPU memory x factor) |
+| network | RTT p90 from the existing traces; no live RTT estimation, no bandwidth/payload term |
+| perception in the dry run | ground-truth gap; served detections are not fed back |
+| FM server (`runners/fm/server.py`) as backend | wire compatible, not exercised live |
+| SimLingo as backend | not wired (needs its own server and a control path, not a detection reply) |
+| SD geometry | from OpenDRIVE, not from the map API |
+
+## 8. Run plan for the first live SD run
+
+1. Lock `/tmp/claspr_a6000.lock` for the whole run (server start, CARLA scene, run). CARLA on the 3090 Ti
+   (`runners/launch_carla.sh <port> 0`), model servers on the A6000 (`CUDA_VISIBLE_DEVICES=1`).
+2. Map check (2 min, no GPU compute beyond the CARLA server): road 8, lane centres, no junction, confirm spawn and
+   obstacle positions; adjust SD.yaml.
+3. Dry run (`python -m runners.sd.run_sd`): real backend yolo11m, fakes elsewhere; check `arbiter_ticks.csv`,
+   `arbiter_switches.csv`, `ticks.csv` join and sim/wall ratio.
+4. Real servers: yolo11n (or yolo11m), yolo11x, yoloworld (`runners/fm/server.py`), gdino_tiny, each on its own port,
+   all warm (about 4 GB total; Qwen3B is 13.8 GB and stays out of the first run).
+5. Perception coupling: feed `hazard_in_roi` and the perceived gap from the served detections (SB trigger) instead of
+   ground truth; brake on the detection trigger.
+6. Arms (3 reps each, same seeds): fixed rung/placement (yolo11x edge, yolo11m device-emulated), arbiter with
+   `continue_old` and with `hold`, cold versus prewarmed. Networks: wifi, 5g, public_cloud.
+7. Metrics: stop gap and collision (SB safety fields), time first detection to brake, per-phase deadline miss rate
+   (`deadline_met`), switch durations and held/dropped frames, first-detection distance of the target (SA), phase
+   detector lag versus the scripted event times.
+
+## 9. Open questions for the user
+
+1. Accuracy objective per phase: is `det_rate_visible` (or first-detection distance) the right ranking, or should
+   EMERGENCY rank by braking latency/stop gap and SURVEIL by speed-estimation error? The current ranking makes
+   YOLO-World win everywhere it fits.
+2. Is `p95` as the p90 proxy acceptable, or should the profiling be re-run to store p90?
+3. Should SimLingo be a rung in this arbiter (it replaces perception and control, so its output is an action, not a
+   detection)? If yes it needs a separate control path in the driver.
+4. Is the single-map composite on Town01 (instead of reusing each scenario's own map) acceptable, with the SA phase
+   re-geometried (ego-mounted camera, oncoming target, 123 m)?
+5. Cost model: what is the energy/GPU cost to rank by (Orin power from tegrastats, A6000 board power, cloud price)?
+6. Is the surveil phase meant to include the Qwen grounding rung (3 s latency, 13.8 GB, 48 s load)? Then it needs an
+   asynchronous (non control-loop) use and a memory budget decision.
+7. Should the switch policy under memory pressure (`hold` versus `drop`) follow the controller's behaviour in
+   the phase (hold last command is unsafe in EMERGENCY)?
