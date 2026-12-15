@@ -1,0 +1,38 @@
+{
+ "base": {
+  "seed": 1000,
+  "carla_port": 2300,
+  "server_port": 10200,
+  "cloud_port": 10201,
+  "perception": "cloud",
+  "control": "cloud",
+  "tracker": "sort",
+  "controller": "pid",
+  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt",
+  "gpu": "1",
+  "timeout_s": 600
+ },
+ "runs": [
+  {
+   "run_id": "_dev/static_sfvF",
+   "scenario_end": "fixed",
+   "leader_speed": 0,
+   "max_sim_s": 45,
+   "stop_for_vehicles": false
+  },
+  {
+   "run_id": "_dev/static_sfvT",
+   "scenario_end": "fixed",
+   "leader_speed": 0,
+   "max_sim_s": 45,
+   "stop_for_vehicles": true
+  },
+  {
+   "run_id": "_dev/moving_sfvT",
+   "scenario_end": "tree",
+   "leader_speed": 15,
+   "max_sim_s": 60,
+   "stop_for_vehicles": true
+  }
+ ]
+}

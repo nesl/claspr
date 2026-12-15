@@ -28,7 +28,7 @@ sys.path.insert(0, REPO)
 PERC_MAP = {"device": "local", "cloud": "cloud"}
 
 TICK_FIELDS = [
-    "tick", "phase", "sim_time", "t_rel", "wall_time", "frame_id", "tick_dur_ms", "tick_late_ms", "deadline_miss",
+    "tick", "phase", "sim_time", "t_rel", "wall_time", "frame_id", "tick_dur_ms", "cam_wait_ms", "iter_ms", "tick_late_ms", "deadline_miss",
     "ego_x", "ego_y", "ego_z", "ego_yaw", "ego_speed", "ego_accel", "ego_jerk", "ego_accel_fd", "ego_jerk_fd",
     "tgt_x", "tgt_y", "tgt_z", "tgt_speed", "bumper_gap", "actual_distance",
     "throttle", "steer", "brake", "ctrl_applied_frame", "ctrl_age_ms", "ctrl_lag_ticks",
@@ -158,7 +158,8 @@ class Run:
         for _ in range(5):
             world.tick()
         self.world = world
-        self.scn = LeaderScenario(client, world, speed=self.cfg.get("leader_speed", 15))
+        self.scn = LeaderScenario(client, world, speed=self.cfg.get("leader_speed", 15),
+                                  end_conditions=self.cfg.get("scenario_end", "tree") == "tree")
         self.ego, self.leader = self.scn.ego, self.scn.leader
         self.leader_bbox = self.leader.bounding_box.extent
         tr = Transform(Location(1.3, 0.0, 1.8), Rotation(pitch=-15))
@@ -240,8 +241,10 @@ class Run:
             ts = snap.timestamp
             frame_id = ts.frame
             t_end = time.time()
+            t_cam0 = time.time()
             rgb = self.cam.get_processed_image(0, frame_number=frame_id)
             dep = self.depth_cam.get_processed_image(0, frame_number=frame_id)
+            cam_wait_ms = (time.time() - t_cam0) * 1000
             pose = self.read_pose()
             sim_time = ts.elapsed_seconds
             if t_ref is None:
@@ -325,7 +328,8 @@ class Run:
             n_miss += miss
             dets_json = ""
             row_t = {"tick": tick, "phase": phase, "sim_time": "%.3f" % sim_time, "t_rel": "%.3f" % (sim_time - t_ref),
-                     "wall_time": "%.4f" % time.time(), "frame_id": frame_id, "tick_dur_ms": "%.1f" % ((t_end - t_start) * 1000),
+                     "wall_time": "%.4f" % time.time(), "frame_id": frame_id, "tick_dur_ms": "%.1f" % ((t_end - t_start) * 1000), "cam_wait_ms": "%.1f" % cam_wait_ms,
+                     "iter_ms": "%.1f" % ((time.time() - t_start) * 1000),
                      "tick_late_ms": "%.1f" % late_ms, "deadline_miss": miss,
                      "ego_x": "%.3f" % pose.transform.location.x, "ego_y": "%.3f" % pose.transform.location.y,
                      "ego_z": "%.3f" % pose.transform.location.z, "ego_yaw": "%.2f" % pose.transform.rotation.yaw,
@@ -363,7 +367,7 @@ class Run:
                 phase = "run"
                 self.events["run_start"] = {"tick": tick, "sim_time": sim_time, "wall_time": time.time()}
                 next_deadline = time.time()
-            if not self.scn.running:
+            if not self.scn.running and self.scn.end_conditions:
                 self.events["end"] = {"reason": self.scn.end_reason or "scenario_tree_finished", "tick": tick,
                                       "sim_time": sim_time, "t_rel": sim_time - t_ref}
                 break

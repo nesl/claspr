@@ -24,13 +24,15 @@ LEADER_MODEL = 'vehicle.nissan.patrol'
 
 
 class LeaderScenario:
-    def __init__(self, client, world, first_vehicle_distance=30, speed=15, drive_distance=100, max_brake=1.0):
+    def __init__(self, client, world, first_vehicle_distance=30, speed=15, drive_distance=100, max_brake=1.0,
+                 end_conditions=True):
         self.world = world
         CarlaDataProvider.set_client(client)
         CarlaDataProvider.set_world(world)
         self.map = CarlaDataProvider.get_map()
         self.speed, self.drive_distance, self.max_brake = speed, drive_distance, max_brake
         self.dist = first_vehicle_distance
+        self.end_conditions = end_conditions
         self.ego = CarlaDataProvider.request_new_actor(EGO_MODEL, EGO_TRANSFORM, rolename='hero')
         ref = self.map.get_waypoint(EGO_TRANSFORM.location)
         wp, _ = get_waypoint_in_distance(ref, self.dist)
@@ -57,7 +59,10 @@ class LeaderScenario:
         end.add_child(StandStill(self.ego, name="StandStill", duration=1))
         end.add_child(DriveDistance(self.leader, distance=self.drive_distance, name="DriveDistance"))
         seq = py_trees.composites.Sequence("Sequence Behavior")
-        for c in (start, drive, stop, end, ActorDestroy(self.leader)):
+        # end_conditions=False: the leader keeps its WaypointFollower and the run ends on the runner's time limit
+        # (used for the 'static' leader mode, see docs/scenarios_class_c.md)
+        children = (start, drive, stop, end, ActorDestroy(self.leader)) if self.end_conditions else (start, drive)
+        for c in children:
             seq.add_child(c)
         self.sequence, self.end_node = seq, end
         return seq
@@ -77,7 +82,7 @@ class LeaderScenario:
         if self.tree.status != py_trees.common.Status.RUNNING:
             self.running = False
             # which end condition fired
-            for c in self.end_node.children:
+            for c in (self.end_node.children if self.end_conditions else []):
                 if c.status == py_trees.common.Status.SUCCESS:
                     self.end_reason = c.name
         return self.running
