@@ -215,6 +215,7 @@ class SwitchManager:
                     t_rdy = min(now, s.t_load0 + lm / 1000.0) if s.t_load0 is not None else now
                     self.pending.t_ready = max(t_rdy, self.pending.t_request)
                     self.pending.load_ms = (self.pending.t_ready - s.t_load0) * 1000.0 if s.t_load0 is not None else 0.0
+                    self.pending.load_ms = max(self.pending.load_ms, lm)    # blocking backends: measured wall load
         p = self.pending
         if p and p.t_ready is not None:
             if now >= p.t_ready + self.policy.handoff_ms / 1000.0:

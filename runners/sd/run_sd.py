@@ -191,11 +191,12 @@ def main(argv=None):
         return box["fake"](key)
 
     arb, table = build_arbiter(cfg, a.summaries, a.net, factory=factory, out_dir=out, load_scale=dr["load_scale"],
-                               table_overrides=dr["table"])
+                               table_overrides=dr["table"],
+                               extra_meta={"timed": False, "note": "functional dry run, no A6000 lock, latency not for reporting"})
     box["fake"] = fake_factory(table, dr["load_scale"], realtime=True)
     envc = CarlaEnv(cfg, a.carla_host, port)
     meta = {"label": a.label, "net": a.net, "real_backend": real_key, "fake_backends": "all others",
-            "perception": "ground-truth gap stand-in", "carla_port": port, "emulated": True}
+            "perception": "ground-truth gap stand-in", "carla_port": port, "emulated": True, "timed": False}
     json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1)
     try:
         envc.reset()

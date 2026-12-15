@@ -30,6 +30,7 @@ Orin latencies (A6000 x 8, orin access blocked), YOLO11n and SimLingo profiles (
 ## Open questions (ranked)
 See docs/sd_design.md section 9: accuracy objective per phase; p95 vs p90; SimLingo as a rung; single-map re-geometry acceptable; cost model; Qwen grounding in surveil; hold vs drop in EMERGENCY.
 
-## Live dry run
-NOT run. First the 3090 Ti was full (four CARLA servers); when memory freed a CARLA on 2600 started, but the A6000 lock stayed contended by other agents' runs for more than 10 min, so the run was cancelled and CARLA 2600 removed. Command when memory frees (under the lock, after `runners/launch_carla.sh 2600 0`):
-`runners/gpulock.sh python -m runners.sd.run_sd --carla-port 2600 --net wifi --label dry1`
+## Live dry run (functional, timed=false, latency not for reporting)
+Run `results/SD/SD_dry_wifi_dry1_093517` (git-ignored): CARLA Town01 on 2600 (3090 Ti), SB model server yolo11m on the A6000 without the lock (policy: only timed runs lock), all other backends FAKE, ground-truth gap as perception. The full scripted drive completed (exit 0, 490 frames): stages cruise, brake, wait, creep, station, done; phases FOLLOW, EMERGENCY, SURVEIL; switches yolo11m@edge -> yoloworld@edge (warm, 2 ms handoff, prewarmed). Logs written as specified: ticks.csv, arbiter_ticks.csv, arbiter_switches.csv, arbiter_meta.json (timed=false), events.json.
+Found and fixed: the first activation of a blocking TcpBackend reported load_ms 0 (manager clock does not advance during a blocking load); load_ms now takes the backend's measured wall load.
+Pending from the coordinator: switch the profile reader to p90 when w-pf lands total_p90_ms in profiling_rungs.csv (the reader already prefers `total_p90_ms` if the column exists) and replace the A6000 x 8 Orin emulation with `orin_profiling.csv` when it appears on main (reader supports it; neither is on main yet).
