@@ -398,3 +398,42 @@ accounted for by software (unmerged LoRA, naive vision attention, eager executio
 class; the 34 ms figure is plausible for an optimised action-only model-only call. What stays outside
 that number in our pipeline is the CPU preprocessing (JPEG round trip, tiling: about 23 ms), the
 controller, the delay line and the frame phase: end-to-end plan age at actuation is about 120 ms.
+
+## 16. Default build and the commentary (text) ablation
+
+Default configuration of `runners/simlingo/run_cfg.sh`: action-only prompt, merged LoRA, sdpa attention,
+layer-wise `torch.compile`, warm-up of 8 calls, persistent worker thread (used in asynchronous mode).
+Variables passed on the command line override it (`SL_LANG=1 SL_COT=1` text variant, `SL_KV=1` cached
+decode, `SL_ASYNC=1` paced asynchronous world, `SL_MERGE=0 SL_SDPA=0 SL_COMPILE=` eager baseline).
+
+The text (commentary) variant measured once with the same build, route 146, A6000. Stages in ms; tokens
+are generated text tokens (embed = vision tower plus prompt embedding, prefill = first LLM pass and first
+token, decode = remaining tokens, head = driving-query pass):
+
+| variant | mode | model ms mean / p50 / p90 / p99 | embed | prefill | decode | head | tokens | DS (route completion) | plan age at actuation |
+|---|---|---|---|---|---|---|---|---|---|
+| action-only (default) | sync | 34.7 / 33.0 / 40.0 / 42.8 | 20.0 | 0 | 0 | 14.5 | 0 | 100 (100) | n/a |
+| action-only (default) | async, 3 reps | 36.4 to 38.3 mean | 20 | 0 | 0 | 16 | 0 | 100 / 100 / 100 | 123 ms (2.5 frames) |
+| text | sync | 389.5 / 380.3 / 497.3 / 537.7 | 20.5 | 15.8 | 339.0 | 14.2 | 24.1 | 100 (100) | n/a |
+| text + KV cache | sync | 411.5 / 388.9 / 535.9 / 621.5 | 20.1 | 21.8 | 352.0 | 17.5 | 24.0 | 100 (100) | n/a |
+| text | async, persistent worker | 387.4 / 378.9 / 501.4 / 540.0 | 20.3 | 16.4 | 335.4 | 15.2 | 22.7 | 5.0 (24.3) | 653 ms (10.6 frames) |
+| text + KV cache | async, persistent worker | 505.8 / 511.9 / 613.9 / 697.1 | 19.9 | 23.8 | 440.7 | 21.3 | 25.6 | 15.8 (28.8) | 831 ms (14.2 frames) |
+
+(text async runs: one run each; failures are collisions, leaving the lane and "agent blocked".
+Compile warm-up took 40 s for the text build and 175 s with KV cache, which recompiles for every new
+sequence length.)
+
+Reading:
+- The fast build cuts the text variant from 979 ms (eager, section 8) to 390 ms; decode is 339 ms, about
+  14 ms per generated token (about 35 ms per token in the eager build). The text variant is still 11x
+  slower than action-only (34.7 ms) and is dominated by decode, so shortening or dropping the commentary
+  remains the only large lever.
+- The KV cache gives no gain in this build (decode 352 versus 339 ms; the async KV run is slower, 506 ms,
+  and includes recompiles). With layer-wise compilation each generated token costs a fixed pass through 24
+  compiled layers (dispatch bound), so avoiding the recomputation of the prompt does not help; in the
+  eager build the cache did help (decode 864 to 460 ms, section 10).
+- Closed loop, route 146: both variants drive the route with DS 100 in the synchronous world. In the
+  asynchronous world with plans 0.65 to 0.8 s old the text variant fails (DS 5 and 16), the action-only
+  variant with plans 0.12 s old scores DS 100 in three of three reps. For the CoT ablation the cost is
+  therefore (a) 11x model latency and (b) loss of closed-loop performance in a deployment-like world.
+  One run per cell; the accuracy side of the commentary question on other routes is not tested here.
