@@ -20,7 +20,9 @@ The geometry below was chosen by the rebuild (not taken from the prototype) and 
 - World is asynchronous (no client ticks), same CARLA flags as SB.
 - RGB and depth on the same frame: both sensors are spawned in one `apply_batch_sync` with the same
   `sensor_tick`, so their timers start together and they fire on the same server tick. The client pairs
-  callbacks by `image.frame` and only emits complete pairs; frame, timestamp and transform of each sent
+  callbacks by `image.frame` and only emits complete pairs whose `image.frame`, `image.timestamp` and sensor
+  transform are all identical (any other pair is rejected and counted by reason in `run_meta.json`, `events.json`
+  and `summary.json`: `pairing`, `pair_rejects`); frame, timestamp and transform of each sent
   pair are logged and checked (100% identical). Spawning the sensors with separate calls gave zero common
   frames (depth one tick later), and `sensor_tick 0` (render every tick) slowed the server to about 5 ticks/s
   and broke real-time physics, so neither is used. There is no depth-timestamp workaround and no outlier rejection.
@@ -39,3 +41,10 @@ The geometry below was chosen by the rebuild (not taken from the prototype) and 
 - Tiers (all local on flash, A6000): cloud = YOLO11x `.pt`; edge = YOLO11l TensorRT FP16 engine
   built on the A6000 (`runners/sa/build_engine.py`, input 480x640). The device tier (YOLO11n, Orin
   TensorRT) is TODO and waits for real Orin profiling; it is not run.
+
+### Second speed estimator (SA)
+Besides the central-20% depth estimator, `analysis/sa_postprocess.py` computes a ground-contact estimator:
+the bottom-centre pixel (cx, y2) of the matched box is back-projected onto the ground plane z = 0 (road
+height) with the static camera pose and intrinsics, then the same 10-detection sliding-window least-squares
+speed is applied. Columns `est_speed_gc, error_gc, gc_x/y/z` in `speed_est.csv`; `speed_gc` in `summary.json`.
+`python -m analysis.sa_reprocess results/SA` recomputes both from saved runs.

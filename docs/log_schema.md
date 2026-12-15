@@ -110,7 +110,7 @@ to x >= 0.1 m before projecting. Implemented in `runners/geometry.py` (`project_
 | gt_actors.csv | Every actor in every world snapshot (`snap_frame, sim_time, wall, actor_id, type, x,y,z,yaw, vx,vy,vz`), from `world.on_tick`. |
 | server_frames.csv | Per processed frame: server timing (`decode_ms, infer_ms, depth_ms, total_ms`) and `detections` (json: conf, box, `depth_m` median of the central 20% of the box, back-projected world position `wx,wy,wz`), `est_speed_online`. |
 | events.json | `first_detection` (first processed frame with a car detection, conf >= 0.3, IoU >= 0.3 with the GT box), `confirmed_detection` (the frame completing 3 consecutive matched processed frames), each with `dist_centre`, `dist_surface` at capture and at reply, `sim_time`, `frame_id`. |
-| speed_est.csv | Per processed frame after the first detection: `est_speed` (|slope| of per-axis least-squares lines over 10 matched detections), `true_speed`, `error`, `t_since_first_s`, `dist_centre`, estimated and true positions. |
+| speed_est.csv | Per processed frame after the first detection: `est_speed_gc, error_gc, gc_x,gc_y,gc_z` (bottom-centre ground-plane estimator, plane z = 0), `est_speed` (|slope| of per-axis least-squares lines over 10 matched detections), `true_speed`, `error`, `t_since_first_s`, `dist_centre`, estimated and true positions. |
 | summary.json | Detection distances, speed MAE/bias, speed-enforcement deviation, latency stats, send fps, sim/wall ratio. |
 | delays.csv | Header only (network none). |
 | run_meta.json | As above, plus engine build record (TensorRT, CUDA, torch, ultralytics versions). |

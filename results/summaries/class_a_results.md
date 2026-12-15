@@ -88,6 +88,6 @@ where depth often hits the road or background. Both methods are in the tables ab
   overestimates speed by about 7% at every distance. It is smoother at 10-20 m for cloud (0.59 vs 1.00) but
   worse than the depth method between 20 and 50 m (0.7-0.9 vs 0.1-0.25).
 - The bias is a scale error of the plane intersection: the camera is 5 m up, so a 0.3 to 0.4 m mismatch
-  between the box bottom and z = 0 gives about 7%. With the projected GT 3D box (bottom at z = 0.22, the
-  chassis ride height) the same estimator gives 10.4 m/s, so the YOLO box bottom (wheels and shadow) is not
-  at the road plane either. No tuning of the plane height was done.
+  between the box bottom and z = 0 gives about 7%. For reference, the projected GT 3D box has its bottom at z = 0.22 (chassis ride
+  height) and gives 10.4 m/s with the same plane z = 0, i.e. the scale error depends directly on which height
+  the box bottom represents. No tuning of the plane height was done.

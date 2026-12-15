@@ -98,6 +98,7 @@ def main():
                   "settings": str(cl.world_settings)},
         "gpus": {"carla": "device=0 (RTX 3090 Ti)", "model": "index %d (RTX A6000)" % a.model_gpu},
         "host": platform.node(), "python": platform.python_version(), "scenario_config": scn,
+        "pairing": cl.pair_stats, "pair_rejects": cl.pair_rejects,
         "target_bbox_extent_offset": [cl.bbox[0], cl.bbox[1], cl.bbox[2], list(cl.bbox[3])],
     }
     try:

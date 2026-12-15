@@ -86,6 +86,8 @@ def main():
     row("speed bias, bottom-centre ground-plane method (m/s)", lambda s: g(s, "speed_gc", "bias"), 3)
     row("speed estimates per run", lambda s: g(s, "speed", "n_est"), 1)
     row("processed frames matched to GT", lambda s: s.get("n_matched"), 1)
+    row("RGB/depth pairs rejected (frame/timestamp/pose mismatch)", lambda s: g(s, "pairing", "rejected"), 1)
+    row("RGB/depth frames left unpaired", lambda s: g(s, "pairing", "unpaired"), 1)
     row("e2e latency mean (ms)", lambda s: g(s, "latency_e2e_ms", "mean"), 1)
     row("e2e latency p90 (ms)", lambda s: g(s, "latency_e2e_ms", "p90"), 1)
     row("e2e latency p99 (ms)", lambda s: g(s, "latency_e2e_ms", "p99"), 1)

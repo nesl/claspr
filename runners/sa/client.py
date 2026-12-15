@@ -44,7 +44,10 @@ class SAClient:
         self.captured = {}          # sensor frame -> dict
         self.pending = {}           # image.frame -> {rgb, depth} awaiting their partner
         self.pair_lock = threading.Lock()
-        self.pair_stats = {"pairs": 0, "selected": 0, "selected_identical": 0, "unpaired": 0, "errors": 0}
+        self.pair_stats = {"pairs": 0, "selected": 0, "selected_identical": 0, "unpaired": 0, "errors": 0,
+                           "rejected": 0, "reject_frame_mismatch": 0, "reject_timestamp_mismatch": 0,
+                           "reject_pose_mismatch": 0}
+        self.pair_rejects = []      # (frame, reason, rgb_ts, depth_ts)
         self.sent = {}              # sent counter -> dict
         self.frames_dropped = 0
         self.gt = {}                # snapshot frame -> (sim_time, {actor_id: tuple})
@@ -152,8 +155,15 @@ class SAClient:
         bgr, tsr, tfr, fr_r = ent["rgb"]
         draw, tsd, tfd, fr_d = ent["depth"]
         self.pair_stats["pairs"] += 1
+        # a pair is used only if image.frame, image.timestamp and the sensor transform are all identical
+        reason = ("frame" if fr_r != fr_d else "timestamp" if tsr != tsd else "pose" if tfr != tfd else None)
+        if reason is not None:
+            self.pair_stats["rejected"] += 1
+            self.pair_stats["reject_%s_mismatch" % reason] += 1
+            self.pair_rejects.append((frame, reason, tsr, tsd))
+            return
         wall = ent["wall"]
-        same = int(fr_r == fr_d and tsr == tsd and tfr == tfd)
+        same = 1
         self.pair_stats["selected"] += 1
         self.pair_stats["selected_identical"] += same
         self.captured[frame] = {"frame": frame, "capture_sim": tsr, "capture_wall": wall, "sent_id": -1,
@@ -291,6 +301,7 @@ class SAClient:
             time.sleep(0.01)
         self.events["end"] = {"reason": stop_reason, "wall": time.time(), "rel_wall_s": time.time() - self.t0}
         self.events["pairing"] = dict(self.pair_stats)
+        self.events["pair_rejects"] = self.pair_rejects
         self.events["frames"] = {"policy": self.policy, "camera_fps": self.camera_fps,
                                  "captured": len([f for f in self.captured if f >= self.run_start_frame]),
                                  "sent": len(self.sent), "dropped": self.frames_dropped}
