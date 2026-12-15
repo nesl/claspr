@@ -487,7 +487,7 @@ class Run:
             t_pipe.join(timeout=15)
         finally:
             for proc, lf, name in procs:
-                if proc.poll() is not None and not self.error:
+                if proc.poll() not in (None, 0) and not self.error:
                     self.error = "server %s died (rc=%s)" % (name, proc.returncode)
                 try:
                     proc.terminate()
