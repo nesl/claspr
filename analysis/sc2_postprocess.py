@@ -49,9 +49,30 @@ def summarize(rd):
     s["bumper_gap_min"] = min(clean(bg))
     s["collision"] = int(s["bumper_gap_min"] < 0.0)
     s["bumper_gap_mean"] = mean(bg)
-    j = [abs(fnum(r["ego_jerk"])) for r in ticks]
-    s["jerk_mean_abs"], s["jerk_max_abs"] = mean(j), max(clean(j))
-    s["jerk_p99_abs"] = pct(j, 99)
+    import numpy as np
+    from scipy.signal import butter, filtfilt
+    dt = 0.1
+    spd = np.array([fnum(r["ego_speed"]) for r in ticks])
+    j_raw = np.array([fnum(r["ego_jerk"]) for r in ticks])          # from CARLA acceleration: noise-dominated
+    a_api = np.array([fnum(r["ego_accel"]) for r in ticks])
+    bb, aa = butter(2, 1.0 / (0.5 / dt))                             # 1 Hz low-pass
+    j_filt = np.gradient(filtfilt(bb, aa, np.nan_to_num(a_api)), dt)
+    a_fd = np.gradient(spd, dt)
+    j_fd_raw = np.gradient(a_fd, dt)
+    j_fd_filt = np.gradient(filtfilt(bb, aa, a_fd), dt)
+    for nm, arr in (("raw", j_raw), ("filt", j_filt), ("fd_raw", j_fd_raw), ("fd_filt", j_fd_filt)):
+        s["jerk_%s_mean_abs" % nm], s["jerk_%s_max_abs" % nm] = float(np.nanmean(np.abs(arr))), float(np.nanmax(np.abs(arr)))
+    s["jerk_mean_abs"], s["jerk_max_abs"] = s["jerk_raw_mean_abs"], s["jerk_raw_max_abs"]
+    # settled gap error per leader constant-speed phase (first 3 s of each phase dropped)
+    st_ = [fnum(r["sim_time"]) for r in ticks]
+    ph = {p_["phase"]: p_["sim_time"] for p_ in ev.get("phases", [])}
+    order = [p_["phase"] for p_ in ev.get("phases", [])]
+    for name in ("cruise", "hold_low"):
+        if name in ph:
+            nxt = [ph[o] for o in order if ph[o] > ph[name]]
+            t1 = min(nxt) if nxt else float("inf")
+            w = [x for tt, x in zip(st_, ge) if ph[name] + 3.0 <= tt < t1]
+            s["gap_err_%s_mean" % name], s["gap_err_%s_sd" % name], s["gap_err_%s_n" % name] = mean(w), sd(w), len(w)
     sp = [fnum(r["ego_speed"]) for r in ticks]
     s["ego_speed_mean"], s["ego_speed_max"] = mean(sp), max(clean(sp))
     # leader speed tracking vs commanded profile
@@ -105,7 +126,8 @@ def summarize(rd):
 
 
 GROUP = ["placement", "network", "controller"]
-METRICS = ["n_ticks", "gap_err_rms", "gap_err_rms_after10s", "gap_err_settled_mean", "gap_err_settled_sd", "gap_err_abs_max",
+METRICS = ["n_ticks", "gap_err_rms", "gap_err_rms_after10s", "gap_err_settled_mean", "gap_err_settled_sd", "gap_err_cruise_mean", "gap_err_cruise_sd", "gap_err_hold_low_mean", "gap_err_hold_low_sd",
+           "jerk_raw_mean_abs", "jerk_raw_max_abs", "jerk_filt_mean_abs", "jerk_filt_max_abs", "jerk_fd_raw_mean_abs", "jerk_fd_raw_max_abs", "jerk_fd_filt_mean_abs", "jerk_fd_filt_max_abs", "gap_err_abs_max",
            "bumper_gap_min", "collision", "jerk_mean_abs", "jerk_max_abs", "ego_speed_max", "leader_speed_track_rmse",
            "perc_gap_err_mean", "perc_gap_err_abs_mean", "ctrl_rate_legacy_ma15_mean", "frame_rate_hz", "deadline_miss_frac",
            "sim_over_wall", "payload_kb_mean"] + ["lat_%s_%s" % (k, q) for k in

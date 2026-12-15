@@ -50,20 +50,22 @@ def pl(g):
 L = ["# Class C v2 results (headway gap controller, profile leader, JPEG transport)\n",
      "%d runs finished (%d with data). Mean +- sd over reps (n = reps column). Controller `pid`/`mpc` use the constant-time-headway law "
      "(desired gap = 15 m + 1.5 s * v_ego, perceived bumper gap from depth). `ch3_parity_*` = vendored Ch3 path, zlib frames, parity reference only.\n" % (len(runs), len(ok))]
-for ctl in ("pid", "mpc", "ch3_parity_pid", "ch3_parity_mpc"):
+for ctl in ("pid", "pid21", "mpc", "ch3_parity_pid", "ch3_parity_mpc"):
     gs = sorted([g for g in grp if g["controller"] == ctl], key=lambda g: (PLo.index(pl(g)), NET.index(g["network"])))
     if not gs:
         continue
     L.append("\n## %s\n" % ctl)
     L.append("### Gap error (true bumper gap - desired gap, m) and safety\n")
-    L.append("| place | net | n | RMS | RMS after 10 s | settled mean | settled sd | min gap | collisions (runs) |\n|---|---|---|---|---|---|---|---|---|")
+    L.append("| place | net | n | RMS | RMS after 10 s | cruise 10 m/s mean | cruise sd | hold 5 m/s mean | hold sd | min gap | collisions (runs) |\n|---|---|---|---|---|---|---|---|---|---|---|")
     for g in gs:
-        L.append("| %s | %s | %d | %s | %s | %s | %s | %s | %s |" % (pl(g), g["network"], g["reps"], pm(g, "gap_err_rms"), pm(g, "gap_err_rms_after10s"),
-                 pm(g, "gap_err_settled_mean"), pm(g, "gap_err_settled_sd"), pm(g, "bumper_gap_min"), fm(g["collision"] * g["reps"], 0)))
-    L.append("\nSettled = last quarter of the run.\n\n### Jerk (m/s^3, from ego acceleration) and legacy control rate\n")
-    L.append("| place | net | mean abs jerk | max abs jerk | ctrl_rate_legacy (ma15 mean) | ego speed max |\n|---|---|---|---|---|---|")
+        L.append("| %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (pl(g), g["network"], g["reps"], pm(g, "gap_err_rms"), pm(g, "gap_err_rms_after10s"),
+                 pm(g, "gap_err_cruise_mean"), pm(g, "gap_err_cruise_sd"), pm(g, "gap_err_hold_low_mean"), pm(g, "gap_err_hold_low_sd"), pm(g, "bumper_gap_min"), fm(g["collision"] * g["reps"], 0)))
+    L.append("\nSettled gap error is taken per leader constant-speed phase (first 3 s of each phase dropped): cruise = 10 m/s, hold = 5 m/s. The last quarter of the run is NOT used because the leader is still accelerating there.\n\n### Jerk (m/s^3, from ego acceleration) and legacy control rate\n")
+    L.append("Headline = filtered (1 Hz Butterworth low-pass) jerk. Raw jerk from CARLA acceleration is noise-dominated (shown for reference).\n\n| place | net | filtered mean abs | filtered max abs | fd filtered mean / max | raw mean abs (noisy) | raw max abs (noisy) | fd raw mean | ctrl_rate_legacy (ma15) | ego speed max |\n|---|---|---|---|---|---|---|---|---|---|")
     for g in gs:
-        L.append("| %s | %s | %s | %s | %s | %s |" % (pl(g), g["network"], pm(g, "jerk_mean_abs"), pm(g, "jerk_max_abs", 1), pm(g, "ctrl_rate_legacy_ma15_mean"), pm(g, "ego_speed_max")))
+        L.append("| %s | %s | %s | %s | %s / %s | %s | %s | %s | %s | %s |" % (pl(g), g["network"], pm(g, "jerk_filt_mean_abs"), pm(g, "jerk_filt_max_abs", 1),
+                 fm(g["jerk_fd_filt_mean_abs"]), fm(g["jerk_fd_filt_max_abs"], 1), pm(g, "jerk_raw_mean_abs"), pm(g, "jerk_raw_max_abs", 1), fm(g["jerk_fd_raw_mean_abs"]),
+                 pm(g, "ctrl_rate_legacy_ma15_mean"), pm(g, "ego_speed_max")))
     L.append("\n### Capture-to-actuation breakdown (ms, p50 / p90 of per-frame values; mean over reps)\n")
     L.append("| place | net | cap->enc | encode | uplink(local) | net up | decode | server compute | control | net down | downlink(local) | apply wait | total age |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for g in gs:
@@ -81,7 +83,7 @@ def series(rd, col):
     return [fnum(r["t_rel"]) for r in rows], [fnum(r[col]) for r in rows]
 
 
-for ctl in ("pid", "mpc"):
+for ctl in ("pid", "pid21", "mpc"):
     fig, axs = plt.subplots(3, 1, figsize=(9, 9), sharex=True)
     for r in ok:
         if r["controller"] != ctl or r["seed"] != 1000 or r["network"] != "none":
