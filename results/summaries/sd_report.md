@@ -68,3 +68,9 @@ Pending from the coordinator: switch the profile reader to p90 when w-pf lands t
 | SURVEIL | public_cloud | 600 | gdino_base@edge_a6000 421ms | gdino_base@edge_a6000 421ms |
 
 - Second functional dry run (timed=false, no lock): `results/SD/SD_dry_wifi_dryorin_120421` (git-ignored). Real backend = `runners/orin/server_orin.py` with the YOLO11n TensorRT engine on the real Orin, started over ssh by `run_sd --orin` and reached over TCP; others FAKE (the yolo11m engine is not present on the Orin, hence yolo11n). Partial: 240 arbiter ticks, phases FOLLOW 133 / EMERGENCY 26 / SURVEIL 81, 237 frames served, round trip p50 86 ms / p90 91 ms / max 149 ms (includes pickle+zlib of the 800x600 frame and the LAN), real first-activation load 95 ms now logged (load_ms fix works), switch yolo11n@device_orin -> yoloworld@device_orin (fake, warm). The process was stopped by the 600 s timeout during the station stage, so `events.json` was not written for this run.
+
+## Final caveats (Orin dry run)
+- Partial run: stopped by the 600 s timeout during the station stage, so there is no `events.json` for `SD_dry_wifi_dryorin_120421`.
+- The real backend was YOLO11n (TensorRT FP16), not YOLO11m, because the yolo11m engine was not present on the Orin.
+- The measured 86 ms p50 round trip is dominated by pickle+zlib of the 800x600 frame and the client path, not by the model (about 8 ms) or the LAN (0.7 ms ping); it is not a latency figure for reporting (timed=false).
+- No further process is started on the Orin (cc and orin agents use it until 14:45); no more dry runs. SD work is finished unless the H100 or real-Orin inputs change.
