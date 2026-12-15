@@ -253,14 +253,16 @@ class QwenVLBackend(Backend):
                 "note": "800x600 = 480000 px <= max_pixels, so no downscale; resized to multiples of 28"}
 
     def load(self):
+        os.environ.setdefault("VLLM_ENABLE_V1_MULTIPROCESSING", "0")  # in-process engine: manual stepping + torch mem stats
         from transformers import AutoProcessor
         from vllm import LLM, SamplingParams
         hf = "Qwen/Qwen2.5-VL-%s-Instruct" % self.size
         self.processor = AutoProcessor.from_pretrained(hf, min_pixels=28 * 28 * 4, max_pixels=self.max_pixels)
         self.llm = LLM(model=hf, max_model_len=self.max_model_len, gpu_memory_utilization=self.gpu_mem,
                        limit_mm_per_prompt={"image": 1}, dtype="bfloat16", enforce_eager=False,
+                       enable_prefix_caching=False, disable_mm_preprocessor_cache=True,
                        mm_processor_kwargs={"min_pixels": 28 * 28 * 4, "max_pixels": self.max_pixels},
-                       disable_log_stats=False, seed=0)
+                       disable_log_stats=True, seed=0)
         if self.mode == "grounding":
             self.sp = SamplingParams(temperature=0.0, max_tokens=512)
             self.prompt = GROUNDING_PROMPT
@@ -271,38 +273,39 @@ class QwenVLBackend(Backend):
         self.text = self.processor.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
         return self
 
-    def _resized_dims(self, h, w):
-        from qwen_vl_utils import smart_resize  # noqa
-        return smart_resize(h, w, min_pixels=28 * 28 * 4, max_pixels=self.max_pixels)
-
     def detect(self, frame):
+        """Single request through the in-process engine, stepped manually so that
+        preprocess (HF image processor + tokenization inside add_request), prefill (steps until the
+        first output token = TTFT) and decode (remaining steps) are timed separately."""
         from PIL import Image
         h, w = frame.shape[:2]
-        t0 = time.perf_counter()
+        eng = self.llm.llm_engine
+        self._rid = getattr(self, "_rid", 0) + 1
+        rid = "r%d" % self._rid
         img = Image.fromarray(frame)
-        inp = {"prompt": self.text, "multi_modal_data": {"image": img}}
+        t0 = time.perf_counter()
+        eng.add_request(rid, {"prompt": self.text, "multi_modal_data": {"image": img}}, self.sp)
         t1 = time.perf_counter()
-        outs = self.llm.generate([inp], self.sp, use_tqdm=False)
+        t_first = None
+        final = None
+        while eng.has_unfinished_requests():
+            for o in eng.step():
+                if o.request_id != rid:
+                    continue
+                if t_first is None and len(o.outputs[0].token_ids) > 0:
+                    t_first = time.perf_counter()
+                if o.finished:
+                    final = o
         t2 = time.perf_counter()
-        o = outs[0]
-        text = o.outputs[0].text
+        if t_first is None:
+            t_first = t2
+        text = final.outputs[0].text
         self.last_raw = text
-        ntok = len(o.outputs[0].token_ids)
+        ntok = len(final.outputs[0].token_ids)
         self.last_out_tokens = ntok
-        m = getattr(o, "metrics", None)
         tim = {"preprocess_ms": (t1 - t0) * 1000, "model_ms": (t2 - t1) * 1000, "postprocess_ms": 0.0,
-               "out_tokens": ntok, "prompt_tokens": len(o.prompt_token_ids)}
-        if m is not None:
-            # vLLM RequestMetrics (seconds, engine clock)
-            try:
-                arr, first, fin = m.arrival_time, m.first_token_time, m.finished_time
-                sched = m.first_scheduled_time
-                tim["queue_ms"] = (sched - arr) * 1000
-                tim["prefill_ms"] = (first - arr) * 1000          # TTFT incl. image processing in-engine
-                tim["decode_ms"] = (fin - first) * 1000
-                tim["engine_total_ms"] = (fin - arr) * 1000
-            except Exception:
-                pass
+               "prefill_ms": (t_first - t1) * 1000, "decode_ms": (t2 - t_first) * 1000,
+               "out_tokens": ntok, "prompt_tokens": len(final.prompt_token_ids)}
         t3 = time.perf_counter()
         if self.mode == "grounding":
             dets, ok = parse_boxes(text)

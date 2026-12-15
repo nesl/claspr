@@ -1,0 +1,117 @@
+"""Offline profiling of one rung on saved SB frames (run under the A6000 lock, one model per hold).
+
+  flock -x /tmp/claspr_a6000.lock env CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 \
+     <env>/bin/python -m analysis.profiling.run_profile --model gdino_tiny \
+        --frames-dir RUN/frames --gt RUN/gt_frames.csv --out results/summaries/profiling/raw
+
+Pass 1 (accuracy): every frame in --frames-dir (optionally --stride), detections stored.
+Pass 2 (latency):  --lat-n frames sampled evenly, after --warmup calls, batch size 1.
+Writes <out>/<tag>_<model>.csv (per frame, both passes) and <out>/<tag>_<model>.json (run meta).
+"""
+import argparse
+import csv
+import glob
+import json
+import os
+import subprocess
+import time
+
+import cv2
+import numpy as np
+
+
+def gpu_used_mb(idx=None):
+    try:
+        env_idx = os.environ.get("CUDA_VISIBLE_DEVICES", "1").split(",")[0]
+        out = subprocess.check_output(["nvidia-smi", "--query-gpu=index,memory.used", "--format=csv,noheader,nounits"]).decode()
+        for line in out.strip().splitlines():
+            i, m = [x.strip() for x in line.split(",")]
+            if i == (idx if idx is not None else env_idx):
+                return float(m)
+    except Exception:
+        pass
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--frames-dir", required=True)
+    ap.add_argument("--tag", default="run")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--stride", type=int, default=1)
+    ap.add_argument("--lat-n", type=int, default=200)
+    ap.add_argument("--warmup", type=int, default=10)
+    ap.add_argument("--max-frames", type=int, default=0)
+    a = ap.parse_args()
+
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    from runners.fm.backends import make_backend
+
+    files = sorted(glob.glob(os.path.join(a.frames_dir, "cap_*.png")))[::a.stride]
+    if a.max_frames:
+        files = files[:a.max_frames]
+    os.makedirs(a.out, exist_ok=True)
+    be = make_backend(a.model)
+    base_mb = gpu_used_mb()
+    t0 = time.time()
+    be.load()
+    load_s = time.time() - t0
+    after_load_mb = gpu_used_mb()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+    except Exception:
+        pass
+
+    def read(f):
+        return cv2.cvtColor(cv2.imread(f), cv2.COLOR_BGR2RGB)
+
+    # warm-up (also real frames so shapes match)
+    for f in files[:a.warmup]:
+        be.detect(read(f))
+
+    rows = []
+
+    def run(f, phase):
+        fr = read(f)
+        t = time.perf_counter()
+        dets, tim = be.detect(fr)
+        wall = (time.perf_counter() - t) * 1000
+        rows.append({"phase": phase, "cap_idx": int(os.path.basename(f)[4:-4]), "wall_ms": wall,
+                     "timing": json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in tim.items()}),
+                     "detections": json.dumps([{k: (round(v, 2) if isinstance(v, float) else v) for k, v in d.items()} for d in dets]),
+                     "raw": getattr(be, "last_raw", "")})
+
+    for f in files:
+        run(f, "acc")
+    peak_acc_mb = gpu_used_mb()
+    lat_files = [files[i] for i in np.linspace(0, len(files) - 1, min(a.lat_n, len(files))).astype(int)]
+    for f in lat_files:
+        run(f, "lat")
+    peak_torch = None
+    try:
+        import torch
+        if torch.cuda.is_available():
+            peak_torch = torch.cuda.max_memory_allocated() / 2**20
+    except Exception:
+        pass
+    end_mb = gpu_used_mb()
+    path = os.path.join(a.out, "%s_%s" % (a.tag, a.model))
+    with open(path + ".csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    meta = {"model": a.model, "tag": a.tag, "n_frames": len(files), "n_lat": len(lat_files), "warmup": a.warmup,
+            "load_s": load_s, "gpu_used_mb_before": base_mb, "gpu_used_mb_after_load": after_load_mb,
+            "gpu_used_mb_end": end_mb, "gpu_used_mb_after_acc": peak_acc_mb,
+            "torch_peak_alloc_mb": peak_torch, "parse_failures": getattr(be, "parse_failures", None)}
+    meta.update(be.meta())
+    json.dump(meta, open(path + ".json", "w"), indent=1)
+    print(json.dumps(meta))
+
+
+if __name__ == "__main__":
+    main()
