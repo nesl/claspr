@@ -1,0 +1,15 @@
+rung,tier,rep,braked,phantom,first_det_m,brake_rx_m,stop_m,collided,e2e_p50_ms,e2e_p90_ms,pre_p50_ms,model_p50_ms,total_p50_ms,sent,dropped,captured,end_reason,n_processed,gpu_temp_mean_c,power_mean_w
+gdino_tiny,device_orin_real,1,0,,,,,True,703.565,759.795,12.726,694.451,731.680,181,1329,1511,timeout,181,55.310,35.610
+gdino_tiny,device_orin_real,2,0,,,,,True,719.036,756.890,12.854,706.061,744.582,180,1330,1511,timeout,180,57.880,36.299
+gdino_tiny,device_orin_real,3,0,,,,,True,587.778,762.933,8.494,581.247,615.379,194,1316,1511,timeout,194,59.020,36.761
+qwen3b_decision,device_orin_real,1,0,,,,,True,492.923,494.656,42.108,461.588,524.354,43,222,266,passed_obstacle,43,57.080,44.048
+qwen3b_decision,device_orin_real,2,0,,,,,True,505.868,508.344,42.229,462.016,525.517,247,1263,1511,timeout,247,60.230,44.359
+qwen3b_decision,device_orin_real,3,0,,,,,True,508.781,516.844,42.580,462.367,526.128,243,1267,1511,timeout,243,61.740,43.343
+yoloworld,device_orin_real,1,1,False,141.730,135.184,117.749,False,78.074,79.777,1.910,51.485,76.328,39,59,99,stopped,39,48.270,26.170
+yoloworld,device_orin_real,2,1,False,144.347,140.818,119.533,False,73.562,75.568,1.981,47.938,72.244,38,56,95,stopped,38,48.380,23.333
+yoloworld,device_orin_real,3,1,False,143.852,138.016,120.364,False,78.371,80.267,1.924,51.371,76.772,43,52,96,stopped,43,49.120,26.626
+gdino_tiny,edge_a6000,1,1,,181.575,172.232,154.774,False,178.495,188.478,34.311,124.740,178.074,19,55,75,stopped,19,,
+gdino_tiny,edge_a6000,2,1,,184.758,175.141,157.789,False,183.283,190.236,35.064,127.389,182.879,18,54,73,stopped,18,,
+qwen3b_grounding,edge_a6000,1,0,,,,,True,2164.757,2579.977,9.195,2127.563,2164.277,65,1444,1510,timeout,65,,
+yoloworld,edge_a6000,1,1,,136.225,131.189,113.577,False,31.745,32.826,1.429,11.569,31.428,70,29,100,stopped,70,,
+yoloworld,edge_a6000,2,1,,138.882,134.053,116.447,False,32.336,36.163,1.532,11.561,31.846,67,30,98,stopped,67,,

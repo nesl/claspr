@@ -1,0 +1,24 @@
+# FM rungs on the real Orin (device tier) in SB, vs edge A6000
+
+Real Orin: AGX Orin dev kit, L4T R36.5, TensorRT 10.3, torch 2.11, vLLM 0.20, MAXN; rungs served by `runners/orin/service.py` (same per-frame logic as runners/fm/server.py: 13 ms parity sleep, ROI 300-500, conf 0.3, time_window k=2 W=0.5 s on capture time) with CARLA (3090 Ti, port 2500) and the client on flash; flash<->Orin RTT 0.6 ms. 40 mph car (tesla model3 obstacle), audi.tt, latest_only, 10 fps, warm-up 10, no network, 3 reps (seeds 1001-1003), label fm1, per-run cap 150 s, `emulated=false`. Precisions: YOLO-World yolov8x-worldv2 fp32 (torch), Grounding DINO tiny fp32 (HF), Qwen2.5-VL-3B decision vLLM bf16 (no quantisation). No retries needed. Edge rows = sb agent's fm1 runs (A6000, results in fm_rungs_sb), the Orin rows are on the same scenario version. Per-run values: results/summaries/orin_fm_sb_runs.csv; raw run summaries: results/summaries/orin_fm_sb_runs/.
+Distances in m before the obstacle; braked = fraction of runs where the brake command arrived; collided = collision with the obstacle; e2e = model-based (clocks of flash and Orin not synchronised: delay-line + server total + transfer, see runners/orin/clockfix.py). phantom = fraction of braked runs whose firing frames contain no detection matching the projected GT box (IoU>=0.3, offline from server_frames.csv + gt_frames.csv; analysis/phantom.py is not on main yet; phantom is only available for the Orin runs because the edge runs did not save frames). total_p50 includes the 13 ms parity sleep. gpu_temp/power: tegrastats of the whole server process during the run (power = rail sum).
+
+| rung             | tier             |   n |   braked |   phantom |   first_det_m |   brake_rx_m |   stop_m |   collided |   e2e_p50_ms |   pre_p50 |   model_p50 |   total_p50 |   sent |   dropped |   gpu_temp |   power_w |
+|:-----------------|:-----------------|----:|---------:|----------:|--------------:|-------------:|---------:|-----------:|-------------:|----------:|------------:|------------:|-------:|----------:|-----------:|----------:|
+| gdino_tiny       | device_orin_real |   3 |      0.0 |     nan   |         nan   |        nan   |    nan   |        1.0 |        670.1 |      11.4 |       660.6 |       697.2 |  185.0 |    1325.0 |       57.4 |      36.2 |
+| gdino_tiny       | edge_a6000       |   2 |      1.0 |     nan   |         183.2 |        173.7 |    156.3 |        0.0 |        180.9 |      34.7 |       126.1 |       180.5 |   18.5 |      54.5 |      nan   |     nan   |
+| qwen3b_decision  | device_orin_real |   3 |      0.0 |     nan   |         nan   |        nan   |    nan   |        1.0 |        502.5 |      42.3 |       462.0 |       525.3 |  177.7 |     917.3 |       59.7 |      43.9 |
+| qwen3b_grounding | edge_a6000       |   1 |      0.0 |     nan   |         nan   |        nan   |    nan   |        1.0 |       2164.8 |       9.2 |      2127.6 |      2164.3 |   65.0 |    1444.0 |      nan   |     nan   |
+| yoloworld        | device_orin_real |   3 |      1.0 |       0.0 |         143.3 |        138.0 |    119.2 |        0.0 |         76.7 |       1.9 |        50.3 |        75.1 |   40.0 |      55.7 |       48.6 |      25.4 |
+| yoloworld        | edge_a6000       |   2 |      1.0 |     nan   |         137.6 |        132.6 |    115.0 |        0.0 |         32.0 |       1.5 |        11.6 |        31.6 |   68.5 |      29.5 |      nan   |     nan   |
+
+## What happens when the rung is slower than the trigger window
+
+| rung (Orin) | server total p50 | braked | collision | what happens |
+|---|---|---|---|---|
+| YOLO-World x | 75 ms | 3/3 | 0/3 | brakes at first detection: 141-144 m, brake received 135-141 m, stop 118-120 m (A6000: 138 / 133 / 115 m); no phantom brake |
+| Grounding DINO tiny | 697 ms (A6000 180 ms) | 0/3 | 3/3 | sees the obstacle at 179-192 m (first hit) and keeps hitting (47 to 171 hit frames), but hits are about 0.7 s apart, never 2 within 0.5 s, so the trigger never fires; the car drives into the obstacle; runs end at the 150 s cap |
+| Qwen2.5-VL-3B decision | 525 ms (A6000 about 174 ms in profiling) | 0/3 | 3/3 | "yes" only for 1 to 3 frames in the last 44-51 m, again never two within 0.5 s; collision; (run 1 ended "passed_obstacle", runs 2-3 at the cap) |
+
+Counterfactual (offline, same server logs, trigger only; not an actual brake): with a window of W = 1.0 s (k=2) the trigger would have fired at 163-178 m before the obstacle for Grounding DINO (3/3), at 38.3 / 38.9 m for Qwen decision in 2 of 3 runs (1 run has a single hit frame: never), and at 137-140 m for YOLO-World (as with 0.5 s). At 40 mph (17.9 m/s) 38 m leaves about 2 s, enough for the Ch3 brake only if the actuation delay is below roughly 1 s.
+Frame load: Orin Grounding DINO processes about 1.2 frames/s of the 10 fps stream (latest_only drops the rest: 1325 of 1510 frames dropped per run), Qwen decision about 1.9 frames/s.
