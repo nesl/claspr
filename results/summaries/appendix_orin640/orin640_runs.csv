@@ -1,0 +1,9 @@
+run,placement,gap_err_rms,min_gap,frames,frames_with_det,perc_gap_err_mean,perc_gap_err_abs,jerk_filt_mean
+dev_first_run dd (stalled),device/device,53.58,23.4,322,100,4.57,4.99,5.5
+dev_first_run dc,device/cloud,4.67,25.8,324,227,-0.33,0.5,9.3
+repeat dc_none_sort_r0,device/cloud,3.85,25.8,325,228,0.03,0.31,7.3
+repeat dc_none_sort_r1,device/cloud,3.74,25.8,325,244,-0.05,0.23,7.5
+repeat dc_none_sort_r2,device/cloud,4.75,25.0,325,225,0.36,0.58,9.5
+repeat dd_none_sort_r0,device/device,4.52,25.9,325,219,-0.04,0.19,9.5
+repeat dd_none_sort_r1,device/device,4.5,25.9,325,213,0.2,0.34,6.8
+repeat dd_none_sort_r2,device/device,4.73,21.8,325,260,0.13,0.31,7.3
