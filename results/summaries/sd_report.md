@@ -29,3 +29,7 @@ Orin latencies (A6000 x 8, orin access blocked), YOLO11n and SimLingo profiles (
 
 ## Open questions (ranked)
 See docs/sd_design.md section 9: accuracy objective per phase; p95 vs p90; SimLingo as a rung; single-map re-geometry acceptable; cost model; Qwen grounding in surveil; hold vs drop in EMERGENCY.
+
+## Live dry run
+NOT run. The 3090 Ti holds four CARLA servers (2100/2200/2300/2400, 21.8 of 24.5 GB used); a fifth on port 2600 would not fit and could OOM the others. Command when memory frees (under the lock, after `runners/launch_carla.sh 2600 0`):
+`runners/gpulock.sh python -m runners.sd.run_sd --carla-port 2600 --net wifi --label dry1`
