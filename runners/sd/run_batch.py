@@ -8,7 +8,9 @@ Validation without GPU/CARLA/Orin (kinematic env, fake backends with rung-depend
 Episodes are ordered rep-major with the policy order rotated per rep so slow drift (thermal, load) hits all policies alike.
 """
 import argparse
+import contextlib
 import csv
+import fcntl
 import json
 import os
 import subprocess
@@ -26,6 +28,23 @@ from runners.sd.policies import make_policy
 
 POLICIES = ["arbiter", "always_edge", "always_device", "static_phase"]
 DET_RANGE_M = {"yolo11n": 70.0, "yolo11m": 85.0, "yolo11x": 95.0, "yoloworld": 100.0, "gdino_tiny": 150.0}
+
+
+@contextlib.contextmanager
+def a6000_lock(enabled, path="/tmp/claspr_a6000.lock"):
+    """Exclusive lock (same file as `flock -x /tmp/claspr_a6000.lock`), held per episode / per server start."""
+    if not enabled:
+        yield
+        return
+    fh = open(path, "w")
+    t0 = time.time()
+    fcntl.flock(fh, fcntl.LOCK_EX)
+    print("lock acquired after %.0f s" % (time.time() - t0), flush=True)
+    try:
+        yield
+    finally:
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        fh.close()
 
 
 def git_info():
@@ -90,6 +109,7 @@ def main(argv=None):
     ap.add_argument("--summaries", default=None)
     ap.add_argument("--label", default="batch")
     ap.add_argument("--no-device", action="store_true", help="disable device_orin (no Orin access): edge-only functional check")
+    ap.add_argument("--lock-per-episode", action="store_true", help="take the A6000 lock per episode (and for server start) instead of an external flock")
     ap.add_argument("--no-timed", action="store_true", help="mark episodes timed=false (functional)")
     a = ap.parse_args(argv)
     assert a.live != a.fake, "choose --live or --fake"
@@ -102,7 +122,8 @@ def main(argv=None):
     os.makedirs(batch, exist_ok=True)
     procs = []
     if a.live:
-        procs = start_edge_servers(tcfg["live"], batch)
+        with a6000_lock(a.lock_per_episode):
+            procs = start_edge_servers(tcfg["live"], batch)
     summary = []
     fields = None
     try:
@@ -166,9 +187,11 @@ def main(argv=None):
                     "t_start": time.time()}
             json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1)
             try:
-                env.reset()
-                arb.warm_start(0.0)
-                run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True)
+                with a6000_lock(a.lock_per_episode):
+                    meta["t_lock"] = time.time()
+                    env.reset()
+                    arb.warm_start(0.0)
+                    run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True)
             finally:
                 arb.mgr.close()
                 if a.live:
