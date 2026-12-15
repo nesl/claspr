@@ -176,6 +176,7 @@ def main():
     ap.add_argument("--stop-after", default=None, help="HH:MM local time: stop starting runs after this")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval", "fm"])
+    ap.add_argument("--yield-s", type=float, default=0.0, help="sleep after each run (lock released) so other tracks can take the lock")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--exec-one", default=None)
     ap.add_argument("--state", default="/tmp/claspr_t1_carla_state.json")
@@ -218,6 +219,8 @@ def main():
             print("%s [%d/%d] %s attempt %d rc=%d %.0fs %s" % (time.strftime("%H:%M:%S"), i + 1, len(runs), rid,
                                                                attempt, rc, time.time() - t0,
                                                                "OK" if good else "FAIL"), flush=True)
+            if a.yield_s:
+                time.sleep(a.yield_s)
             if good:
                 ok = True
                 break
