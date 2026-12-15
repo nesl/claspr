@@ -5,6 +5,8 @@ import os
 
 import numpy as np
 
+from runners.route import along_dist
+
 MPH = 0.44704
 
 
@@ -33,7 +35,6 @@ def postprocess(out, scn, video_every=5):
     delays = _read(os.path.join(out, "delays.csv"))
     ev = json.load(open(os.path.join(out, "client_events.json")))
     meta = json.load(open(os.path.join(out, "run_meta.json"))) if os.path.exists(os.path.join(out, "run_meta.json")) else {}
-    obs_y = scn["obstacle"]["spawn"]["y"]
     down = {}
     for d in delays:
         if d["direction"] == "down" and str(d["msg_id"]).lstrip("-").isdigit():   # acks are logged as ack<id>
@@ -63,20 +64,20 @@ def postprocess(out, scn, video_every=5):
             events["first_detection"] = {"frame_id": fd, "capture_y": _f(frames[fd]["capture_y"]),
                                          "capture_wall": _f(frames[fd]["capture_wall"]),
                                          "capture_sim": _f(frames[fd]["capture_sim"]),
-                                         "distance_m": _f(frames[fd]["capture_y"]) - obs_y,
+                                         "distance_m": along_dist(scn, _f(frames[fd]["capture_x"]), _f(frames[fd]["capture_y"])),
                                          "detections": json.loads(srv[fd]["detections"]) if fd in srv else None}
             summary["first_detection_distance_m"] = events["first_detection"]["distance_m"]
-        events["brake_received"] = {**br, "distance_m": br["y"] - obs_y,
+        events["brake_received"] = {**br, "distance_m": along_dist(scn, br["x"], br["y"]),
                                     "e2e_latency_ms": (br["rel_time"] - _f(fr["send_rel"])) * 1000.0,
                                     "e2e_raw_ms": (br["t_server_reply_recv"] - _f(fr["send_wall"])) * 1000.0,
                                     "net_delay_down_ms": down.get(trig, 0.0)}
-        summary["brake_received_distance_m"] = br["y"] - obs_y
+        summary["brake_received_distance_m"] = events["brake_received"]["distance_m"]
         summary["e2e_latency_ms_trigger"] = events["brake_received"]["e2e_latency_ms"]
         summary["server_processing_ms_trigger"] = br.get("server_processing_time", 0) * 1000.0
         summary["speed_mph_at_trigger"] = _f(fr["speed_mph"])
     if "stopped" in ev:
-        events["stopped"] = {**ev["stopped"], "distance_m": ev["stopped"]["y"] - obs_y}
-        summary["stop_distance_m"] = ev["stopped"]["y"] - obs_y
+        events["stopped"] = {**ev["stopped"], "distance_m": along_dist(scn, ev["stopped"]["x"], ev["stopped"]["y"])}
+        summary["stop_distance_m"] = events["stopped"]["distance_m"]
     # ---- time-based metrics (independent of ego speed differences) -------
     fev = ev.get("frames", {})
     summary.update({"send_policy": fev.get("policy"), "camera_fps": fev.get("camera_fps"),

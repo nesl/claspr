@@ -1,0 +1,60 @@
+# SB_long: Class B with the obstacle about 400 m ahead (SB: about 222 m) so range-limited rungs are not censored.
+# Everything but the map and the spawn geometry is copied from SB.yaml. Town05 has no straight lane longer than ~175 m;
+# Town06 is not in the CARLA image (AdditionalMaps absent). Town04 road 49, lane 4 (the N-S highway, lane centre
+# (-9.92, -218.13), heading 89.78 deg) is straight to within 0.5 m for 450 m (crosses one flat highway junction near
+# 300 m; no steering needed). The ego spawns at the lane start; the obstacle is placed 400.0 m ahead along the
+# straight line of the ego heading (route.yaw = that heading), with SB's relative pose: 0.72 m to the right of the
+# ego line and yaw +90 deg relative to the ego (side-on to the camera, as in SB: yaw 0 vs ego yaw -90).
+# Distances are measured along the route (runners/route.py): projection of (obstacle - ego) on the heading, origin to origin.
+name: SB_long
+description: Ego approaches a static obstacle 400 m ahead on a straight Town04 highway lane; same detector, trigger and brake as SB.
+carla: {map: Town04, weather: {cloudiness: 0, precipitation: 0, wind: 0, sun_altitude: 75, sun_azimuth: 0}}
+timing: async            # async | sync_wallclock (see configs/carla/epic_headless.yaml)
+ego:
+  blueprint: audi.tt     # also carlamotors.carlacola (truck), kawasaki.ninja (motorbike)
+  spawn: {x: -9.917694, y: -218.130997, z: 0.60, yaw: 89.749663}
+  # SB forces the speed once y < 90 and the ego spawns at y = 100 + 2.09 (audi.tt bbox.extent.x): 12.09 m travelled; same distance here
+  speed_force: {when_travelled_m: 12.09, speed_mph: [20, 40, 60]}   # set_target_velocity once, then PID hold
+  throttle_pid: {kp: 0.6, deadband_mps: 1.0, deadband_throttle: 0.4}
+obstacle:
+  car: vehicle.tesla.model3
+  person: walker.pedestrian.0001
+  bike: vehicle.kawasaki.ninja
+  spawn: {x: -8.890014, y: 181.868331, z: 0.10, yaw: 179.749663}
+  physics: false
+route: {yaw: 89.749663, initial_distance_m: 400.0}
+camera:
+  type: rgb
+  width: 800
+  height: 600
+  fov: 60
+  fps: 10                 # sensor rate (sensor_tick = 1/fps); Ch3 client sent about 11 fps
+  pose: {x: 2.5, y: 0.0, z: 1.8, pitch: -10}
+detector:
+  classes: [car, motorcycle, bicycle, person]
+  roi_center_x_px: [300, 500]
+  conf: 0.3
+  trigger: time_window           # time_window | frames_3 (Ch3 parity: 3 consecutive positive frames)
+  k: 2                           # positive detections needed (frames_3 uses k=3)
+  window_s: 0.5                  # sliding window on frame CAPTURE wall time (time_window only)
+  server_extra_delay_ms: 13      # Ch3 server sleep(0.013); kept for parity
+  warmup_calls: 10               # inference calls before the run starts; excluded from metrics (Ch3: 0)
+client:
+  # latest_only: at most one frame in flight (next frame sent on the ack of the previous one);
+  #              frames captured meanwhile are dropped except the newest.  CLASPR default.
+  # fifo_all:    send every frame in order, Ch3 behaviour (10-slot queue, new frames dropped when full).
+  send_policy: latest_only
+brake:
+  audi.tt:               {target_decel: 7.0, max_decel: 7.3, kp: 0.2,  max_ramp: 0.05}
+  carlamotors.carlacola: {target_decel: 3.0, max_decel: 3.0, kp: 0.45, max_ramp: 0.15}
+  kawasaki.ninja:        {target_decel: 6.0, max_decel: 6.0, kp: 0.2,  max_ramp: 0.05}
+stop_speed_mps: 0.1
+frame_queue: 10
+video_every_n_frames: 5
+# Ch3 reference configuration used for the E0 cross-check
+e0_cross_check:
+  speed_mph: 40
+  obstacle: car
+  roles:
+    cloud:  {model: yolo11x, format: pt}
+    device: {model: yolo11m, format: pt}

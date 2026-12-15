@@ -20,6 +20,7 @@ import carla
 import numpy as np
 
 from runners import geometry as geo
+from runners.route import along_dist, speed_force_due
 from runners.framing import pack, recv_msg, send_msg, unpack
 from runners.netdelay import DelayedPipe, DelayLog, DelayTrace
 
@@ -81,9 +82,10 @@ class SBClient:
         bbox_x = dummy.bounding_box.extent.x
         dummy.destroy()
         e = scn["ego"]["spawn"]
+        e_y = 100.0 + bbox_x if "y_from" in e else e["y"]      # SB: y from the bbox; route scenarios give y explicitly
         self.ego = self.world.spawn_actor(
             lib.find("vehicle." + self.veh_name),
-            carla.Transform(carla.Location(x=e["x"], y=100.0 + bbox_x, z=e["z"]), carla.Rotation(yaw=e["yaw"])))
+            carla.Transform(carla.Location(x=e["x"], y=e_y, z=e["z"]), carla.Rotation(yaw=e["yaw"])))
         self.ego.set_autopilot(False)
         o = scn["obstacle"]
         obp = lib.filter(o[self.args.obstacle])[0]
@@ -319,7 +321,7 @@ class SBClient:
                 self.min_gap = gap_now
 
             if not self.brake_engaged:
-                if loc.y < self.scn["ego"]["speed_force"]["when_y_below"] and not self.speed_forced:
+                if not self.speed_forced and speed_force_due(self.scn, loc.x, loc.y):
                     yaw = self.ego.get_transform().rotation.yaw
                     f = carla.Rotation(yaw=yaw).get_forward_vector()
                     self.ego.set_target_velocity(carla.Vector3D(f.x * self.speed_mps, f.y * self.speed_mps,
@@ -356,7 +358,7 @@ class SBClient:
                                               "sim_time": self.world.get_snapshot().timestamp.elapsed_seconds}
                     stop_reason = "stopped"
                     break
-            elif loc.y < self.obstacle_y - 20.0:
+            elif along_dist(self.scn, loc.x, loc.y) < -20.0:
                 stop_reason = "passed_obstacle"
                 break
 
@@ -422,6 +424,9 @@ class SBClient:
                                  "captured": self.frames_captured, "sent": self.frame_counter,
                                  "dropped": self.frames_dropped}
         self.events["run_wall_start"] = self.t0
+        self.events["obstacle"] = {"type": self.obstacle.type_id, "x": self.ob_tf.location.x, "y": self.ob_tf.location.y,
+                                   "z": self.ob_tf.location.z, "yaw": self.ob_tf.rotation.yaw,
+                                   "bb_loc": self.ob_bb_loc, "bb_ext": self.ob_bb_ext}
         return stop_reason
 
     def _write_gt(self):
