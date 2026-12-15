@@ -1,0 +1,113 @@
+"""Class C v2 report: python -m analysis.sc2_report results/SC  -> results/summaries/class_c_v2_results.md (+csv, figs)."""
+import csv
+import glob
+import json
+import math
+import os
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+from analysis.sc2_postprocess import GROUP, aggregate, fnum, read_csv
+
+root = sys.argv[1] if len(sys.argv) > 1 else "results/SC"
+out = "results/summaries"
+figd = os.path.join(out, "class_c_v2_figs")
+os.makedirs(figd, exist_ok=True)
+runs = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(root, "v2_*", "summary.json")))]
+ok = [r for r in runs if r.get("gap_err_rms") is not None]
+grp = aggregate(ok)
+with open(os.path.join(out, "class_c_v2_groups.csv"), "w", newline="") as f:
+    keys = sorted({k for g in grp for k in g})
+    w = csv.DictWriter(f, fieldnames=keys)
+    w.writeheader()
+    w.writerows(grp)
+with open(os.path.join(out, "class_c_v2_runs.csv"), "w", newline="") as f:
+    keys = sorted({k for g in ok for k in g})
+    w = csv.DictWriter(f, fieldnames=keys)
+    w.writeheader()
+    w.writerows(ok)
+
+
+def fm(x, d=2):
+    return "-" if x is None or (isinstance(x, float) and math.isnan(x)) else ("%.*f" % (d, x))
+
+
+def pm(g, k, d=2):
+    return "%s +- %s" % (fm(g.get(k), d), fm(g.get(k + "_sd"), d))
+
+
+NET = ["none", "wifi", "5g"]
+PLo = ["dd", "cc", "dc", "cd"]
+
+
+def pl(g):
+    return {"device/device": "dd", "cloud/cloud": "cc", "device/cloud": "dc", "cloud/device": "cd"}[g["placement"]]
+
+
+L = ["# Class C v2 results (headway gap controller, profile leader, JPEG transport)\n",
+     "%d runs finished (%d with data). Mean +- sd over reps (n = reps column). Controller `pid`/`mpc` use the constant-time-headway law "
+     "(desired gap = 15 m + 1.5 s * v_ego, perceived bumper gap from depth). `ch3_parity_*` = vendored Ch3 path, zlib frames, parity reference only.\n" % (len(runs), len(ok))]
+for ctl in ("pid", "mpc", "ch3_parity_pid", "ch3_parity_mpc"):
+    gs = sorted([g for g in grp if g["controller"] == ctl], key=lambda g: (PLo.index(pl(g)), NET.index(g["network"])))
+    if not gs:
+        continue
+    L.append("\n## %s\n" % ctl)
+    L.append("### Gap error (true bumper gap - desired gap, m) and safety\n")
+    L.append("| place | net | n | RMS | RMS after 10 s | settled mean | settled sd | min gap | collisions (runs) |\n|---|---|---|---|---|---|---|---|---|")
+    for g in gs:
+        L.append("| %s | %s | %d | %s | %s | %s | %s | %s | %s |" % (pl(g), g["network"], g["reps"], pm(g, "gap_err_rms"), pm(g, "gap_err_rms_after10s"),
+                 pm(g, "gap_err_settled_mean"), pm(g, "gap_err_settled_sd"), pm(g, "bumper_gap_min"), fm(g["collision"] * g["reps"], 0)))
+    L.append("\nSettled = last quarter of the run.\n\n### Jerk (m/s^3, from ego acceleration) and legacy control rate\n")
+    L.append("| place | net | mean abs jerk | max abs jerk | ctrl_rate_legacy (ma15 mean) | ego speed max |\n|---|---|---|---|---|---|")
+    for g in gs:
+        L.append("| %s | %s | %s | %s | %s | %s |" % (pl(g), g["network"], pm(g, "jerk_mean_abs"), pm(g, "jerk_max_abs", 1), pm(g, "ctrl_rate_legacy_ma15_mean"), pm(g, "ego_speed_max")))
+    L.append("\n### Capture-to-actuation breakdown (ms, p50 / p90 of per-frame values; mean over reps)\n")
+    L.append("| place | net | cap->enc | encode | uplink(local) | net up | decode | server compute | control | net down | downlink(local) | apply wait | total age |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for g in gs:
+        c = ["%s / %s" % (fm(g["lat_%s_p50" % k], 0), fm(g["lat_%s_p90" % k], 0)) for k in
+             ("cap2enc", "encode", "uplink_local", "net_up", "decode", "server_compute", "control", "net_down", "downlink_local", "apply_wait", "age")]
+        L.append("| %s | %s | %s |" % (pl(g), g["network"], " | ".join(c)))
+    L.append("\n### Perception error (perceived bumper gap - true bumper gap at capture, m), frame rate\n")
+    L.append("| place | net | mean err | mean abs err | frame rate Hz | payload KB |\n|---|---|---|---|---|---|")
+    for g in gs:
+        L.append("| %s | %s | %s | %s | %s | %s |" % (pl(g), g["network"], pm(g, "perc_gap_err_mean"), pm(g, "perc_gap_err_abs_mean"), fm(g["frame_rate_hz"], 1), fm(g["payload_kb_mean"], 0)))
+
+# figures
+def series(rd, col):
+    rows = [r for r in read_csv(os.path.join(rd, "ticks.csv")) if r["phase"] == "run"]
+    return [fnum(r["t_rel"]) for r in rows], [fnum(r[col]) for r in rows]
+
+
+for ctl in ("pid", "mpc"):
+    fig, axs = plt.subplots(3, 1, figsize=(9, 9), sharex=True)
+    for r in ok:
+        if r["controller"] != ctl or r["seed"] != 1000 or r["network"] != "none":
+            continue
+        t, e = series(r["run_dir"], "gap_err_true")
+        axs[0].plot(t, e, label=r["placement"])
+        t, v = series(r["run_dir"], "ego_speed")
+        axs[1].plot(t, v)
+        t, j = series(r["run_dir"], "ego_jerk")
+        axs[2].plot(t, j, lw=0.6)
+        if r["placement"] == "cloud/cloud":
+            t, lv = series(r["run_dir"], "tgt_speed")
+            axs[1].plot(t, lv, "k--", label="leader")
+    axs[0].set_ylabel("gap error (m)"); axs[1].set_ylabel("ego speed (m/s)"); axs[2].set_ylabel("jerk (m/s^3)"); axs[2].set_xlabel("t (s)")
+    axs[0].legend(); axs[1].legend(); axs[0].set_title("%s, network none, rep 0" % ctl)
+    fig.savefig(os.path.join(figd, "timeseries_%s.png" % ctl), dpi=110, bbox_inches="tight")
+    plt.close(fig)
+    fig, ax = plt.subplots(figsize=(8, 4))
+    for k, g in enumerate([g for g in grp if g["controller"] == ctl]):
+        ax.bar(k, g["gap_err_rms"], yerr=g["gap_err_rms_sd"])
+    ax.set_xticks(range(len([g for g in grp if g["controller"] == ctl])))
+    ax.set_xticklabels(["%s/%s" % (pl(g), g["network"]) for g in grp if g["controller"] == ctl], rotation=60)
+    ax.set_ylabel("gap error RMS (m)"); ax.set_title(ctl)
+    fig.savefig(os.path.join(figd, "gap_rms_%s.png" % ctl), dpi=110, bbox_inches="tight")
+    plt.close(fig)
+L.append("\nFigures: `class_c_v2_figs/` (timeseries_pid/mpc.png: gap error, speed, jerk for rep 0 network none; gap_rms_*.png).\n")
+L.append("\n## What looks wrong\n\n<!--ANOMALIES-->\n")
+open(os.path.join(out, "class_c_v2_results.md"), "w").write("\n".join(L))
+print("ok", len(ok))
