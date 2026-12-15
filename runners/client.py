@@ -86,7 +86,10 @@ class SBClient:
         self.ego = self.world.spawn_actor(
             lib.find("vehicle." + self.veh_name),
             carla.Transform(carla.Location(x=e["x"], y=e_y, z=e["z"]), carla.Rotation(yaw=e["yaw"])))
-        self.ego.set_autopilot(False)
+        if scn.get("route"):
+            self.ego.set_autopilot(False, self.args.carla_port + 6000)    # own traffic-manager port: 8000 is shared with other runs
+        else:
+            self.ego.set_autopilot(False)
         o = scn["obstacle"]
         obp = lib.filter(o[self.args.obstacle])[0]
         if obp.has_attribute("color"):
