@@ -51,7 +51,7 @@ def summarize(run_dir):
     ev = json.load(open(os.path.join(run_dir, "events.json")))
     meta = json.load(open(os.path.join(run_dir, "run_meta.json")))
     n = len(ticks)
-    s = {"run_id": meta["run_id"], "tier": meta["tier"], "emulated": meta["emulated"], "seed": meta["seed"],
+    s = {"run_dir": run_dir, "run_id": meta["run_id"], "tier": meta["tier"], "emulated": meta["emulated"], "seed": meta["seed"],
          "tracker": meta["config"]["tracker"], "controller": meta["config"]["controller"],
          "detector": os.path.basename(meta["config"]["detector_weights"]).replace(".pt", ""),
          "perception": meta["config"]["perception"], "control": meta["config"]["control"],
