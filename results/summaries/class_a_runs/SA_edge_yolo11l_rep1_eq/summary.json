@@ -1,0 +1,117 @@
+{
+ "run_id": "SA_edge_yolo11l_rep1_eq",
+ "tier": "edge",
+ "rep": 1,
+ "end_reason": "reached_end_distance",
+ "speed": {
+  "n_est": 35,
+  "mae": 0.3093818067601523,
+  "bias": 0.09200230379271639,
+  "rmse": 0.7169113667585948
+ },
+ "speed_gc": {
+  "n_est": 35,
+  "mae": 0.7525173839492496,
+  "bias": 0.7525173839492496,
+  "rmse": 0.8285862593117906
+ },
+ "first_detection": {
+  "dist_centre": 57.13149752074709,
+  "dist_surface": 55.27009580262495,
+  "dist_centre_at_reply": 56.18494112638996,
+  "dist_surface_at_reply": 54.32324116336425,
+  "sim_time": 20.1263,
+  "frame_id": 83
+ },
+ "confirmed_detection": {
+  "dist_centre": 50.2018620033233,
+  "dist_surface": 48.337865358467354,
+  "dist_centre_at_reply": 49.28844265408793,
+  "dist_surface_at_reply": 47.424019041197695,
+  "sim_time": 20.8304,
+  "frame_id": 90
+ },
+ "n_processed": 132,
+ "n_matched": 44,
+ "speed_enforcement": {
+  "client_iterations": 12031,
+  "snapshots": 440,
+  "mean_abs_dev_mps": 0.11010340909090907,
+  "max_abs_dev_mps": 1.2140000000000004,
+  "mean_speed_mps": 9.889899772727272,
+  "frac_within_0p1": 0.6795454545454546,
+  "frame_mean_abs_dev_mps": 0.05459952272577142,
+  "frame_max_abs_dev_mps": 0.27879905692992857
+ },
+ "client_iter_dt_ms": {
+  "n": 12031,
+  "mean": 1.1106112542598288,
+  "p50": 1.092,
+  "p90": 1.128,
+  "p99": 1.466600000000006,
+  "max": 15.126
+ },
+ "latency_e2e_ms": {
+  "n": 132,
+  "mean": 17.998010823220916,
+  "p50": 17.515897750854492,
+  "p90": 19.43943500518799,
+  "p99": 29.523549079895016,
+  "max": 31.27598762512207
+ },
+ "latency_server_ms": {
+  "n": 132,
+  "mean": 5.575174242424242,
+  "p50": 5.2465,
+  "p90": 6.275100000000001,
+  "p99": 13.615169999999992,
+  "max": 19.089
+ },
+ "latency_infer_ms": {
+  "n": 132,
+  "mean": 4.963954545454545,
+  "p50": 4.6635,
+  "p90": 5.2831,
+  "p99": 13.093079999999992,
+  "max": 18.237
+ },
+ "serialise_ms": {
+  "n": 132,
+  "mean": 49.562512022076234,
+  "p50": 48.06351661682129,
+  "p90": 57.13326930999756,
+  "p99": 66.24938488006592,
+  "max": 73.4555721282959
+ },
+ "age_at_send_ms": {
+  "n": 132,
+  "mean": 69.37232884493741,
+  "p50": 68.13371181488037,
+  "p90": 78.64928245544434,
+  "p99": 84.22170400619507,
+  "max": 93.54925155639648
+ },
+ "pairing": {
+  "pairs": 150,
+  "selected": 150,
+  "selected_identical": 150,
+  "unpaired": 1,
+  "errors": 0,
+  "rejected": 0,
+  "reject_frame_mismatch": 0,
+  "reject_timestamp_mismatch": 0,
+  "reject_pose_mismatch": 0
+ },
+ "sent_pairs_identical_frac": 1.0,
+ "send_fps": 9.99691486928895,
+ "frames": {
+  "policy": "latest_only",
+  "camera_fps": 10.0,
+  "captured": 133,
+  "sent": 132,
+  "dropped": 0
+ },
+ "captured_frames": 133,
+ "sim_wall_ratio": 1.0020167273798912,
+ "sim_duration_s": 13.388699999999998
+}
