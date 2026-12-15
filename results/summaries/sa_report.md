@@ -29,3 +29,7 @@ Earlier (offset) results: first 56.2/51.8, confirmed 53.3/45.2, MAE 0.33/0.21.
 
 ## Unfinished / questions
 - Nothing open. Q1: add a timestamp-equality condition to pairing (1 of 1334 pairs differs)? Q2: should near-range speed use a different pixel (e.g. box bottom-centre) or is the central-20% definition fixed?
+
+## Update 2 (user answers)
+- Offline second speed estimator (bottom-centre pixel back-projected onto the ground plane z = 0, same 10-detection window) computed on the 10 saved runs (`analysis/sa_reprocess.py`, `analysis/sa_postprocess.py`); both methods reported side by side in class_a_results.md/.csv. Result: ground-plane MAE 0.78 (cloud) / 0.74 (edge) m/s with a +0.6 to +0.7 m/s bias (about +7%, scale error from the box bottom not being at the road plane); better than the depth method only at 10-20 m for cloud (0.59 vs 1.00), worse at 20-50 m (0.7-0.9 vs 0.1-0.25). Plane height not tuned.
+- Pairing now requires equal image.frame, image.timestamp and transform; every rejected pair is counted by reason (run_meta.json, events.json, summary.json: `pairing`, `pair_rejects`). A batch of 5 reps x 2 tiers (label `eq`) is queued at lowest priority on the A6000 lock; see the status line at the bottom if results exist.
