@@ -106,6 +106,19 @@ def build_fm(reps=3):
     return runs
 
 
+def build_qwen7b(reps=5):
+    """Paper Qwen cells: Qwen2.5-VL-7B decision mode, edge A6000 + cloud_shared (wifi, 5g), car 40/60 and person 20/30 mph,
+    default (rate-aware) trigger, rep-major. Device cells (3B decision on the real Orin) belong to the orin agent."""
+    runs = []
+    for rep in range(1, reps + 1):
+        for speed, obst in FM_SCEN:
+            for name, tier, net in FM_PLACEMENTS:
+                runs.append({"speed": speed, "obstacle": obst, "rep": rep, "seed": 1000 + rep, "config": name, "tier": tier,
+                             "model": "qwen7b_decision", "network": net, "pad": False, "save_frames": False,
+                             "label": "qwen7b_dec", "timeout_s": 150})
+    return runs
+
+
 def build_phantom(reps=3):
     """Phantom check: Grounding DINO tiny, 30 mph pedestrian, edge (A6000, no network); fixed W=0.5 s vs rate-aware window."""
     runs = []
@@ -201,9 +214,10 @@ def main():
     ap.add_argument("--restart-every", type=int, default=15)
     ap.add_argument("--retries", type=int, default=3)
     ap.add_argument("--timeout", type=float, default=420)
+    ap.add_argument("--stop-at", default=None, help="'YYYY-MM-DD HH:MM' local time: stop starting runs at/after this")
     ap.add_argument("--stop-after", default=None, help="HH:MM local time: stop starting runs after this")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval", "fm", "phantom"])
+    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval", "fm", "phantom", "qwen7b"])
     ap.add_argument("--yield-s", type=float, default=0.0, help="sleep after each run (lock released) so other tracks can take the lock")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--exec-one", default=None)
@@ -212,7 +226,7 @@ def main():
     if a.exec_one:
         sys.exit(exec_one(a.exec_one, a.state))
 
-    runs = {"1b": build_1b, "kval": build_kval, "fm": build_fm, "phantom": build_phantom}.get(a.matrix, build_matrix)(a.reps)
+    runs = {"1b": build_1b, "kval": build_kval, "fm": build_fm, "phantom": build_phantom, "qwen7b": build_qwen7b}.get(a.matrix, build_matrix)(a.reps)
     if a.only:
         keep = {tuple(x.split(":")) for x in a.only.split(",")}
         runs = [r for r in runs if (str(r["speed"]), r["obstacle"]) in keep]
@@ -231,7 +245,8 @@ def main():
         rid = run_id(r)
         if os.path.exists(os.path.join(sb, rid, "summary.json")):
             continue
-        if a.stop_after and a.stop_after <= time.strftime("%H:%M") < "18:00":
+        if (a.stop_at and time.strftime("%Y-%m-%d %H:%M") >= a.stop_at) or \
+                (a.stop_after and a.stop_after <= time.strftime("%H:%M") < "18:00"):
             print("stop time reached; not starting new runs", flush=True)
             break
         ok = False
