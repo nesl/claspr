@@ -50,7 +50,8 @@ def classify(fr, fire):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--roots", nargs="+", default=["/home/pragya/claspr/results/SB", "results/SB"])
+    ap.add_argument("--roots", nargs="+", default=["/home/pragya/claspr/results/SB", "results/SB",
+                                                          "/home/pragya/claspr-wt/orin/results/real_screen/SB"])
     ap.add_argument("--labels", nargs="+", default=["screen2", "k2w05", "fm1", "fm1k1"])
     ap.add_argument("--out-prefix", default="results/summaries/phantom_brake")
     a = ap.parse_args()
@@ -64,6 +65,7 @@ def main():
     pool = defaultdict(list)
     for d, lab in runs:
         meta, fr, res = P.run_phantom(d)
+        meta["model"] = meta["model"] + ("-orin-trt" if "orin" in meta["tier"] else "")   # real Orin TensorRT is its own rung
         key = (meta["model"], meta["obstacle"])
         pool[key] += [(f["dist"], f["true_hit"]) for f in fr]
         per.append({"d": d, "lab": lab, "meta": meta, "fr": fr, "res": res})
