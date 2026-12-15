@@ -1,0 +1,19 @@
+{
+ "model": "yolo11m_pt16",
+ "runs": {
+  "cloud": 123,
+  "device": 125
+ },
+ "n_frames": 123,
+ "n_lat": 200,
+ "warmup": 10,
+ "load_s": 3.445871114730835,
+ "gpu_used_mb_before": null,
+ "gpu_used_mb_after_load": null,
+ "gpu_used_mb_end": null,
+ "gpu_used_mb_after_acc": null,
+ "torch_peak_alloc_mb": 109.046875,
+ "parse_failures": null,
+ "name": "yolo11m_pt16",
+ "kind": "pt16"
+}

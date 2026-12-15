@@ -1,0 +1,27 @@
+{
+ "model": "qwen3b_grounding",
+ "runs": {
+  "cloud": 62,
+  "device": 63
+ },
+ "n_frames": 62,
+ "n_lat": 125,
+ "warmup": 3,
+ "load_s": 124.76660704612732,
+ "gpu_used_mb_before": null,
+ "gpu_used_mb_after_load": null,
+ "gpu_used_mb_end": null,
+ "gpu_used_mb_after_acc": null,
+ "torch_peak_alloc_mb": 7695.6826171875,
+ "parse_failures": 2,
+ "name": "qwen25vl_3b_grounding",
+ "max_pixels": 480000,
+ "min_pixels": 3136,
+ "gpu_memory_utilization": 0.3,
+ "max_model_len": 4096,
+ "note": "800x600 = 480000 px <= max_pixels, so no downscale; resized to multiples of 28",
+ "runtime": "vllm",
+ "dtype": "bfloat16",
+ "quant": "none",
+ "enforce_eager": false
+}

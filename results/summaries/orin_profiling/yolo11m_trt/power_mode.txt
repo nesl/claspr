@@ -1,0 +1,5 @@
+date: 2026-12-15T09:44:29-08:00
+NV Power Mode: MAXN
+0
+--- thermal/clock before
+1300500000

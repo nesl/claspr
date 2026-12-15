@@ -46,6 +46,41 @@ def wait_port(host, port, timeout=120):
     return False
 
 
+ORIN_STATIC = {"board": "NVIDIA Jetson AGX Orin Developer Kit", "l4t": "R36 rev 5.0 (nvidia-l4t-core 36.5.0), JetPack 6.x", "cuda": "12.6", "tensorrt": "10.3.0.30",
+               "torch": "2.11.0+cu126", "ultralytics": "8.3.253", "engine": "yolo11m FP16 640 static, built on the Orin (runners/orin/build_engine.py)",
+               "model_server": "runners/orin/server_orin.py (annotate off)"}
+
+
+def measure_rtt(n=30):
+    import re
+    try:
+        o = subprocess.check_output(["ping", "-c", str(n), "-i", "0.2", ORIN_HOST], text=True)
+        m = re.search(r"= ([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) ms", o)
+        return {"min": float(m.group(1)), "avg": float(m.group(2)), "max": float(m.group(3)), "mdev": float(m.group(4)), "n": n}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+def add_orin_meta(out, rtt):
+    import subprocess as sp
+    mp = os.path.join(out, "run_meta.json")
+    meta = json.load(open(mp))
+    try:
+        mode = sp.check_output(["ssh", ORIN, "nvpmodel -q | tr '\\n' ' '"], text=True).strip()
+    except Exception:
+        mode = None
+    tg = None
+    try:
+        sys.path.insert(0, ROOT)
+        tg = json.loads(sp.check_output([sys.executable, os.path.join(ROOT, "runners/orin/summarize_tegra.py"), os.path.join(out, "server")], text=True))
+    except Exception as e:
+        tg = {"error": str(e)}
+    meta["orin"] = dict(ORIN_STATIC, power_mode=mode, tegrastats_server_run=tg, flash_orin_rtt_ms=rtt,
+                        network_note="real flash<->Orin LAN RTT (above) is always present; the NetWaggle wifi/5g delays of the delay line (if --network is not none) are applied ON TOP of it")
+    meta["emulated"] = False
+    json.dump(meta, open(mp, "w"), indent=1, default=str)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenario", default="SB")
@@ -74,6 +109,7 @@ def main():
     ap.add_argument("--timeout-s", type=float, default=120)
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     a = ap.parse_args()
+    rtt = measure_rtt()
 
     scn = yaml.safe_load(open(os.path.join(ROOT, "configs/scenarios/%s.yaml" % a.scenario)))
     net_cfg = yaml.safe_load(open(os.path.join(ROOT, "configs/network.yaml")))
@@ -161,6 +197,10 @@ def main():
     json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1, default=str)
     from analysis.postprocess import postprocess
     postprocess(out, scn, video_every=scn.get("video_every_n_frames", 5))
+    try:
+        add_orin_meta(out, rtt)
+    except Exception as e:
+        print("orin meta failed", e)
     print(out)
 
 

@@ -1,0 +1,5 @@
+{
+ "platform": "AGX Orin dev kit, L4T R36.5, JetPack 6.x, CUDA 12.6, TensorRT 10.3.0.30, torch 2.11.0+cu126, vLLM 0.20.0, transformers 5.20.2 (4.46.3 for SimLingo), ultralytics 8.3.253",
+ "power_mode": "MAXN (nvpmodel -q), unchanged",
+ "gpu_clock_mhz": 1300.5
+}

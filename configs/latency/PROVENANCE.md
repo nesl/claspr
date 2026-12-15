@@ -39,7 +39,7 @@ For VLM rungs the value is the whole request (prefill + decode). SimLingo files 
 | `orin_yolo11m_pt16_ms.txt`, `orin_yolo11m_pt32_ms.txt`, `orin_yolo11n_pt16_ms.txt` | 200 | PyTorch 2.11 fp16 / fp32 |
 | `orin_yoloworld_x_ms.txt` | 200 | yolov8x-worldv2, PyTorch fp32 (ultralytics) |
 | `orin_gdino_tiny_ms.txt` | 200 | HF transformers, fp32 |
-| `orin_qwen3b_decision_ms.txt`, `orin_qwen3b_grounding_ms.txt` | 200 / 62 | Qwen2.5-VL-3B, vLLM 0.20, bf16, no quantisation |
+| `orin_qwen3b_decision_ms.txt`, `orin_qwen3b_grounding_ms.txt` | 200 / 125 | Qwen2.5-VL-3B, vLLM 0.20, bf16, no quantisation |
 | `orin_simlingo_actiononly_base_ms.txt`, `..._merge_sdpa_ms.txt` | 100 | SimLingo action-only, bf16, eager (base) / LoRA merged + sdpa |
 
 `orin_yolo11m_server_time_ms.txt` (Ch3 samples, 72 ms) is unchanged. The real TensorRT FP16 number is far

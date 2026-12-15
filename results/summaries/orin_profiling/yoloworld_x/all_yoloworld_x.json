@@ -1,0 +1,18 @@
+{
+ "model": "yoloworld_x",
+ "runs": {
+  "cloud": 123,
+  "device": 125
+ },
+ "n_frames": 123,
+ "n_lat": 200,
+ "warmup": 10,
+ "load_s": 19.56921625137329,
+ "gpu_used_mb_before": null,
+ "gpu_used_mb_after_load": null,
+ "gpu_used_mb_end": null,
+ "gpu_used_mb_after_acc": null,
+ "torch_peak_alloc_mb": 994.7685546875,
+ "parse_failures": null,
+ "name": "yolov8x-worldv2"
+}
