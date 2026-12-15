@@ -45,3 +45,19 @@ versions, GPU assignment, host name, realtime ratio (sim_time/wall_time).
 
 ## video.mp4
 Every 5th camera frame with detection overlays.
+
+## Class A (SA) logs
+`results/SA/<run_id>/`. Written by `runners/sa/` and `analysis/sa_postprocess.py`.
+
+| file | content |
+|---|---|
+| ticks.csv | One row per client loop iteration: `sim_time, wall_time, snap_frame, target_speed_gt` (m/s, from the world snapshot), `target_x, dist_centre` (3D camera-to-target-centre), `speed_cmd_mps, applied` (set_target_velocity applied this iteration), `frame_in_flight, queue_has_frame, iter_dt_ms`. |
+| frames.csv | One row per sensor frame (`frame` = CARLA frame = `image.frame`): capture times, ground truth (`tgt_x,y,z,yaw`, `tgt_vx,vy,vz`, `tgt_speed`, `dist_centre`, `dist_surface` = 3D distance to the nearest bbox surface along the line of sight, `gt_x1..gt_y2` projected GT box clipped to the image), and for frames that were sent: `sent_id, send_wall, ack_wall, e2e_ms, server_ms, serialise_ms, bytes, age_at_send_ms, depth_missing, est_speed_reply, dist_centre_at_reply, dist_surface_at_reply`. |
+| gt_actors.csv | Every actor in every world snapshot (`snap_frame, sim_time, wall, actor_id, type, x,y,z,yaw, vx,vy,vz`), from `world.on_tick`. |
+| server_frames.csv | Per processed frame: server timing (`decode_ms, infer_ms, depth_ms, total_ms`) and `detections` (json: conf, box, `depth_m` median of the central 20% of the box, back-projected world position `wx,wy,wz`), `est_speed_online`. |
+| events.json | `first_detection` (first processed frame with a car detection, conf >= 0.3, IoU >= 0.3 with the GT box), `confirmed_detection` (the frame completing 3 consecutive matched processed frames), each with `dist_centre`, `dist_surface` at capture and at reply, `sim_time`, `frame_id`. |
+| speed_est.csv | Per processed frame after the first detection: `est_speed` (|slope| of per-axis least-squares lines over 10 matched detections), `true_speed`, `error`, `t_since_first_s`, `dist_centre`, estimated and true positions. |
+| summary.json | Detection distances, speed MAE/bias, speed-enforcement deviation, latency stats, send fps, sim/wall ratio. |
+| delays.csv | Header only (network none). |
+| run_meta.json | As above, plus engine build record (TensorRT, CUDA, torch, ultralytics versions). |
+| video.mp4 | Every 5th processed frame: detections (green), GT box (yellow), true and estimated speed. |
