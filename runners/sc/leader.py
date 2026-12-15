@@ -109,8 +109,9 @@ class ProfileLeader:
         CarlaDataProvider.set_client(client)
         CarlaDataProvider.set_world(world)
         self.map = CarlaDataProvider.get_map()
-        self.ego = CarlaDataProvider.request_new_actor(EGO_MODEL, EGO_TRANSFORM, rolename='hero')
-        ref = self.map.get_waypoint(EGO_TRANSFORM.location)
+        start = carla.Transform(carla.Location(x=396.0, y=profile.get('start_y', 308.0), z=0.3), carla.Rotation(yaw=-90.0))
+        self.ego = CarlaDataProvider.request_new_actor(EGO_MODEL, start, rolename='hero')
+        ref = self.map.get_waypoint(start.location)
         wp, _ = get_waypoint_in_distance(ref, first_vehicle_distance)
         loc = wp.transform.location
         spawn = carla.Transform(carla.Location(loc.x, loc.y, loc.z + 1), wp.transform.rotation)

@@ -63,7 +63,7 @@ def exec_one(cfg_path):
 
 def log(msg):
     with open("/home/pragya/claspr/docs/internal/overnight_log.md", "a") as f:
-        f.write("%s  [t3]  %s\n" % (datetime.datetime.now().strftime("%H:%M"), msg))
+        f.write("%s  [cc]  %s\n" % (datetime.datetime.now().strftime("%H:%M"), msg))
 
 
 def main():
@@ -86,7 +86,7 @@ def main():
             continue
         now = datetime.datetime.now()
         stop = now.replace(hour=stop_h, minute=stop_m, second=0, microsecond=0)
-        if now.hour < 12 and now > stop:   # past the stop time on the morning side
+        if now > stop:
             log("past stop time, not starting %s" % cfg["run_id"])
             break
         ok = False

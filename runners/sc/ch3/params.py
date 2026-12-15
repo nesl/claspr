@@ -116,9 +116,11 @@ if _os.environ.get('CLASPR_SC_PARAMS'):
 gap_law = False
 gap_d0 = 15.0        # m, target gap at standstill (desired gap = d0 + h * v_ego)
 gap_h = 1.5          # s
-gap_kg = 0.4         # (m/s) per m of gap error
+gap_kg = 0.6         # (m/s) per m of gap error
 gap_hold_s = 1.0     # s of frame time to reuse the last good waypoints/gap when perception drops out
 ego_half_length = 2.45  # lincoln mkz bounding box extent.x
+gap_pid_kp = 0.06    # throttle per km/h of speed error
+gap_pid_ki = 0.01
 gap_vcap = 15.0      # m/s, ego speed cap
 frame_encoding = 'zlib'   # 'jpeg' (quality jpeg_quality) or 'zlib' (Ch3)
 jpeg_quality = 90

@@ -12,7 +12,7 @@ leader:
   # moving: Ch3 WaypointFollower 15 m/s, 100 m, StopVehicle brake 1.0 (leader_speed 15, scenario_end tree).
   # static: leader_speed 0, scenario_end fixed (max_sim_s). In CARLA 0.9.15 the physics-off leader moves; the stored Ch3 gap
   # series (14-33 m, steady) are only consistent with a leader that did not drive away at 15 m/s.
-  modes: {moving: {speed_mps: 15.0, drive_distance_m: 100.0, scenario_end: tree, max_sim_s: 60}, static: {speed_mps: 0.0, scenario_end: fixed, max_sim_s: 45}}
+  modes: {moving: {speed_mps: 15.0, drive_distance_m: 100.0, scenario_end: tree, max_sim_s: 34}, static: {speed_mps: 0.0, scenario_end: fixed, max_sim_s: 45}}
 target_gap_m: 15.0      # reference only: neither controller does gap control
 stop_for_vehicles: true # planner vehicle-stopping logic. Ch3 params.py ships False (then the ego ignores the leader).
 camera: {width: 960, height: 512, fov: 90, pose: {x: 1.3, y: 0.0, z: 1.8, pitch: -15}, depth: true}
@@ -25,18 +25,19 @@ metrics: [bumper_gap, gap_error, perception_error, jerk_m_s3, ctrl_rate_legacy]
 v2:
   leader_mode: profile            # physics off, driven kinematically along the lane (set_transform), speed logged per tick
   leader_profile:                 # launch ramp (both vehicles start at rest), cruise, decel, hold, accel, hold
-    launch_accel: 2.0             # m/s^2, 0 -> cruise_speed
+    start_y: 308.0                # ego start on the x=396 straight (about 310 m of straight to the junction at y=-2; Ch3's y=175 is too short)
+    launch_accel: 3.0             # m/s^2, 0 -> cruise_speed
     cruise_speed: 10.0            # m/s
-    cruise_s: 15.0                # s at cruise, counted after the launch ramp
+    cruise_s: 10.0                # s at cruise, counted after the launch ramp
     decel: 1.5                    # m/s^2
     low_speed: 5.0                # m/s
-    hold_low_s: 10.0              # s
+    hold_low_s: 8.0              # s
     accel: 1.0                    # m/s^2
     high_speed: 12.0              # m/s
-  max_sim_s: 60
+  max_sim_s: 34
   gap_d0: 15.0                    # m, target bumper gap at standstill; desired gap = d0 + h * v_ego
   gap_h: 1.5                      # s time headway
-  gap_kg: 0.4                     # (m/s) per m of gap error
+  gap_kg: 0.6                     # (m/s) per m of gap error
   speed_cap: 15.0                 # m/s ego cap
   controller: [pid, mpc, ch3_parity_pid, ch3_parity_mpc]   # pid/mpc use the headway law; ch3_parity_* are the Ch3 path (zlib frames)
   frame_encoding: jpeg            # quality 90; depth as lossless 16-bit PNG; zlib only for ch3_parity_*

@@ -29,7 +29,10 @@ class Controller():
         
         # print("\nInitializing Controller...")
         self._mpc_config = global_config
-        self._pid = PIDLongitudinalController(1.0, 0.0, 0.05, dt = 1.0 / params.simulator_fps)
+        if params.gap_law:   # CLASPR: Ch3 gains (Kp 1 per km/h) saturate at 0.3 m/s error (bang-bang); softer gains for the headway law
+            self._pid = PIDLongitudinalController(params.gap_pid_kp, 0.0, params.gap_pid_ki, dt = 1.0 / params.simulator_fps)
+        else:
+            self._pid = PIDLongitudinalController(1.0, 0.0, 0.05, dt = 1.0 / params.simulator_fps)
         self._mps = None
         self.last_timestamp = -1
         self.last_pid_output = None
