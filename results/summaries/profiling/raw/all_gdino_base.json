@@ -7,12 +7,45 @@
  "n_frames": 123,
  "n_lat": 200,
  "warmup": 10,
- "load_s": 2.668119430541992,
+ "load_s": 5.472334623336792,
  "gpu_used_mb_before": 11.0,
  "gpu_used_mb_after_load": 1181.0,
  "gpu_used_mb_end": 2599.0,
  "gpu_used_mb_after_acc": 2599.0,
  "torch_peak_alloc_mb": 1999.814453125,
  "parse_failures": null,
+ "snapshot_start": {
+  "time": "10:22:49",
+  "compute_apps": [
+   "00000000:01:00.0, 2082240, 3899 MiB",
+   "00000000:01:00.0, 2085785, 3642 MiB",
+   "00000000:01:00.0, 2087846, 3550 MiB",
+   "00000000:01:00.0, 2088923, 3047 MiB"
+  ],
+  "loadavg": [
+   9.3310546875,
+   9.37841796875,
+   9.23291015625
+  ],
+  "uptime": "10:22:49 up 56 days, 21:43,  1 user,  load average: 9.33, 9.38, 9.23"
+ },
+ "snapshot_end": {
+  "time": "10:24:38",
+  "compute_apps": [
+   "00000000:01:00.0, 2082240, 3899 MiB",
+   "00000000:01:00.0, 2085785, 3642 MiB",
+   "00000000:01:00.0, 2087846, 3550 MiB",
+   "00000000:01:00.0, 2088923, 3039 MiB",
+   "00000000:02:00.0, 2104780, 2582 MiB"
+  ],
+  "loadavg": [
+   8.52734375,
+   8.98583984375,
+   9.09814453125
+  ],
+  "uptime": "10:24:38 up 56 days, 21:44,  1 user,  load average: 8.53, 8.99, 9.10"
+ },
+ "foreign_a6000_procs": [],
+ "contaminated": false,
  "name": "gdino_base"
 }
