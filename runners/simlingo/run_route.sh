@@ -7,7 +7,7 @@ ROUTE=$(readlink -f "$1"); OUT=$(readlink -f "${2}"); PORT="${3:-2400}"; TM="${4
 SL="${SIMLINGO_DIR:-/home/pragya/claspr/third_party/simlingo}"
 PY=~/miniconda3/envs/claspr-simlingo/bin/python
 CKPT="${SIMLINGO_CKPT:-/home/pragya/claspr_models/simlingo_hf/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt}"
-$PY "$(dirname "$0")/patch_evaluator.py" "$SL"; $PY "$(dirname "$0")/patch_variants.py" "$SL"; $PY "$(dirname "$0")/patch_sl2.py" "$SL"; $PY "$(dirname "$0")/patch_sl3.py" "$SL"; $PY "$(dirname "$0")/patch_sl4.py" "$SL"
+$PY "$(dirname "$0")/patch_evaluator.py" "$SL"; $PY "$(dirname "$0")/patch_variants.py" "$SL"; $PY "$(dirname "$0")/patch_sl2.py" "$SL"; $PY "$(dirname "$0")/patch_sl3.py" "$SL"; $PY "$(dirname "$0")/patch_sl4.py" "$SL"; $PY "$(dirname "$0")/patch_sl5.py" "$SL"
 mkdir -p "$OUT"
 export HF_HOME=/home/pragya/claspr_hf CLASPR_EXTERNAL_CARLA=1 CARLA_ROOT=/nonexistent
 export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${GPU:-1}"
