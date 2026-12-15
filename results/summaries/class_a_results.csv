@@ -1,0 +1,77 @@
+metric,tier,n,mean,sd
+"first detection, distance to centre at capture (m)",cloud,5,56.21540830284464,3.9151157948860926
+"first detection, distance to centre at capture (m)",edge,5,51.767560155495275,5.020169625113627
+"first detection, distance to bbox surface at capture (m)",cloud,5,54.35359918467236,3.916564278823565
+"first detection, distance to bbox surface at capture (m)",edge,5,49.90400734143463,5.022178251768423
+"first detection, distance to centre at reply (m)",cloud,5,54.84175271832729,3.836173462276259
+"first detection, distance to centre at reply (m)",edge,5,50.787241565407484,5.016240830362264
+"confirmed detection, distance to centre at capture (m)",cloud,5,53.2584538272936,3.4483253246948316
+"confirmed detection, distance to centre at capture (m)",edge,5,45.223529844429294,2.2466436507846623
+"confirmed detection, distance to bbox surface at capture (m)",cloud,5,51.39561583594351,3.4497914181696916
+"confirmed detection, distance to bbox surface at capture (m)",edge,5,43.35678608124013,2.248194759638121
+"confirmed detection, distance to centre at reply (m)",cloud,5,52.14844883455669,3.374188220908124
+"confirmed detection, distance to centre at reply (m)",edge,5,44.201778921536395,2.370662793362077
+speed MAE (m/s),cloud,5,0.3270966019239458,0.20578861327452144
+speed MAE (m/s),edge,5,0.2122383260917841,0.1142497049240908
+"speed bias (est - true, m/s)",cloud,5,0.11964580601389219,0.15080337605022062
+"speed bias (est - true, m/s)",edge,5,-0.0010010172421244413,0.146608189503117
+speed estimates per run,cloud,5,32.4,4.219004621945797
+speed estimates per run,edge,5,27.4,4.159326868617084
+processed frames matched to GT,cloud,5,43.8,3.96232255123179
+processed frames matched to GT,edge,5,37.2,3.1937438845342623
+e2e latency mean (ms),cloud,5,24.70480408053744,0.16509016770769286
+e2e latency mean (ms),edge,5,18.051907544831884,0.1795233223717152
+e2e latency p90 (ms),cloud,5,26.922011375427246,0.8813415545955058
+e2e latency p90 (ms),edge,5,20.06577491760254,0.4315858708598144
+e2e latency p99 (ms),cloud,5,32.23123311996459,3.1087692265031928
+e2e latency p99 (ms),edge,5,26.1127219200134,2.1903936432200517
+server total mean (ms),cloud,5,13.232216065501063,0.12863773515599258
+server total mean (ms),edge,5,5.5772297394971435,0.06737566005798755
+server inference mean (ms),cloud,5,12.606980830413377,0.13757584748687066
+server inference mean (ms),edge,5,4.978426397800673,0.06370699939474707
+serialise+compress mean (ms),cloud,5,41.03414688520126,0.8034255234833754
+serialise+compress mean (ms),edge,5,42.33834573714707,0.9156733987996963
+send fps,cloud,5,9.854087378689153,0.1357759539135665
+send fps,edge,5,9.969756439626153,0.0428300311744377
+frames sent,cloud,5,129.4,1.816590212458495
+frames sent,edge,5,131.0,0.7071067811865476
+frames dropped,cloud,5,2.0,1.5811388300841898
+frames dropped,edge,5,0.4,0.5477225575051662
+sim/wall ratio,cloud,5,1.0001419838102001,0.00011185376472462846
+sim/wall ratio,edge,5,1.0003465023793952,0.00017577164548451083
+target speed mean abs deviation from 10 m/s (m/s),cloud,5,0.05176844324671324,0.0007608418018664288
+target speed mean abs deviation from 10 m/s (m/s),edge,5,0.05130391413338666,0.0004909352370295789
+target speed max abs deviation (m/s),cloud,5,0.5976000000000002,0.11426193591918532
+target speed max abs deviation (m/s),edge,5,0.5556599999999999,0.0851511186068629
+client iteration dt p99 (ms),cloud,5,1.561835999999999,0.17623549821190654
+client iteration dt p99 (ms),edge,5,1.5307459999999982,0.05058199066861433
+mae_by_dist_centre_10-20,cloud,35,1.141528582672673,
+mae_by_dist_centre_10-20,edge,41,0.4759343427399818,
+mae_by_dist_centre_20-30,cloud,50,0.131081932852408,
+mae_by_dist_centre_20-30,edge,49,0.09817607381713876,
+mae_by_dist_centre_30-40,cloud,46,0.09893565871471535,
+mae_by_dist_centre_30-40,edge,45,0.11094907055750088,
+mae_by_dist_centre_40-50,cloud,31,0.07470978469473347,
+mae_by_dist_centre_40-50,edge,2,0.01661196501067952,
+mae_by_dist_centre_50-60,cloud,0,,
+mae_by_dist_centre_50-60,edge,0,,
+mae_by_dist_centre_60-80,cloud,0,,
+mae_by_dist_centre_60-80,edge,0,,
+mae_by_dist_centre_80-100,cloud,0,,
+mae_by_dist_centre_80-100,edge,0,,
+mae_by_dist_centre_100-150,cloud,0,,
+mae_by_dist_centre_100-150,edge,0,,
+mae_by_t_since_first_s_0-1,cloud,5,0.12158007317342764,
+mae_by_t_since_first_s_0-1,edge,5,0.09731358612812428,
+mae_by_t_since_first_s_1-2,cloud,44,0.08088291191374979,
+mae_by_t_since_first_s_1-2,edge,33,0.10611433704586266,
+mae_by_t_since_first_s_2-3,cloud,47,0.09776058273333042,
+mae_by_t_since_first_s_2-3,edge,47,0.11103957269611159,
+mae_by_t_since_first_s_3-4,cloud,39,0.2822073739158601,
+mae_by_t_since_first_s_3-4,edge,39,0.2626660421764837,
+mae_by_t_since_first_s_4-6,cloud,27,1.2447058222711258,
+mae_by_t_since_first_s_4-6,edge,13,0.7614377815179811,
+mae_by_t_since_first_s_6-8,cloud,0,,
+mae_by_t_since_first_s_6-8,edge,0,,
+mae_by_t_since_first_s_8-14,cloud,0,,
+mae_by_t_since_first_s_8-14,edge,0,,

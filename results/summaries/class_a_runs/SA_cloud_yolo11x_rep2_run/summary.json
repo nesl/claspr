@@ -1,0 +1,100 @@
+{
+ "run_id": "SA_cloud_yolo11x_rep2_run",
+ "tier": "cloud",
+ "rep": 2,
+ "end_reason": "reached_end_distance",
+ "speed": {
+  "n_est": 35,
+  "mae": 0.29941990025392234,
+  "bias": 0.11584507632908547,
+  "rmse": 0.7438123562725639
+ },
+ "first_detection": {
+  "dist_centre": 57.33690955032132,
+  "dist_surface": 55.47557190797927,
+  "dist_centre_at_reply": 56.00950226651835,
+  "dist_surface_at_reply": 54.14774677014828,
+  "sim_time": 18.0832,
+  "frame_id": 83
+ },
+ "confirmed_detection": {
+  "dist_centre": 55.338249287808694,
+  "dist_surface": 53.476270825691266,
+  "dist_centre_at_reply": 54.04171890488763,
+  "dist_surface_at_reply": 52.179285690180684,
+  "sim_time": 18.285,
+  "frame_id": 85
+ },
+ "n_processed": 131,
+ "n_matched": 45,
+ "speed_enforcement": {
+  "client_iterations": 11873,
+  "snapshots": 926,
+  "mean_abs_dev_mps": 0.0507089632829374,
+  "max_abs_dev_mps": 0.6502999999999997,
+  "mean_speed_mps": 9.949488876889848,
+  "frac_within_0p1": 0.8628509719222462,
+  "frame_mean_abs_dev_mps": 0.0327515525752459,
+  "frame_max_abs_dev_mps": 0.14002609133936517
+ },
+ "client_iter_dt_ms": {
+  "n": 11873,
+  "mean": 1.114798618714731,
+  "p50": 1.097,
+  "p90": 1.135,
+  "p99": 1.4802800000000007,
+  "max": 10.267
+ },
+ "latency_e2e_ms": {
+  "n": 131,
+  "mean": 24.549895570478366,
+  "p50": 24.173736572265625,
+  "p90": 26.37648582458496,
+  "p99": 28.96854877471924,
+  "max": 36.730289459228516
+ },
+ "latency_server_ms": {
+  "n": 131,
+  "mean": 13.062122137404579,
+  "p50": 12.816,
+  "p90": 13.551,
+  "p99": 17.682399999999983,
+  "max": 22.565
+ },
+ "latency_infer_ms": {
+  "n": 131,
+  "mean": 12.414717557251908,
+  "p50": 12.162,
+  "p90": 12.774,
+  "p99": 16.902999999999974,
+  "max": 22.046
+ },
+ "serialise_ms": {
+  "n": 131,
+  "mean": 40.74253562752527,
+  "p50": 40.15374183654785,
+  "p90": 45.59516906738281,
+  "p99": 50.732421874999986,
+  "max": 52.355051040649414
+ },
+ "age_at_send_ms": {
+  "n": 131,
+  "mean": 72.96787145483584,
+  "p50": 71.53701782226562,
+  "p90": 79.01549339294434,
+  "p99": 114.55395221710171,
+  "max": 174.15833473205566
+ },
+ "depth_missing": 1,
+ "send_fps": 10.006834626717449,
+ "frames": {
+  "policy": "latest_only",
+  "camera_fps": 10.0,
+  "captured": 132,
+  "sent": 131,
+  "dropped": 0
+ },
+ "captured_frames": 132,
+ "sim_wall_ratio": 1.0001310812240891,
+ "sim_duration_s": 13.237699999999998
+}
