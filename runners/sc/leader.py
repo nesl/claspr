@@ -5,6 +5,7 @@ WaypointFollower(15 m/s, avoid_collision=True), StopVehicle(brake 1.0), then a p
 (ego within 20 m of leader | ego standing still 1 s | leader drove 100 m), then ActorDestroy.
 The leader is spawned 30 m ahead on the ego lane with physics disabled, as in Ch3.
 """
+import math
 import carla
 import py_trees
 
@@ -86,6 +87,119 @@ class LeaderScenario:
                 if c.status == py_trees.common.Status.SUCCESS:
                     self.end_reason = c.name
         return self.running
+
+    def leader_alive(self):
+        return self.leader is not None and self.leader.is_alive
+
+    def cleanup(self):
+        CarlaDataProvider.cleanup()
+
+
+class ProfileLeader:
+    """Leader driven kinematically along the lane (physics off) with a piecewise speed profile.
+
+    Same spawn as Ch3 (30 m ahead on the ego lane, physics off). Each tick the transform for the next tick
+    is set from the analytic position s(t) along a lane-following route; speed is logged from finite differences.
+    Profile: cruise_speed for cruise_s, decel to low_speed at `decel`, hold low_speed for hold_low_s,
+    accelerate to high_speed at `accel`, then hold high_speed.
+    """
+
+    def __init__(self, client, world, profile, first_vehicle_distance=30, route_m=1500.0, dt=0.1):
+        self.world, self.dt = world, dt
+        CarlaDataProvider.set_client(client)
+        CarlaDataProvider.set_world(world)
+        self.map = CarlaDataProvider.get_map()
+        self.ego = CarlaDataProvider.request_new_actor(EGO_MODEL, EGO_TRANSFORM, rolename='hero')
+        ref = self.map.get_waypoint(EGO_TRANSFORM.location)
+        wp, _ = get_waypoint_in_distance(ref, first_vehicle_distance)
+        loc = wp.transform.location
+        spawn = carla.Transform(carla.Location(loc.x, loc.y, loc.z + 1), wp.transform.rotation)
+        self.leader = CarlaDataProvider.request_new_actor(LEADER_MODEL, spawn, color='yellow')
+        self.leader.set_simulate_physics(enabled=False)
+        self.leader_z = loc.z + 0.05
+        # lane-following route, 1 m spacing, straightest option at junctions
+        pts = [(loc.x, loc.y, loc.z, wp.transform.rotation.yaw)]
+        cur, total = wp, 0.0
+        while total < route_m:
+            nxt = cur.next(1.0)
+            if len(nxt) > 1:
+                nxt = sorted(nxt, key=lambda w: abs(((w.transform.rotation.yaw - cur.transform.rotation.yaw) + 180) % 360 - 180))
+            cur = nxt[0]
+            l = cur.transform.location
+            total += math.hypot(l.x - pts[-1][0], l.y - pts[-1][1])
+            pts.append((l.x, l.y, l.z, cur.transform.rotation.yaw))
+        self.pts = pts
+        # arclength table
+        self.cum = [0.0]
+        for a, b in zip(pts[:-1], pts[1:]):
+            self.cum.append(self.cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+        # speed profile -> s(t) table at 1 ms
+        p = profile
+        launch = p.get("launch_accel", 0.0)          # both vehicles start from standstill: launch ramp 0 -> cruise_speed
+        t_launch = p["cruise_speed"] / launch if launch > 0 else 0.0
+        t, s, v = 0.0, 0.0, (0.0 if launch > 0 else p["cruise_speed"])
+        self.s_tab = [0.0]
+        self.v_tab = [v]
+        step = 0.001
+        p = dict(p)
+        p["cruise_s"] = p["cruise_s"] + t_launch    # cruise_s counts from the end of the launch ramp
+        t_dec_end = p["cruise_s"] + (p["cruise_speed"] - p["low_speed"]) / p["decel"]
+        t_acc_start = t_dec_end + p["hold_low_s"]
+        t_acc_end = t_acc_start + (p["high_speed"] - p["low_speed"]) / p["accel"]
+        n = int(p.get("max_t", 150) / step)
+        for i in range(n):
+            t = i * step
+            if t < t_launch:
+                v = launch * t
+            elif t < p["cruise_s"]:
+                v = p["cruise_speed"]
+            elif t < t_dec_end:
+                v = p["cruise_speed"] - p["decel"] * (t - p["cruise_s"])
+            elif t < t_acc_start:
+                v = p["low_speed"]
+            elif t < t_acc_end:
+                v = p["low_speed"] + p["accel"] * (t - t_acc_start)
+            else:
+                v = p["high_speed"]
+            s += v * step
+            self.s_tab.append(s)
+            self.v_tab.append(v)
+        self.t0 = None
+        self.running = True
+        self.end_conditions = False
+        self.end_reason = None
+        self.phases = []
+        self.profile = p
+        self.phase_t = [("launch" if launch > 0 else "cruise", 0.0), ("cruise", t_launch), ("decel", p["cruise_s"]), ("hold_low", t_dec_end), ("accel", t_acc_start),
+                        ("cruise_high", t_acc_end)]
+        self._last = None
+        self.cmd_speed = float("nan")
+
+    def pose_at(self, s):
+        import bisect
+        i = min(max(bisect.bisect_right(self.cum, s) - 1, 0), len(self.pts) - 2)
+        seg = self.cum[i + 1] - self.cum[i]
+        f = 0.0 if seg <= 0 else (s - self.cum[i]) / seg
+        a, b = self.pts[i], self.pts[i + 1]
+        x, y = a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])
+        yaw = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+        return x, y, yaw
+
+    def tick(self, timestamp, wall_time, t_prof=None):
+        """Set the pose for the next tick. t_prof: profile time of the tick being prepared (None: not started)."""
+        if t_prof is None:
+            return True
+        tn = min(t_prof + self.dt, len(self.s_tab) * 0.001 - 0.01)
+        k = int(tn / 0.001)
+        s = self.s_tab[k]
+        self.cmd_speed = self.v_tab[k]
+        x, y, yaw = self.pose_at(s)
+        self.leader.set_transform(carla.Transform(carla.Location(x, y, self.leader_z), carla.Rotation(yaw=yaw)))
+        name = [n for n, t0 in self.phase_t if t0 <= t_prof][-1]
+        if name != self._last:
+            self._last = name
+            self.phases.append({"phase": name, "sim_time": timestamp.elapsed_seconds, "wall_time": wall_time})
+        return True
 
     def leader_alive(self):
         return self.leader is not None and self.leader.is_alive

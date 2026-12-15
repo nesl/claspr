@@ -30,13 +30,15 @@ PERC_MAP = {"device": "local", "cloud": "cloud"}
 TICK_FIELDS = [
     "tick", "phase", "sim_time", "t_rel", "wall_time", "frame_id", "tick_dur_ms", "cam_wait_ms", "iter_ms", "tick_late_ms", "deadline_miss",
     "ego_x", "ego_y", "ego_z", "ego_yaw", "ego_speed", "ego_accel", "ego_jerk", "ego_accel_fd", "ego_jerk_fd",
-    "tgt_x", "tgt_y", "tgt_z", "tgt_speed", "bumper_gap", "actual_distance",
+    "tgt_x", "tgt_y", "tgt_z", "tgt_speed", "tgt_speed_cmd", "bumper_gap", "actual_distance", "desired_gap", "gap_err_true",
+    "perceived_gap", "gap_err_perceived", "v_ref", "v_lead_est",
     "throttle", "steer", "brake", "ctrl_applied_frame", "ctrl_age_ms", "ctrl_lag_ticks",
     "perceived_dist", "perception_err", "infer_latency_ms", "e2e_latency_ms", "ctrl_rate_legacy",
     "ctrl_rate_legacy_ma15", "n_dets", "tier", "model", "detections"]
 
 FRAME_FIELDS = [
-    "frame_id", "capture_sim_time", "capture_wall", "send_wall", "recv_wall", "apply_wall", "apply_tick", "pipeline_age_ms",
+    "encode_ms", "capture_to_encode_ms", "pickle_ms", "payload_kb", "decode_ms", "net_up_ms", "net_down_ms", "dev_recv_wall",
+    "dev_reply_wall", "v_ref", "v_lead_est", "perceived_gap", "frame_id", "capture_sim_time", "capture_wall", "send_wall", "recv_wall", "apply_wall", "apply_tick", "pipeline_age_ms",
     "rtt_ms", "compress_ms", "infer_latency_ms", "infer_raw_ms", "pad_target_ms", "tracker_ms", "planner_ms",
     "perception_ms", "control_ms", "dev_server_ms", "cloud_server_ms", "n_dets", "n_tracks",
     "actual_distance_at_capture", "perceived_distance", "perception_error", "pid_output",
@@ -46,7 +48,12 @@ FRAME_FIELDS = [
 def build_params(cfg):
     p = {
         "tracker_type": cfg["tracker"].replace("deepsort", "deep_sort"),
-        "controller_type": cfg["controller"],
+        "controller_type": cfg["controller"].replace("ch3_parity_", ""),
+        "gap_law": not cfg["controller"].startswith("ch3_parity"),
+        "gap_d0": cfg.get("gap_d0", 15.0), "gap_h": cfg.get("gap_h", 1.5), "gap_kg": cfg.get("gap_kg", 0.4),
+        "gap_vcap": cfg.get("speed_cap", 15.0),
+        "frame_encoding": cfg.get("frame_encoding", "zlib" if cfg["controller"].startswith("ch3_parity") else "jpeg"),
+        "jpeg_quality": cfg.get("jpeg_quality", 90),
         "perception_loc": PERC_MAP[cfg["perception"]],
         "control_loc": PERC_MAP[cfg["control"]],
         "distributed": True,
@@ -77,6 +84,9 @@ def start_servers(cfg, params_json):
     extra = []
     if cfg.get("pad_file") and ploc == "local":
         extra = ["--pad-file", cfg["pad_file"], "--pad-seed", str(cfg["seed"])]
+    if cfg.get("network", "none") != "none":
+        extra += ["--net-trace", os.path.join(REPO, "configs", "network", "traces", cfg["network"] + ".txt"),
+                  "--delay-log", os.path.join(out, "delays.csv")]
     lf = open(os.path.join(out, "server_device.log"), "w")
     procs.append((subprocess.Popen(base + ["--role", "device", "--port", str(cfg["server_port"]),
                                            "--cloud-port", str(cfg["cloud_port"])] + extra, cwd=REPO, env=env,
@@ -158,8 +168,13 @@ class Run:
         for _ in range(5):
             world.tick()
         self.world = world
-        self.scn = LeaderScenario(client, world, speed=self.cfg.get("leader_speed", 15),
-                                  end_conditions=self.cfg.get("scenario_end", "tree") == "tree")
+        self.t_ref_prof = None
+        if self.cfg.get("leader_mode") == "profile":
+            from runners.sc.leader import ProfileLeader
+            self.scn = ProfileLeader(client, world, self.cfg["leader_profile"])
+        else:
+            self.scn = LeaderScenario(client, world, speed=self.cfg.get("leader_speed", 15),
+                                      end_conditions=self.cfg.get("scenario_end", "tree") == "tree")
         self.ego, self.leader = self.scn.ego, self.scn.leader
         e, l = self.ego.bounding_box.extent, self.leader.bounding_box.extent
         self.ego_extent, self.leader_extent = [e.x, e.y, e.z], [l.x, l.y, l.z]
@@ -176,7 +191,10 @@ class Run:
         self.world.tick()
         snap = self.world.get_snapshot()
         ts = snap.timestamp
-        self.scn.tick(ts, time.time())
+        if self.cfg.get("leader_mode") == "profile":
+            self.scn.tick(ts, time.time(), None if self.t_ref_prof is None else ts.elapsed_seconds - self.t_ref_prof)
+        else:
+            self.scn.tick(ts, time.time())
         return snap
 
     def read_pose(self):
@@ -251,6 +269,9 @@ class Run:
             if t_ref is None:
                 t_ref = sim_time
                 next_deadline = time.time()
+                if self.cfg.get("leader_mode") == "profile":
+                    self.t_ref_prof = sim_time
+                    self.scn.tick(ts, time.time(), 0.0)
             alive = self.scn.leader_alive() and self.scn.running
             try:
                 el, ll = self.ego.get_location(), self.leader.get_location()
@@ -291,6 +312,7 @@ class Run:
             ctrl_age = float("nan")
             ctrl_lag = float("nan")
             perc_d = perr = infer = e2e = legacy = legacy_ma = float("nan")
+            pgap_row = vref_row = vlead_row = float("nan")
             n_dets = 0
             if phase == "kick":
                 self._apply(0.5, 0.0, 0.0)
@@ -316,6 +338,9 @@ class Run:
                         infer = row["infer_latency_ms"]
                         e2e = row["rtt_ms"]
                         n_dets = row["n_dets"]
+                        pgap_row = row["perceived_distance"] - self.params_mod.ego_half_length if row["perceived_distance"] is not None else float("nan")
+                        vref_row = row["v_ref"] if row.get("v_ref") is not None else float("nan")
+                        vlead_row = row["v_lead_est"] if row.get("v_lead_est") is not None else float("nan")
                         po = row["pid_output"]
                         if po is not None:
                             if last_pid["out"] is not None and sim_time > last_pid["sim"]:
@@ -339,6 +364,11 @@ class Run:
                      "tgt_x": "%.3f" % lx, "tgt_y": "%.3f" % ly, "tgt_z": "%.3f" % lz,
                      "tgt_speed": "%.4f" % (lspeed_fd if not math.isnan(lspeed_fd) else lspeed),
                      "bumper_gap": "%.3f" % bgap, "actual_distance": "%.3f" % actual,
+                     "tgt_speed_cmd": "%.4f" % getattr(self.scn, "cmd_speed", float("nan")),
+                     "desired_gap": "%.3f" % (self.params["gap_d0"] + self.params["gap_h"] * speed),
+                     "gap_err_true": "%.3f" % (bgap - (self.params["gap_d0"] + self.params["gap_h"] * speed)),
+                     "perceived_gap": "%.3f" % pgap_row, "gap_err_perceived": "%.3f" % (pgap_row - (self.params["gap_d0"] + self.params["gap_h"] * speed)),
+                     "v_ref": "%.4f" % vref_row, "v_lead_est": "%.4f" % vlead_row,
                      "throttle": "%.4f" % applied[0], "steer": "%.4f" % applied[1], "brake": "%.4f" % applied[2],
                      "ctrl_applied_frame": "" if ctrl_frame is None else ctrl_frame,
                      "ctrl_age_ms": "%.1f" % ctrl_age, "ctrl_lag_ticks": "%.0f" % ctrl_lag if not math.isnan(ctrl_lag) else "nan",
@@ -430,9 +460,13 @@ class Run:
             import copy
             frame_c = copy.copy(frame)
             depth_c = copy.copy(depth)
-            frame_c.frame = zlib.compress(frame.frame)
-            depth_c.frame = zlib.compress(depth.frame)
+            from runners.sc.pipeline import encode_frames
+            te0 = time.time()
+            frame_c.frame, depth_c.frame = encode_frames(frame.frame, depth.frame, params.frame_encoding, params.jpeg_quality)
+            encode_ms = (time.time() - te0) * 1000
             msg = SensorMessage(timestamp=L["frame_id"], frame=frame_c, depth_frame=depth_c, pose=L["pose"])
+            msg.encoding = params.frame_encoding
+            msg.sim_time = L["sim_time"]
             msg.local_send_time = time.time()
             blob = pickle.dumps(msg)
             send_wall = time.time()
@@ -448,7 +482,11 @@ class Run:
             row = {"frame_id": L["frame_id"], "capture_sim_time": L["sim_time"], "capture_wall": L["wall"],
                    "send_wall": send_wall, "recv_wall": recv_wall, "apply_wall": None, "apply_tick": None,
                    "pipeline_age_ms": None, "rtt_ms": (recv_wall - send_wall) * 1000,
-                   "compress_ms": (send_wall - tc0) * 1000, "infer_latency_ms": info.get("infer_ms"),
+                   "compress_ms": (send_wall - tc0) * 1000, "encode_ms": encode_ms, "capture_to_encode_ms": (tc0 - L["wall"]) * 1000,
+                   "pickle_ms": (send_wall - te0) * 1000 - encode_ms, "payload_kb": len(blob) / 1024.0,
+                   "decode_ms": info.get("decode_ms"), "net_up_ms": info.get("net_up_ms"), "net_down_ms": info.get("net_down_ms"),
+                   "dev_recv_wall": info.get("dev_recv_t"), "dev_reply_wall": info.get("dev_reply_t"),
+                   "v_ref": info.get("v_ref"), "v_lead_est": info.get("v_lead_est"), "perceived_gap": info.get("perceived_gap"), "infer_latency_ms": info.get("infer_ms"),
                    "infer_raw_ms": info.get("infer_raw_ms"), "pad_target_ms": info.get("pad_target_ms"),
                    "tracker_ms": info.get("tracker_ms"), "planner_ms": info.get("planner_ms"),
                    "perception_ms": info.get("perception_ms"), "control_ms": info.get("control_ms"),

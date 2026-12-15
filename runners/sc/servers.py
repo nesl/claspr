@@ -26,6 +26,10 @@ def load_samples(path):
         return [float(x) for x in f.read().split()]
 
 
+def gap_of(info):
+    return {'gap': info.get('perceived_gap'), 'sim_time': info.get('sim_time')}
+
+
 def mk_control(steer, throttle, brake, ts, info):
     m = ControlMessage(steer=steer, throttle=throttle, brake=brake, hand_brake=False, reverse=False, timestamp=ts)
     m.info = info
@@ -58,21 +62,24 @@ def serve_cloud(a):
             waypoints, info = perc.run(msg)
             info['cloud_recv_t'] = t_recv
             if cloc == 'cloud':
-                steer, throttle, brake, c_ms = ctrl.run(msg.timestamp, msg.pose, waypoints)
+                steer, throttle, brake, c_ms = ctrl.run(msg.timestamp, msg.pose, waypoints, gap_of(info))
                 info['control_ms'] = c_ms
                 info['pid_output'] = ctrl.pid_output
+                info['v_ref'] = ctrl.v_ref
+                info['v_lead_est'] = ctrl.v_lead_est
                 info['cloud_reply_t'] = time.time()
                 send_msg(conn, pickle.dumps(mk_control(steer, throttle, brake, msg.timestamp, info)))
             else:
                 pm = PlannerMessage(timestamp=msg.timestamp, pose=msg.pose, waypoints=waypoints)
                 pm.info = info
+                pm.gap_info = gap_of(info)
                 info['cloud_reply_t'] = time.time()
                 send_msg(conn, pickle.dumps(pm))
         else:  # perception on device, control on cloud: m is a PlannerMessage
             if m is not None and m.waypoints is not None and len(m.waypoints.waypoints) > 10:
                 m.waypoints.waypoints = deque([m.waypoints.waypoints[i] for i in range(0, 10, 1)])
-            steer, throttle, brake, c_ms = ctrl.run(m.timestamp, m.pose, m.waypoints)
-            info = {'control_ms': c_ms, 'pid_output': ctrl.pid_output, 'cloud_recv_t': t_recv, 'cloud_reply_t': time.time()}
+            steer, throttle, brake, c_ms = ctrl.run(m.timestamp, m.pose, m.waypoints, getattr(m, 'gap_info', None))
+            info = {'control_ms': c_ms, 'pid_output': ctrl.pid_output, 'v_ref': ctrl.v_ref, 'v_lead_est': ctrl.v_lead_est, 'cloud_recv_t': t_recv, 'cloud_reply_t': time.time()}
             send_msg(conn, pickle.dumps(mk_control(steer, throttle, brake, m.timestamp, info)))
 
 
@@ -92,6 +99,31 @@ def serve_device(a):
                 time.sleep(0.5)
         else:
             raise RuntimeError("cloud server not reachable")
+    from runners.netdelay import DelayTrace, DelayLog
+    trace = DelayTrace(a.net_trace, seed=a.pad_seed) if a.net_trace else None
+    dlog = DelayLog(a.delay_log) if a.delay_log else None
+    msg_n = [0]
+
+    def cloud_exchange(blob):
+        """Send to the cloud server and wait for its reply; the traced one-way delays are applied here
+        (uplink before the send, downlink after the receive). Network = the device<->cloud hop."""
+        up = down = 0.0
+        if trace is not None and trace.vals is not None:
+            up, i = trace.next("up")
+            if dlog:
+                dlog.write(msg_n[0], "up", time.time(), up, i)
+            time.sleep(up / 1000.0)
+        send_msg(cloud, blob)
+        reply = pickle.loads(recv_msg(cloud))
+        if trace is not None and trace.vals is not None:
+            down, i = trace.next("down")
+            if dlog:
+                dlog.write(msg_n[0], "down", time.time(), down, i)
+            time.sleep(down / 1000.0)
+        msg_n[0] += 1
+        cloud_exchange.last = (up, down)
+        return reply
+    cloud_exchange.last = (0.0, 0.0)
     srv = listen(a.port)
     print("READY device", flush=True)
     conn, _ = srv.accept()
@@ -101,31 +133,35 @@ def serve_device(a):
             break
         t_recv = time.time()
         if ploc == 'cloud':
-            send_msg(cloud, raw)
-            reply = pickle.loads(recv_msg(cloud))
+            reply = cloud_exchange(raw)
             if cloc == 'cloud':
                 info = reply.info
                 out = mk_control(reply.steer, reply.throttle, reply.brake, 0, info)
             else:
-                steer, throttle, brake, c_ms = ctrl.run(reply.timestamp, reply.pose, reply.waypoints)
+                steer, throttle, brake, c_ms = ctrl.run(reply.timestamp, reply.pose, reply.waypoints, getattr(reply, 'gap_info', None))
                 info = reply.info
                 info['control_ms'] = c_ms
                 info['pid_output'] = ctrl.pid_output
+                info['v_ref'] = ctrl.v_ref
+                info['v_lead_est'] = ctrl.v_lead_est
                 out = mk_control(steer, throttle, brake, reply.timestamp, info)
         else:
             msg = decode_sensor(pickle.loads(raw))
             waypoints, info = perc.run(msg)
             if cloc == 'local':
-                steer, throttle, brake, c_ms = ctrl.run(msg.timestamp, msg.pose, waypoints)
+                steer, throttle, brake, c_ms = ctrl.run(msg.timestamp, msg.pose, waypoints, gap_of(info))
                 info['control_ms'] = c_ms
                 info['pid_output'] = ctrl.pid_output
+                info['v_ref'] = ctrl.v_ref
+                info['v_lead_est'] = ctrl.v_lead_est
                 out = mk_control(steer, throttle, brake, msg.timestamp, info)
             else:
                 pm = PlannerMessage(pose=msg.pose, waypoints=waypoints, timestamp=msg.timestamp)
-                send_msg(cloud, pickle.dumps(pm))
-                reply = pickle.loads(recv_msg(cloud))
+                pm.gap_info = gap_of(info)
+                reply = cloud_exchange(pickle.dumps(pm))
                 info.update(reply.info)
                 out = mk_control(reply.steer, reply.throttle, reply.brake, msg.timestamp, info)
+        info['net_up_ms'], info['net_down_ms'] = cloud_exchange.last if (ploc == 'cloud' or cloc == 'cloud') else (0.0, 0.0)
         info['dev_recv_t'] = t_recv
         info['dev_reply_t'] = time.time()
         send_msg(conn, pickle.dumps(out))
@@ -140,6 +176,8 @@ def main():
     ap.add_argument("--control-loc", choices=["local", "cloud"], required=True)
     ap.add_argument("--pad-file", default=None)
     ap.add_argument("--pad-seed", type=int, default=0)
+    ap.add_argument("--net-trace", default=None)
+    ap.add_argument("--delay-log", default=None)
     a = ap.parse_args()
     (serve_device if a.role == "device" else serve_cloud)(a)
 

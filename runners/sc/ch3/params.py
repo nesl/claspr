@@ -111,3 +111,16 @@ detector_input_channel_order = 'rgb_to_bgr_swapped'  # Ch3 passes frame[:, :, ::
 import json as _json, os as _os
 if _os.environ.get('CLASPR_SC_PARAMS'):
     globals().update(_json.loads(_os.environ['CLASPR_SC_PARAMS']))
+
+# CLASPR constant-time-headway gap law (gap_law False = Ch3 parity)
+gap_law = False
+gap_d0 = 15.0        # m, target gap at standstill (desired gap = d0 + h * v_ego)
+gap_h = 1.5          # s
+gap_kg = 0.4         # (m/s) per m of gap error
+gap_hold_s = 1.0     # s of frame time to reuse the last good waypoints/gap when perception drops out
+ego_half_length = 2.45  # lincoln mkz bounding box extent.x
+gap_vcap = 15.0      # m/s, ego speed cap
+frame_encoding = 'zlib'   # 'jpeg' (quality jpeg_quality) or 'zlib' (Ch3)
+jpeg_quality = 90
+if _os.environ.get('CLASPR_SC_PARAMS'):
+    globals().update(_json.loads(_os.environ['CLASPR_SC_PARAMS']))

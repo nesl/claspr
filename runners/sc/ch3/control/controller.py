@@ -33,17 +33,64 @@ class Controller():
         self._mps = None
         self.last_timestamp = -1
         self.last_pid_output = None
+        self.v_ref = None
+        self._gap_prev = None
+        self._vlead = None
 
-    def get_control_instructions(self, timestamp, pose, waypoints):
+    def compute_v_ref(self, gap_info, speed, waypoints):
+        """CLASPR: constant-time-headway reference speed (used by PID and MPC when params.gap_law).
+
+        gap_info = {'gap': perceived bumper-to-bumper gap (m), 'sim_time': capture sim time (s)}.
+        desired gap = d0 + h * v_ego; v_ref = v_lead_est + kg * (gap - desired), clipped to [0, vcap] and to the
+        planner's vehicle-stopping speed factor. v_lead_est: EMA of v_ego + d(gap)/dt from consecutive frames.
+        """
+        gap, t = gap_info['gap'], gap_info['sim_time']
+        if self._gap_prev is not None and t - self._gap_prev[1] > 0.02:
+            vl = speed + (gap - self._gap_prev[0]) / (t - self._gap_prev[1])
+            vl = max(0.0, min(vl, params.gap_vcap + 5.0))
+            self._vlead = vl if self._vlead is None else 0.4 * vl + 0.6 * self._vlead
+        self._gap_prev = (gap, t)
+        vlead = speed if self._vlead is None else self._vlead
+        desired = params.gap_d0 + params.gap_h * speed
+        v = vlead + params.gap_kg * (gap - desired)
+        v = max(0.0, min(v, params.gap_vcap))
+        factor = 1.0
+        if waypoints.target_speeds and params.target_speed > 0:
+            factor = min(1.0, waypoints.target_speeds[0] / params.target_speed)
+        self.v_ref = min(v, params.gap_vcap * factor)
+        self.v_lead_est = vlead
+        self.gap_desired = desired
+        return self.v_ref
+
+    def get_control_instructions(self, timestamp, pose, waypoints, gap_info=None):
         self.last_timestamp = timestamp
         self.last_pid_output = None
+        self.v_ref = None
+        self._gap_info = gap_info
         start_time = time.time()
         ego = pose.transform    # Position and Orientation of vehicle (Transform Object)
         speed = pose.forward_speed
 
+        if params.gap_law and (waypoints is None or len(waypoints.waypoints) < 3 or gap_info is None or gap_info.get('gap') is None):
+            # CLASPR: perception dropout hold. Reuse the last good waypoints/gap for gap_hold_s of frame time, then brake (Ch3).
+            lg = getattr(self, '_last_good', None)
+            ts = (gap_info or {}).get('sim_time')
+            if lg is not None and ts is not None and ts - lg[2] <= params.gap_hold_s:
+                waypoints, gap_info = lg[0], lg[1]
+                self.held = True
+            else:
+                print('Braking! No more waypoints to follow.')
+                return 0, 0, 0.5, 0
+        elif params.gap_law:
+            self._last_good = (waypoints, gap_info, gap_info['sim_time'])
+            self.held = False
         if waypoints == None or len(waypoints.waypoints) < 3:
             print('Braking! No more waypoints to follow.')
             return 0, 0, 0.5, 0
+        if params.gap_law:
+            if gap_info is None or gap_info.get('gap') is None:
+                return 0, 0, 0.5, 0
+            self.compute_v_ref(gap_info, speed, waypoints)
 
         try:
             if params.controller_type == "pid":
@@ -62,6 +109,8 @@ class Controller():
         try:
             angle_steer = waypoints.get_angle(vehicle, params.min_pid_steer_waypoint_distance)
             target_speed = waypoints.get_target_speed(vehicle, params.min_pid_speed_waypoint_distance)
+            if params.gap_law:
+                target_speed = self.v_ref   # CLASPR: headway law reference
             throttle, brake = self.compute_throttle_and_brake(self._pid, speed, target_speed)
             steer = control_utils.radians_to_steer(angle_steer, params.steer_gain)
         except (ValueError, AttributeError):
@@ -79,6 +128,8 @@ class Controller():
             waypoints (Waypoints)   - set of waypoints with target speeds
         '''
         target_speeds = waypoints.target_speeds
+        if params.gap_law:   # CLASPR: same headway reference for every waypoint
+            target_speeds = [self.v_ref for _ in range(len(waypoints.waypoints))]
 
         self.setup_mpc(waypoints, target_speeds)
         self._mpc.vehicle.x = vehicle.location.x
