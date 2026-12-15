@@ -42,7 +42,9 @@ class SAClient:
         self.slot_lock = threading.Lock()
         self.in_flight = None
         self.captured = {}          # sensor frame -> dict
-        self.depth = {}             # sensor frame -> (float32 metres, sim timestamp)
+        self.pending = {}           # image.frame -> {rgb, depth} awaiting their partner
+        self.pair_lock = threading.Lock()
+        self.pair_stats = {"pairs": 0, "selected": 0, "selected_identical": 0, "unpaired": 0, "errors": 0}
         self.sent = {}              # sent counter -> dict
         self.frames_dropped = 0
         self.gt = {}                # snapshot frame -> (sim_time, {actor_id: tuple})
@@ -83,17 +85,19 @@ class SAClient:
         tf = carla.Transform(carla.Location(x=p["x"], y=p["y"], z=p["z"]),
                              carla.Rotation(pitch=p["pitch"], yaw=p["yaw"]))
         self.camera_fps = float(c["fps"])
+        # Both sensors are spawned in ONE batch (same server frame) with the same sensor_tick, so their
+        # tick timers start together and they fire on the same server tick: same image.frame/timestamp.
+        bps = []
         for kind in ("rgb", "depth"):
             sbp = lib.find("sensor.camera." + kind)
             sbp.set_attribute("image_size_x", str(c["width"]))
             sbp.set_attribute("image_size_y", str(c["height"]))
             sbp.set_attribute("fov", str(c["fov"]))
             sbp.set_attribute("sensor_tick", "%.6f" % (1.0 / self.camera_fps))
-            sensor = self.world.spawn_actor(sbp, tf)           # unattached: static pose
-            if kind == "rgb":
-                self.rgb_cam = sensor
-            else:
-                self.depth_cam = sensor
+            bps.append(sbp)
+        res = self.client.apply_batch_sync([carla.command.SpawnActor(bp_, tf) for bp_ in bps])   # unattached
+        assert not any(r.error for r in res), [r.error for r in res]
+        self.rgb_cam, self.depth_cam = [self.world.get_actor(r.actor_id) for r in res]
         self.sensor_ids = {self.rgb_cam.id, self.depth_cam.id}
         self.target_id = self.target.id
         self.world_settings = self.world.get_settings()
@@ -113,40 +117,64 @@ class SAClient:
         except Exception:
             pass
 
+    def _tf_tuple(self, image):
+        t = image.transform
+        return (t.location.x, t.location.y, t.location.z, t.rotation.pitch, t.rotation.yaw, t.rotation.roll)
+
     def _on_depth(self, image):
-        try:
-            self.depth[image.frame] = (decode_depth(image.raw_data, image.height, image.width), float(image.timestamp))
-            for k in [k for k in self.depth if k < image.frame - 40]:
-                del self.depth[k]
-        except Exception:
-            pass
+        self._on_image("depth", image)
 
     def _on_rgb(self, image):
+        self._on_image("rgb", image)
+
+    def _on_image(self, kind, image):
+        """Pair RGB and depth by image.frame; only complete pairs are emitted, others are counted as unpaired."""
         try:
             if len(image.raw_data) != image.height * image.width * 4:
                 return
-            bgr = np.frombuffer(image.raw_data, dtype=np.uint8).reshape((image.height, image.width, 4))[:, :, :3].copy()
-            wall = time.time()
-            self.captured[image.frame] = {"frame": image.frame, "capture_sim": float(image.timestamp),
-                                          "capture_wall": wall, "sent_id": -1}
-            if self.run_start_frame is None or image.frame < self.run_start_frame:
-                return
-            item = (image.frame, float(image.timestamp), wall, bgr)
-            if self.policy == "fifo_all":
-                try:
-                    self.q.put_nowait(item)
-                except Full:
-                    self.frames_dropped += 1
-            else:
-                with self.slot_lock:
-                    try:
-                        self.q.get_nowait()
-                        self.frames_dropped += 1
-                    except Empty:
-                        pass
-                    self.q.put_nowait(item)
+            with self.pair_lock:
+                ent = self.pending.setdefault(image.frame, {"wall": time.time()})
+                ent[kind] = (bytes(image.raw_data) if kind == "depth" else
+                             np.frombuffer(image.raw_data, dtype=np.uint8).reshape(
+                                 (image.height, image.width, 4))[:, :, :3].copy(),
+                             float(image.timestamp), self._tf_tuple(image), image.frame)
+                for k in [k for k in self.pending if k < image.frame - 30]:
+                    del self.pending[k]
+                    self.pair_stats["unpaired"] += 1
+                if "rgb" not in ent or "depth" not in ent:
+                    return
+                del self.pending[image.frame]
+            self._on_pair(image.frame, ent, image.height, image.width)
         except Exception:
-            pass
+            self.pair_stats["errors"] += 1
+
+    def _on_pair(self, frame, ent, h, w):
+        bgr, tsr, tfr, fr_r = ent["rgb"]
+        draw, tsd, tfd, fr_d = ent["depth"]
+        self.pair_stats["pairs"] += 1
+        wall = ent["wall"]
+        same = int(fr_r == fr_d and tsr == tsd and tfr == tfd)
+        self.pair_stats["selected"] += 1
+        self.pair_stats["selected_identical"] += same
+        self.captured[frame] = {"frame": frame, "capture_sim": tsr, "capture_wall": wall, "sent_id": -1,
+                                "rgb_frame": fr_r, "depth_frame": fr_d, "rgb_ts": tsr, "depth_ts": tsd,
+                                "same_pose": int(tfr == tfd), "same": same}
+        if self.run_start_frame is None or frame < self.run_start_frame:
+            return
+        item = (frame, tsr, wall, bgr, draw)
+        if self.policy == "fifo_all":
+            try:
+                self.q.put_nowait(item)
+            except Full:
+                self.frames_dropped += 1
+        else:
+            with self.slot_lock:
+                try:
+                    self.q.get_nowait()
+                    self.frames_dropped += 1
+                except Empty:
+                    pass
+                self.q.put_nowait(item)
 
     # ---- network -----------------------------------------------------
     def connect(self):
@@ -198,23 +226,14 @@ class SAClient:
             if item is None:
                 time.sleep(0.0005)
                 continue
-            frame, csim, cwall, bgr = item
-            t0 = time.time()
-            # RGB and depth sensors tick separately in the async world: their frame numbers differ by 0 or 1.
-            # Take the same frame, else the next one, else the previous one, and use the depth image's own timestamp.
-            while frame not in self.depth and frame + 1 not in self.depth and time.time() - t0 < 0.15:
-                time.sleep(0.001)
-            dframe = next((f for f in (frame, frame + 1, frame - 1) if f in self.depth), None)
-            depth, dsim = self.depth[dframe] if dframe is not None else (None, float("nan"))
-            wait_ms = (time.time() - t0) * 1000.0
+            frame, csim, cwall, bgr, draw = item
             ts = time.time()
+            depth = decode_depth(draw, bgr.shape[0], bgr.shape[1])
             ser = pack_fast({"frame_id": counter, "capture_frame": frame, "capture_sim": csim,
-                             "depth_sim": dsim, "bgr": bgr, "depth": depth})
+                             "bgr": bgr, "depth": depth})
             send_wall = time.time()
             rec = {"frame_id": counter, "frame": frame, "capture_sim": csim, "capture_wall": cwall,
-                   "send_wall": 0.0, "serialise_ms": (send_wall - ts) * 1000.0, "depth_wait_ms": wait_ms,
-                   "depth_missing": int(depth is None), "depth_frame": -1 if dframe is None else dframe,
-                   "depth_sim": dsim, "bytes": len(ser),
+                   "send_wall": 0.0, "serialise_ms": (send_wall - ts) * 1000.0, "bytes": len(ser),
                    "age_at_send_ms": (send_wall - cwall) * 1000.0, "policy": self.policy}
             self.sent[counter] = rec
             self.captured[frame]["sent_id"] = counter
@@ -271,6 +290,7 @@ class SAClient:
         while self.in_flight is not None and time.time() - t1 < 3.0:
             time.sleep(0.01)
         self.events["end"] = {"reason": stop_reason, "wall": time.time(), "rel_wall_s": time.time() - self.t0}
+        self.events["pairing"] = dict(self.pair_stats)
         self.events["frames"] = {"policy": self.policy, "camera_fps": self.camera_fps,
                                  "captured": len([f for f in self.captured if f >= self.run_start_frame]),
                                  "sent": len(self.sent), "dropped": self.frames_dropped}
@@ -314,9 +334,9 @@ class SAClient:
             row.update(g)
             row.update({
                 "send_wall": s.get("send_wall", ""), "ack_wall": s.get("ack_wall", ""),
-                "serialise_ms": s.get("serialise_ms", ""), "depth_wait_ms": s.get("depth_wait_ms", ""),
-                "depth_missing": s.get("depth_missing", ""), "depth_frame": s.get("depth_frame", ""),
-                "depth_sim": s.get("depth_sim", ""), "bytes": s.get("bytes", ""),
+                "serialise_ms": s.get("serialise_ms", ""),
+                "rgb_frame": c["rgb_frame"], "depth_frame": c["depth_frame"], "rgb_ts": c["rgb_ts"],
+                "depth_ts": c["depth_ts"], "same_pose": c["same_pose"], "pair_identical": c["same"], "bytes": s.get("bytes", ""),
                 "age_at_send_ms": s.get("age_at_send_ms", ""),
                 "e2e_ms": (s["ack_wall"] - s["send_wall"]) * 1000.0 if "ack_wall" in s else "",
                 "server_ms": s["server_processing_s"] * 1000.0 if s.get("server_processing_s") is not None else "",

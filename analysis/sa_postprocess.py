@@ -106,7 +106,7 @@ def postprocess(out, scn, video_every=5):
             if p["matched"] and p["best"]["depth_m"] is not None:
                 b = p["best"]
                 pos = (b["wx"], b["wy"], b["wz"])
-                est = win.add(_f(fr["depth_sim"]), pos)
+                est = win.add(_f(fr["capture_sim"]), pos)
             true_v = _f(fr.get("tgt_speed"))
             rows.append({"frame_id": p["sid"], "sim_time": _f(fr["capture_sim"]),
                          "t_since_first_s": _f(fr["capture_sim"]) - first_t, "matched": int(p["matched"]),
@@ -176,7 +176,9 @@ def postprocess(out, scn, video_every=5):
     summary["latency_infer_ms"] = _stats(infer)
     summary["serialise_ms"] = _stats([_f(f.get("serialise_ms")) for f in sent])
     summary["age_at_send_ms"] = _stats([_f(f.get("age_at_send_ms")) for f in sent])
-    summary["depth_missing"] = int(sum(int(f.get("depth_missing") or 0) for f in sent))
+    summary["pairing"] = ev.get("pairing")
+    summary["sent_pairs_identical_frac"] = (float(np.mean([int(f.get("pair_identical") or 0) for f in sent]))
+                                            if sent else None)
     sw = [_f(f["send_wall"]) for f in sent if _f(f.get("send_wall"))]
     if len(sw) > 1:
         summary["send_fps"] = (len(sw) - 1) / (max(sw) - min(sw))

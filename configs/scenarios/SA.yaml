@@ -13,7 +13,7 @@ camera:                  # static, spawned unattached; RGB and depth share pose 
   width: 800
   height: 600
   fov: 90
-  fps: 10                # sensor_tick 0.1
+  fps: 10                # sensor_tick 0.1; RGB and depth are spawned in one batch so they share image.frame
   pose: {x: 14.0, y: 101.6, z: 5.0, yaw: 0.0, pitch: -3.0}
   depth: true
 target:
