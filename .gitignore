@@ -11,3 +11,4 @@ docs/internal/
 *.pt
 *.mp4
 third_party/
+/*.log
