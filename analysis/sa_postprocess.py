@@ -148,6 +148,9 @@ def postprocess(out, scn, video_every=5):
         if sf not in seen:
             seen.add(sf)
             gt_speeds.append(_f(t["target_speed_gt"]))
+    # the first two snapshots precede the first applied velocity (ramp-in) and are excluded
+    gt_speeds = gt_speeds[2:]
+    t_first = _f(ticks[0]["sim_time"]) if ticks else 0.0
     dev = np.array([abs(v - cmd) for v in gt_speeds if v is not None])
     summary["speed_enforcement"] = {
         "client_iterations": len(ticks), "snapshots": len(gt_speeds),
@@ -156,7 +159,8 @@ def postprocess(out, scn, video_every=5):
         "mean_speed_mps": float(np.mean([v for v in gt_speeds if v is not None])) if dev.size else None,
         "frac_within_0p1": float((dev <= 0.1).mean()) if dev.size else None}
     # per-frame dev (sensor frames)
-    fdev = [abs(_f(f["tgt_speed"]) - cmd) for f in frames if _f(f.get("tgt_speed")) is not None]
+    fdev = [abs(_f(f["tgt_speed"]) - cmd) for f in frames
+            if _f(f.get("tgt_speed")) is not None and _f(f["capture_sim"]) >= t_first + 0.15]
     summary["speed_enforcement"]["frame_mean_abs_dev_mps"] = float(np.mean(fdev)) if fdev else None
     summary["speed_enforcement"]["frame_max_abs_dev_mps"] = float(np.max(fdev)) if fdev else None
     iters = [_f(t["iter_dt_ms"]) for t in ticks]
