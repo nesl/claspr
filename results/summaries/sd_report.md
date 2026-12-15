@@ -34,3 +34,37 @@ See docs/sd_design.md section 9: accuracy objective per phase; p95 vs p90; SimLi
 Run `results/SD/SD_dry_wifi_dry1_093517` (git-ignored): CARLA Town01 on 2600 (3090 Ti), SB model server yolo11m on the A6000 without the lock (policy: only timed runs lock), all other backends FAKE, ground-truth gap as perception. The full scripted drive completed (exit 0, 490 frames): stages cruise, brake, wait, creep, station, done; phases FOLLOW, EMERGENCY, SURVEIL; switches yolo11m@edge -> yoloworld@edge (warm, 2 ms handoff, prewarmed). Logs written as specified: ticks.csv, arbiter_ticks.csv, arbiter_switches.csv, arbiter_meta.json (timed=false), events.json.
 Found and fixed: the first activation of a blocking TcpBackend reported load_ms 0 (manager clock does not advance during a blocking load); load_ms now takes the backend's measured wall load.
 Pending from the coordinator: switch the profile reader to p90 when w-pf lands total_p90_ms in profiling_rungs.csv (the reader already prefers `total_p90_ms` if the column exists) and replace the A6000 x 8 Orin emulation with `orin_profiling.csv` when it appears on main (reader supports it; neither is on main yet).
+
+## Update: measured Orin and p90 (rebased on main)
+- Profile reader uses `total_p90_ms` (p95 only as fallback); `device_orin` reads `orin_profiling.csv` (`placement_profile_source: measured_orin` in arbiter_meta). Orin YOLO11n/m, YOLO-World, GDINO tiny, Qwen3B rows are measured; SimLingo action-only is A6000 55/62 ms (33/40 ms model from sl_report + 22 ms preprocess) and Orin 173 ms (151 ms model + 22 ms preprocess estimate). Orin load times, YOLO11n on the A6000 remain estimates. Rungs without Orin rows (yolo11x, detr, gdino_base, qwen7b) are unavailable on the device. gdino_base added to the SURVEIL allow list.
+- 72 tests pass, 4 skipped.
+- Does YOLO11m@Orin satisfy EMERGENCY? Yes: predicted 24 ms (12.4 p90 + 12 overhead), fits down to the 40 ms floor; YOLO-World on the Orin (57 ms) fits 60 ms and wins EMERGENCY by det_rate_visible. Replay, before (A6000 x 8, p95) vs after (measured Orin, p90), wifi:
+
+| phase | net | D ms | before (A6000 x8 Orin, p95) | after (measured Orin, p90) |
+|---|---|---|---|---|
+| FOLLOW | wifi | 60 | yolo11x@edge_a6000 48ms | yolo11x@edge_a6000 48ms |
+| FOLLOW | wifi | 150 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 48ms |
+| FOLLOW | wifi | 250 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 48ms |
+| FOLLOW | wifi | 600 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 48ms |
+| FOLLOW | public_cloud | 60 | yolo11m@device_orin 69ms INFEAS | yolo11n@device_orin 20ms |
+| FOLLOW | public_cloud | 150 | yolo11x@device_orin 110ms | yolo11n@device_orin 20ms |
+| FOLLOW | public_cloud | 250 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 210ms |
+| FOLLOW | public_cloud | 600 | yolo11x@device_orin 110ms | yolo11x@edge_a6000 210ms |
+| EMERGENCY | wifi | 60 | yoloworld@edge_a6000 50ms | yoloworld@device_orin 57ms |
+| EMERGENCY | wifi | 150 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | wifi | 250 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | wifi | 600 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | public_cloud | 60 | yolo11m@device_orin 69ms INFEAS | yoloworld@device_orin 57ms |
+| EMERGENCY | public_cloud | 150 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | public_cloud | 250 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| EMERGENCY | public_cloud | 600 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| SURVEIL | wifi | 60 | yoloworld@edge_a6000 50ms | yoloworld@device_orin 57ms |
+| SURVEIL | wifi | 150 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| SURVEIL | wifi | 250 | gdino_tiny@edge_a6000 202ms | gdino_tiny@edge_a6000 202ms |
+| SURVEIL | wifi | 600 | gdino_base@edge_a6000 259ms | gdino_base@edge_a6000 259ms |
+| SURVEIL | public_cloud | 60 | yolo11m@device_orin 69ms INFEAS | yoloworld@device_orin 57ms |
+| SURVEIL | public_cloud | 150 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| SURVEIL | public_cloud | 250 | yoloworld@device_orin 122ms | yoloworld@device_orin 57ms |
+| SURVEIL | public_cloud | 600 | gdino_base@edge_a6000 421ms | gdino_base@edge_a6000 421ms |
+
+- Second functional dry run (timed=false, no lock): `results/SD/SD_dry_wifi_dryorin_120421` (git-ignored). Real backend = `runners/orin/server_orin.py` with the YOLO11n TensorRT engine on the real Orin, started over ssh by `run_sd --orin` and reached over TCP; others FAKE (the yolo11m engine is not present on the Orin, hence yolo11n). Partial: 240 arbiter ticks, phases FOLLOW 133 / EMERGENCY 26 / SURVEIL 81, 237 frames served, round trip p50 86 ms / p90 91 ms / max 149 ms (includes pickle+zlib of the 800x600 frame and the LAN), real first-activation load 95 ms now logged (load_ms fix works), switch yolo11n@device_orin -> yoloworld@device_orin (fake, warm). The process was stopped by the 600 s timeout during the station stage, so `events.json` was not written for this run.
