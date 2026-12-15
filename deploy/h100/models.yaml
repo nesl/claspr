@@ -1,0 +1,99 @@
+# Model manifest for the H100 setup. Strict subset of YAML (list of flat maps) so that
+# h100_lib.py can read it without PyYAML. Sizes are what the flash copies occupy (MB).
+# sha256 recorded from the flash copies (read-only); empty = not pinned (HF repos are pinned by revision).
+# kind url : single file fetched with curl into $CLASPR_MODELS (default ~/claspr_models)
+# kind hf  : Hugging Face snapshot into $HF_HOME (default ~/claspr_hf), pinned to the flash revision
+# group    : core (default install), vlm (Qwen, big), optional (not installed unless named)
+models:
+  - name: yolo11m
+    kind: url
+    group: core
+    url: https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m.pt
+    dest: yolo11m.pt
+    size_mb: 39
+    bytes: 40684120
+    sha256: d5ffc1a674953a08e11a8d21e022781b1b23a19b730afc309290bd9fb5305b95
+  - name: yolo11x
+    kind: url
+    group: core
+    url: https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x.pt
+    dest: yolo11x.pt
+    size_mb: 109
+    bytes: 114636239
+    sha256: 7bc158aa95c0ebfdd87f70f01653c1131b93e92522dbe15c228bcd742e773a24
+  - name: yolo11l
+    kind: url
+    group: core
+    url: https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11l.pt
+    dest: yolo11l.pt
+    size_mb: 49
+    bytes: 51387343
+    sha256: 9ebd0e09d59811db4b1d61e2bc6730649608b1ac47f8dd01e2da6bca7c20023f
+  - name: yolo11n
+    kind: url
+    group: core
+    url: https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt
+    dest: yolo11n.pt
+    size_mb: 5
+    bytes: 5613764
+    sha256: 0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1
+  - name: yolov8x-worldv2
+    kind: url
+    group: core
+    url: https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x-worldv2.pt
+    dest: yolov8x-worldv2.pt
+    size_mb: 140
+    bytes: 146355704
+    sha256: 41e771bfbbb8894dd857f3fef7cac3b3578dffd49fd3547101efa6a606a02a0e
+  - name: grounding-dino-tiny
+    kind: hf
+    group: core
+    repo: IDEA-Research/grounding-dino-tiny
+    revision: a2bb814dd30d776dcf7e30523b00659f4f141c71
+    size_mb: 659
+  - name: grounding-dino-base
+    kind: hf
+    group: core
+    repo: IDEA-Research/grounding-dino-base
+    revision: 12bdfa3120f3e7ec7b434d90674b3396eccf88eb
+    size_mb: 892
+  - name: detr-resnet-50
+    kind: hf
+    group: core
+    repo: facebook/detr-resnet-50
+    revision: 1d5f47bd3bdd2c4bbfa585418ffe6da5028b4c0b
+    size_mb: 159
+  - name: timm-resnet50
+    kind: hf
+    group: core
+    repo: timm/resnet50.a1_in1k
+    revision: 767268603ca0cb0bfe326fa87277f19c419566ef
+    size_mb: 98
+  - name: qwen2.5-vl-3b
+    kind: hf
+    group: vlm
+    repo: Qwen/Qwen2.5-VL-3B-Instruct
+    revision: 66285546d2b821cf421d4f5eb2576359d3770cd3
+    size_mb: 7270
+  - name: qwen2.5-vl-7b
+    kind: hf
+    group: vlm
+    repo: Qwen/Qwen2.5-VL-7B-Instruct
+    revision: cc594898137f460bfe9f0759e9844b3ce807cfb5
+    size_mb: 16384
+  - name: internvl2-1b
+    kind: hf
+    group: optional
+    repo: OpenGVLab/InternVL2-1B
+    revision: 0d75ccd166b1d0b79446ae6c5d1a4a667f1e6187
+    size_mb: 1843
+  - name: simlingo
+    kind: hf
+    group: optional
+    repo: RenzKa/simlingo
+    revision: 26c7c89e797d4e25bbf640013317af8da26a5454
+    allow: simlingo/.hydra/config.yaml,simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt
+    local_dir: simlingo_hf
+    size_mb: 2400
+    file_sha256: ec8943723d266ee9f5f56f45d153a163b22616960bfccb741965ea5daa700d28
+    file: simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt
