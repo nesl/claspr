@@ -30,7 +30,7 @@ def summarize(rd):
     meta = json.load(open(os.path.join(rd, "run_meta.json")))
     ev = json.load(open(os.path.join(rd, "events.json")))
     c = meta["config"]
-    s = {"run_dir": rd, "run_id": os.path.basename(rd), "version": os.path.basename(rd).split("_")[0] + ("g1" if str(meta.get("carla_gpu")) == "1" and os.path.basename(rd).startswith("v3") else ""), "carla_gpu": meta.get("carla_gpu"), "placement": "%s/%s" % (c["perception"], c["control"]),
+    s = {"run_dir": rd, "run_id": os.path.basename(rd), "version": os.path.basename(rd).split("_")[0] + "", "carla_gpu": meta.get("carla_gpu"), "placement": "%s/%s" % (c["perception"], c["control"]),
          "network": c.get("network", "none"), "controller": c["controller"], "tracker": c["tracker"],
          "seed": meta["seed"], "emulated": meta["emulated"], "n_ticks": len(ticks), "error": ev.get("error")}
     if len(ticks) < 20:

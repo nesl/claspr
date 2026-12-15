@@ -16,7 +16,7 @@ root = sys.argv[1] if len(sys.argv) > 1 else "results/SC"
 out = "results/summaries"
 figd = os.path.join(out, "class_c_v2_figs")
 os.makedirs(figd, exist_ok=True)
-runs = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(root, "v[23]_*", "summary.json")))]
+runs = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(root, "v[23]*_*", "summary.json")))]
 ok = [r for r in runs if r.get("gap_err_rms") is not None]
 grp = aggregate(ok)
 with open(os.path.join(out, "class_c_v2_groups.csv"), "w", newline="") as f:
@@ -47,10 +47,27 @@ def pl(g):
     return {"device/device": "dd", "cloud/cloud": "cc", "device/cloud": "dc", "cloud/device": "cd"}[g["placement"]]
 
 
+HEAD = []
+for ver in ("v3", "v3g1"):
+    for ctl in ("pid", "mpc", "pid21"):
+        gs = sorted([g for g in grp if g["controller"] == ctl and g["version"] == ver], key=lambda g: (PLo.index(pl(g)), NET.index(g["network"])))
+        if not gs:
+            continue
+        HEAD.append("\n### %s, %s\n\n| place | net | n | gap RMS (m) | gap err cruise / hold (m) | filt jerk mean / max | cap->enc | encode | uplink (net up + Orin net) | server (Orin RPC + compute) | control | downlink (net down) | total age p50 / p90 |\n|" % (ver, ctl) + "---|" * 13)
+        for g in gs:
+            m = lambda k, q="p50": g["lat_%s_%s" % (k, q)]
+            up = (fm(m("net_up") + m("orin_net"), 0) if True else "")
+            HEAD.append("| %s | %s | %d | %s | %s / %s | %s / %s | %s / %s | %s / %s | %s / %s | %s / %s | %s / %s | %s / %s | %s / %s |" % (
+                pl(g), g["network"], g["reps"], fm(g["gap_err_rms"]), fm(g["gap_err_cruise_mean"]), fm(g["gap_err_hold_low_mean"]),
+                fm(g["jerk_filt_mean_abs"]), fm(g["jerk_filt_max_abs"], 0), fm(m("cap2enc"), 0), fm(m("cap2enc", "p90"), 0), fm(m("encode"), 0), fm(m("encode", "p90"), 0),
+                fm(m("net_up") + m("orin_net"), 0), fm(m("net_up", "p90") + m("orin_net", "p90"), 0),
+                fm(m("orin_rpc") + m("server_compute") + m("decode"), 0), fm(m("orin_rpc", "p90") + m("server_compute", "p90") + m("decode", "p90"), 0),
+                fm(m("control"), 0), fm(m("control", "p90"), 0), fm(m("net_down"), 0), fm(m("net_down", "p90"), 0), fm(m("age"), 0), fm(m("age", "p90"), 0)))
 L = ["# Class C v2 results (headway gap controller, profile leader, JPEG transport)\n",
      "%d runs finished (%d with data). Mean +- sd over reps (n = reps column). Controller `pid`/`mpc` use the constant-time-headway law "
      "(desired gap = 15 m + 1.5 s * v_ego, perceived bumper gap from depth). `ch3_parity_*` = vendored Ch3 path, zlib frames, parity reference only.\n" % (len(runs), len(ok))]
 VER = {"v3g1": "v3 on CARLA GPU1 (A6000; first 12+ runs only, kept separate)", "v3": "v3: real Orin detector tier (YOLO11m TRT), fixed camera path", "v2": "v2_prefix: padded Orin emulation (emulated=true), camera-wait artefact in cap->enc, cc/cd network trace start index not seeded"}
+L.append("\n## Headline (p50 / p90 ms per stage; stage p90s do not add up to the total p90)\n" + "\n".join(HEAD) + "\n")
 for ver, ctl in [(v, c) for v in ("v3", "v3g1", "v2") for c in ("pid", "pid21", "mpc", "ch3_parity_pid", "ch3_parity_mpc")]:
     gs = sorted([g for g in grp if g["controller"] == ctl and g["version"] == ver], key=lambda g: (PLo.index(pl(g)), NET.index(g["network"])))
     if not gs:
@@ -111,6 +128,7 @@ for ctl in ("pid", "pid21", "mpc"):
     fig.savefig(os.path.join(figd, "gap_rms_%s.png" % ctl), dpi=110, bbox_inches="tight")
     plt.close(fig)
 L.append("\nFigures: `class_c_v2_figs/` (timeseries_pid/mpc.png: gap error, speed, jerk for rep 0 network none; gap_rms_*.png).\n")
-L.append("\n## What looks wrong\n\n<!--ANOMALIES-->\n")
+notes = os.path.join(out, "class_c_v2_notes.md")
+L.append("\n## What looks wrong / notes\n\n" + (open(notes).read() if os.path.exists(notes) else ""))
 open(os.path.join(out, "class_c_v2_results.md"), "w").write("\n".join(L))
 print("ok", len(ok))
