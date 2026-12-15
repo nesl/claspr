@@ -78,16 +78,33 @@ FM_PLACEMENTS = [("edge", "edge_a6000", "none"), ("cloud_wifi", "cloud_shared_a6
 
 
 def build_fm(reps=3):
-    """FM rungs live in SB. device placement is NOT run (pending real Orin latency profiles; use --pad-file)."""
+    """FM rungs live in SB. device placement is NOT run (pending real Orin latency profiles; use --pad-file).
+    Detectors: all 4 scenarios x edge/wifi/5g, rep-major. Qwen grounding (about 3 s/frame, never triggers with k=2, W=0.5 s):
+    car 40 and person 20 only, edge + wifi, 1 rep with the default trigger and 1 rep with k=1; inserted after detector rep 1."""
     runs = []
-    for rep in range(1, reps + 1):                       # rep-major so a partial matrix still covers every cell
-        for rungs in (FM_RUNGS[:2], FM_RUNGS[2:]):       # fast detectors first, the VLM last
-            for speed, obst in FM_SCEN:
-                for model in rungs:
-                    for name, tier, net in FM_PLACEMENTS:
-                        runs.append({"speed": speed, "obstacle": obst, "rep": rep, "seed": 1000 + rep, "config": name,
-                                     "tier": tier, "model": model, "network": net, "pad": False, "save_frames": False,
-                                     "label": "fm1", "timeout_s": 150})
+
+    def det(rep):
+        for speed, obst in FM_SCEN:
+            for model in FM_RUNGS[:2]:
+                for name, tier, net in FM_PLACEMENTS:
+                    runs.append({"speed": speed, "obstacle": obst, "rep": rep, "seed": 1000 + rep, "config": name,
+                                 "tier": tier, "model": model, "network": net, "pad": False, "save_frames": False,
+                                 "label": "fm1", "timeout_s": 150})
+
+    def qwen():
+        for k in (None, 1):
+            for speed, obst in ((40, "car"), (20, "person")):
+                for name, tier, net in FM_PLACEMENTS[:2]:
+                    r = {"speed": speed, "obstacle": obst, "rep": 1, "seed": 1001, "config": name, "tier": tier,
+                         "model": "qwen3b_grounding", "network": net, "pad": False, "save_frames": False,
+                         "label": "fm1" if k is None else "fm1k1", "timeout_s": 150}
+                    if k:
+                        r["k"] = k
+                    runs.append(r)
+    det(1)
+    qwen()
+    for rep in range(2, reps + 1):
+        det(rep)
     return runs
 
 
@@ -104,6 +121,8 @@ def run_cmd(r, py, out_root, port):
            "--out-root", out_root]
     if r.get("timeout_s"):
         cmd += ["--timeout-s", str(r["timeout_s"])]
+    if r.get("k"):
+        cmd += ["--k", str(r["k"])]
     if r.get("trigger"):
         cmd += ["--trigger", r["trigger"]]
     if r["pad"]:
