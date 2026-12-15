@@ -1,13 +1,13 @@
 {
  "model": "qwen3b_decision",
  "runs": {
-  "cloud": 120,
-  "device": 131
+  "cloud": 123,
+  "device": 125
  },
- "n_frames": 120,
+ "n_frames": 123,
  "n_lat": 200,
  "warmup": 10,
- "load_s": 49.31252646446228,
+ "load_s": 49.06512975692749,
  "gpu_used_mb_before": 11.0,
  "gpu_used_mb_after_load": 13819.0,
  "gpu_used_mb_end": 13821.0,
