@@ -11,7 +11,7 @@ $PY "$(dirname "$0")/patch_evaluator.py" "$SL"
 mkdir -p "$OUT"
 export HF_HOME=/home/pragya/claspr_hf CLASPR_EXTERNAL_CARLA=1 CARLA_ROOT=/nonexistent
 export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${GPU:-1}"
-export PYTHONPATH="$SL:$SL/team_code:$SL/Bench2Drive/leaderboard:$SL/Bench2Drive/scenario_runner"
+export PYTHONPATH="/home/pragya/claspr_models/carla_pyapi:$SL:$SL/team_code:$SL/Bench2Drive/leaderboard:$SL/Bench2Drive/scenario_runner"
 export SCENARIO_RUNNER_ROOT="$SL/Bench2Drive/scenario_runner" WORK_DIR="$SL"
 export ROUTES="$ROUTE" SAVE_PATH="$OUT/viz/" IS_BENCH2DRIVE=True
 cd "$SL"
