@@ -94,6 +94,15 @@ def postprocess(out, scn, video_every=5):
             g, v = _f(prev[-1]["bumper_gap"]), _f(prev[-1]["ego_speed"])
             summary["bumper_gap_at_brake_m"] = g
             summary["ttc_at_brake_s"] = g / v if v and v > 0.1 else None
+    # per-frame e2e: send (before the uplink delay) to the reply reaching the client (server reply time + downlink delay)
+    down_f = {}
+    for d in delays:
+        if d["direction"] == "down":
+            m = str(d["msg_id"])
+            down_f[int(m[3:] if m.startswith("ack") else m)] = float(d["delay_ms"])
+    e2e = [(_f(srv[i]["t_reply"]) - _f(frames[i]["send_wall"])) * 1000.0 + down_f.get(i, 0.0)
+           for i in srv if i in frames]
+    summary["e2e_ms_p50"], summary["e2e_ms_p90"] = _pct(e2e, 50), _pct(e2e, 90)
     # ---- applied network delays (one-way, ms) -----------------------------
     for dirn in ("up", "down"):
         dv = [float(d["delay_ms"]) for d in delays if d["direction"] == dirn]
