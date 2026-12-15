@@ -71,6 +71,7 @@ def main():
     ap.add_argument("--grid")
     ap.add_argument("--exec-one")
     ap.add_argument("--stop-after", default="07:30")
+    ap.add_argument("--stop-at", default=None)     # "YYYY-MM-DD HH:MM": no new run starts after this (overrides --stop-after)
     a = ap.parse_args()
     if a.exec_one:
         sys.exit(exec_one(a.exec_one))
@@ -86,6 +87,8 @@ def main():
             continue
         now = datetime.datetime.now()
         stop = now.replace(hour=stop_h, minute=stop_m, second=0, microsecond=0)
+        if a.stop_at:
+            stop = datetime.datetime.strptime(a.stop_at, "%Y-%m-%d %H:%M")
         if now > stop:
             log("past stop time, not starting %s" % cfg["run_id"])
             break
