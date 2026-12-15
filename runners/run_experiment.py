@@ -48,7 +48,8 @@ class RemoteServer:
 
 # Foundation-model rungs are served by runners.fm.server in their own conda env.
 FM_RUNGS = {"yoloworld": "claspr-det", "gdino_tiny": "claspr-det", "gdino_base": "claspr-det", "detr": "claspr-det",
-            "qwen3b_grounding": "claspr-vlm", "qwen3b_decision": "claspr-vlm"}
+            "qwen3b_grounding": "claspr-vlm", "qwen3b_decision": "claspr-vlm",
+            "qwen7b_decision": "claspr-vlm"}
 
 
 def md5(path):
