@@ -161,7 +161,8 @@ class Run:
         self.scn = LeaderScenario(client, world, speed=self.cfg.get("leader_speed", 15),
                                   end_conditions=self.cfg.get("scenario_end", "tree") == "tree")
         self.ego, self.leader = self.scn.ego, self.scn.leader
-        self.leader_bbox = self.leader.bounding_box.extent
+        e, l = self.ego.bounding_box.extent, self.leader.bounding_box.extent
+        self.ego_extent, self.leader_extent = [e.x, e.y, e.z], [l.x, l.y, l.z]
         tr = Transform(Location(1.3, 0.0, 1.8), Rotation(pitch=-15))
         rgb = RGBCameraSetup("center_camera", params.camera_image_width, params.camera_image_height, tr, params.camera_fov)
         dep = DepthCameraSetup("depth_center_camera", params.camera_image_width, params.camera_image_height, tr,
@@ -535,7 +536,7 @@ class Run:
                 "carla_flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",
                 "versions": {"python": platform.python_version(), "torch": torch.__version__, "ultralytics": ultralytics.__version__,
                              "numpy": numpy.__version__},
-                "host": platform.node(), "sim_stats": getattr(self, "sim_stats", None), "network_delay": "none (localhost)"}
+                "host": platform.node(), "ego_extent": self.ego_extent, "leader_extent": self.leader_extent, "sim_stats": getattr(self, "sim_stats", None), "network_delay": "none (localhost)"}
         json.dump(meta, open(os.path.join(self.out, "run_meta.json"), "w"), indent=1, default=str)
 
 

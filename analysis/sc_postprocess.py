@@ -101,6 +101,18 @@ def summarize(run_dir):
     s["frames_processed"] = len(frames)
     s["frames_with_perception"] = len(pe)
     s["frame_rate_hz"] = len(frames) / max(1e-6, (fnum(frames[-1]["capture_sim_time"]) - fnum(frames[0]["capture_sim_time"]))) if len(frames) > 1 else float("nan")
+    # error against the leader's rear surface along the ego heading (what a depth image actually measures)
+    bg_by_frame = {r["frame_id"]: fnum(r["bumper_gap"]) for r in read_csv(os.path.join(run_dir, "ticks.csv"))}
+    ex = (meta.get("ego_extent") or [2.4])[0]
+    pes = []
+    for r in frames:
+        pdv = fnum(r["perceived_distance"])
+        b = bg_by_frame.get(r["frame_id"], float("nan"))
+        if not math.isnan(pdv) and not math.isnan(b):
+            pes.append(pdv - (b + ex))
+    if pes:
+        s["perc_err_surface_mean"] = mean(pes)
+        s["perc_err_surface_abs_mean"] = mean([abs(x) for x in pes])
     if pe:
         s["perc_err_mean"] = mean(pe)             # perceived minus true centre-to-centre distance
         s["perc_err_abs_mean"] = mean([abs(x) for x in pe])
@@ -127,7 +139,7 @@ def summarize(run_dir):
 
 GROUP_KEYS = ["leader_speed", "stop_for_vehicles", "detector", "tracker", "controller", "perception", "control"]
 METRICS = ["n_ticks", "duration_s", "bumper_gap_settled_mean", "gap_c2c_settled_mean", "gap_c2c_min", "gap_err_bumper_settled_mean",
-           "gap_err_bumper_abs_mean", "jerk_mean_abs", "jerk_max_abs", "perc_err_mean", "perc_err_abs_mean", "ctrl_rate_legacy_ma15_mean",
+           "gap_err_bumper_abs_mean", "jerk_mean_abs", "jerk_max_abs", "perc_err_mean", "perc_err_abs_mean", "perc_err_surface_abs_mean", "ctrl_rate_legacy_ma15_mean",
            "infer_ms_p50", "rtt_ms_p50", "pipeline_age_ms_p50", "pipeline_age_ms_p90", "deadline_miss_frac", "sim_over_wall",
            "frame_rate_hz", "ego_speed_mean"]
 
