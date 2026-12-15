@@ -89,7 +89,7 @@ geometry here is provisional and was not tuned to them. Plainly:
   significant with 5 reps (sd 0.11 to 0.21).
 - Where the error comes from: between about 20 m and 50 m the error is 0.1 m/s for both tiers. Below
   20 m it grows (cloud 1.1 m/s, edge 0.5 m/s, a few outlier depths) because RGB and depth are captured
-  one sim tick apart (the depth frame is consistently the next frame, +0.033 s), so the central region of the
+  one sim tick apart (the depth frame is the next frame in 95% of sent frames, +0.033 s; 4.6% of sent frames have no depth within +-1 frame and yield no position), so the central region of the
   box can fall on background when the target is large and close. This is a property of the specified method and
   the async world, not tuned away.
 - Detection range is set mostly by target size in pixels (800 px wide, FOV 90: a car is about 6 px wide at
