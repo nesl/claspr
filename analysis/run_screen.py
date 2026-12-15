@@ -61,6 +61,16 @@ def build_1b(reps=5):
     return runs
 
 
+def build_kval(reps=5):
+    """Live validation of the offline k=2, W=0.5 s re-summary: 40 mph car, device and cloud/none (default trigger)."""
+    runs = []
+    for rep in range(1, reps + 1):
+        for name, tier, model, net, pad in CONFIGS[:2]:
+            runs.append({"speed": 40, "obstacle": "car", "rep": rep, "seed": 1000 + rep, "config": name, "tier": tier,
+                         "model": model, "network": net, "pad": pad, "save_frames": False, "label": "k2w05"})
+    return runs
+
+
 def run_id(r):
     return "SB_%s_%s_%dmph_%s_%s_rep%d_%s" % (r["tier"], r["model"], r["speed"], r["obstacle"], r["network"],
                                               r["rep"], r.get("label", LABEL))
@@ -143,7 +153,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=420)
     ap.add_argument("--stop-after", default=None, help="HH:MM local time: stop starting runs after this")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--matrix", default="screen", choices=["screen", "1b"])
+    ap.add_argument("--matrix", default="screen", choices=["screen", "1b", "kval"])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--exec-one", default=None)
     ap.add_argument("--state", default="/tmp/claspr_t1_carla_state.json")
@@ -151,7 +161,7 @@ def main():
     if a.exec_one:
         sys.exit(exec_one(a.exec_one, a.state))
 
-    runs = build_1b(a.reps) if a.matrix == "1b" else build_matrix(a.reps)
+    runs = {"1b": build_1b, "kval": build_kval}.get(a.matrix, build_matrix)(a.reps)
     if a.only:
         keep = {tuple(x.split(":")) for x in a.only.split(",")}
         runs = [r for r in runs if (str(r["speed"]), r["obstacle"]) in keep]
