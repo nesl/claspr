@@ -1,0 +1,52 @@
+--- a/runners/run_experiment.py
++++ b/runners/run_experiment.py
+@@ -25,6 +25,27 @@
+     return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
+ 
+ 
++class RemoteServer:
++    """Model server already running on another host (deploy/h100/servers.sh). Nothing is spawned; after the run
++    the server's per-run log dir is fetched with rsync so postprocess sees server_frames.csv."""
++    def __init__(self, logs_spec, out):
++        self.spec, self.out = logs_spec, out
++        host, _, path = logs_spec.partition(":")
++        self.run_dir = subprocess.check_output(["ssh", host, "cat", path + "/current_run"], text=True).strip() if logs_spec else None
++        self.host = host
++
++    def poll(self):
++        return None
++
++    def kill(self):
++        pass
++
++    def wait(self, timeout=None):
++        time.sleep(3.0)   # the server exits after the brake / disconnect and flushes its logs
++        if self.run_dir:
++            subprocess.call(["rsync", "-a", "%s:%s/" % (self.host, self.run_dir), self.out + "/"])
++
++
+ # Foundation-model rungs are served by runners.fm.server in their own conda env.
+ FM_RUNGS = {"yoloworld": "claspr-det", "gdino_tiny": "claspr-det", "gdino_base": "claspr-det", "detr": "claspr-det",
+             "qwen3b_grounding": "claspr-vlm", "qwen3b_decision": "claspr-vlm"}
+@@ -63,6 +84,8 @@
+     ap.add_argument("--carla-port", type=int, default=2100)
+     ap.add_argument("--server-host", default="127.0.0.1")
+     ap.add_argument("--server-port", type=int, default=10000)
++    ap.add_argument("--remote-server", action="store_true")   # server already running at --server-host/--server-port (deploy/h100)
++    ap.add_argument("--remote-logs", default="")              # USER@HOST:DIR of servers.sh state for the rung, to fetch server logs
+     ap.add_argument("--model-gpu", type=int, default=1)       # nvidia-smi index (A6000)
+     ap.add_argument("--pad-file", default=None)               # server-time samples (ms, one per line) to pad to (e.g. real Orin profile)
+     ap.add_argument("--timeout-ready", type=float, default=None)
+@@ -119,7 +142,11 @@
+     if pad_file:
+         cmd += ["--pad-file", pad_file]
+     srv_log = open(os.path.join(out, "server.log"), "w")
+-    srv = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=srv_log, stderr=subprocess.STDOUT)
++    if a.remote_server:
++        srv = RemoteServer(a.remote_logs, out)
++        open(ready, "w").write("remote\n")
++    else:
++        srv = subprocess.Popen(cmd, env=env, cwd=ROOT, stdout=srv_log, stderr=subprocess.STDOUT)
+     t0 = time.time()
+     while not os.path.exists(ready) and time.time() - t0 < (a.timeout_ready or (900 if is_fm else 180)) and srv.poll() is None:
+         time.sleep(0.5)
