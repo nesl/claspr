@@ -75,7 +75,10 @@ def add_orin_meta(out, rtt):
         tg = json.loads(sp.check_output([sys.executable, os.path.join(ROOT, "runners/orin/summarize_tegra.py"), os.path.join(out, "server")], text=True))
     except Exception as e:
         tg = {"error": str(e)}
-    meta["orin"] = dict(ORIN_STATIC, power_mode=mode, tegrastats_server_run=tg, flash_orin_rtt_ms=rtt,
+    st = dict(ORIN_STATIC)
+    if meta.get("model") != "yolo11m":
+        st["engine"] = None; st["model_server"] = "runners/orin/service.py (persistent), backend per meta.model; see docs/orin_bringup.md"
+    meta["orin"] = dict(st, power_mode=mode, tegrastats_server_run=tg, flash_orin_rtt_ms=rtt,
                         network_note="real flash<->Orin LAN RTT (above) is always present; the NetWaggle wifi/5g delays of the delay line (if --network is not none) are applied ON TOP of it")
     meta["emulated"] = False
     json.dump(meta, open(mp, "w"), indent=1, default=str)
