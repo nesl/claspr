@@ -105,6 +105,10 @@ class SBClient:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.sock.connect((self.args.server_host, self.args.server_port))
+        # Without a delay profile, send inline like the Ch3 client: a full socket buffer blocks the
+        # loop (TCP backpressure), which shapes queueing. With a profile, messages go through the
+        # delay line, which must not block the loop.
+        self.direct = self.delay_trace.vals is None
         self.pipe_up = DelayedPipe(self.delay_trace, "up", self.dlog, lambda b: send_msg(self.sock, b))
         self.pipe_down = DelayedPipe(self.delay_trace, "down", self.dlog, self._deliver_cmd)
         self.listener = threading.Thread(target=self._listen, daemon=True)
@@ -119,7 +123,10 @@ class SBClient:
                 t = time.time()
                 cmd = unpack(m)
                 if cmd.get("brake"):
-                    self.pipe_down.put((cmd, t), msg_id=cmd.get("frame_id"))
+                    if self.direct:
+                        self._deliver_cmd((cmd, t))
+                    else:
+                        self.pipe_down.put((cmd, t), msg_id=cmd.get("frame_id"))
             except Exception:
                 break
 
@@ -239,11 +246,19 @@ class SBClient:
                     send_wall = time.time()
                     sl = self.ego.get_location()
                     self.frames[fid] = {
-                        "frame_id": fid, "capture_wall": cap_wall, "capture_sim": cap_sim.elapsed_seconds,
+                        "frame_id": fid, "capture_wall": cap_wall, "capture_sim": float(cap_sim),
                         "capture_x": cap_loc.x, "capture_y": cap_loc.y, "capture_z": cap_loc.z,
                         "send_wall": send_wall, "send_rel": send_wall - self.t0, "send_y": sl.y,
                         "speed_mph": speed / MPH, "bytes": len(ser)}
-                    up = self.pipe_up.put(ser, msg_id=fid)
+                    if self.direct:
+                        try:
+                            send_msg(self.sock, ser)
+                        except OSError:
+                            # server already closed after issuing the brake; the reply is in flight
+                            self.transmit = False
+                        up = 0.0
+                    else:
+                        up = self.pipe_up.put(ser, msg_id=fid)
                     self.frames[fid]["net_delay_up_ms"] = up
                     self.frame_counter += 1
                     sent = fid

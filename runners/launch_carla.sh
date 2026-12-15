@@ -8,7 +8,7 @@ NAME="claspr-carla-${PORT}"
 IMAGE="${CARLA_IMAGE:-carlasim/carla:0.9.15}"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --rm --name "$NAME" --gpus "\"device=${GPU}\"" --net=host \
-  -e NVIDIA_DRIVER_CAPABILITIES=all -e SDL_VIDEODRIVER=offscreen \
+  -e NVIDIA_DRIVER_CAPABILITIES=all \
   "$IMAGE" /bin/bash ./CarlaUE4.sh -RenderOffScreen -carla-rpc-port="${PORT}" \
   -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound >/dev/null
 echo "$NAME"
