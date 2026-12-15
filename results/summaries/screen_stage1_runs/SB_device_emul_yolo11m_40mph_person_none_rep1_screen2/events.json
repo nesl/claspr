@@ -1,0 +1,103 @@
+{
+ "phases": [
+  {
+   "name": "speed_forced",
+   "wall_time": 1797325961.46096,
+   "y": 89.91756439208984,
+   "speed_mps": 12.680032515290453
+  }
+ ],
+ "trigger_frame": {
+  "frame_id": 99,
+  "capture_wall": 1797325972.96107,
+  "capture_sim": 21.85841288883239,
+  "capture_y": -104.78872680664062,
+  "send_rel": 14.023530960083008
+ },
+ "first_detection": {
+  "frame_id": 97,
+  "capture_y": -101.40573120117188,
+  "capture_wall": 1797325972.7614102,
+  "capture_sim": 21.658301352523267,
+  "distance_m": 20.98799179882812,
+  "detections": [
+   {
+    "cls": "traffic light",
+    "conf": 0.525,
+    "x1": 473.1,
+    "y1": 106.4,
+    "x2": 478.4,
+    "y2": 119.7
+   },
+   {
+    "cls": "person",
+    "conf": 0.4607,
+    "x1": 411.7,
+    "y1": 155.8,
+    "x2": 425.8,
+    "y2": 225.4
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.3575,
+    "x1": 31.6,
+    "y1": 89.5,
+    "x2": 39.4,
+    "y2": 106.8
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.3036,
+    "x1": 53.7,
+    "y1": 96.0,
+    "x2": 61.1,
+    "y2": 112.2
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.2716,
+    "x1": 9.0,
+    "y1": 84.1,
+    "x2": 17.9,
+    "y2": 101.2
+   }
+  ]
+ },
+ "brake_received": {
+  "frame_id": 99,
+  "wall_time": 1797325973.206103,
+  "rel_time": 14.094493389129639,
+  "sim_time": 22.11176322028041,
+  "x": -122.77938079833984,
+  "y": -109.06217193603516,
+  "z": -0.011194114573299885,
+  "server_processing_time": 0.07035112380981445,
+  "t_server_reply_recv": 1797325973.206079,
+  "distance_m": 13.331551063964838,
+  "e2e_latency_ms": 70.96242904663086,
+  "e2e_raw_ms": 70.9383487701416,
+  "net_delay_down_ms": 0.0
+ },
+ "stopped": {
+  "wall_time": 1797325974.9444072,
+  "rel_time": 15.832797527313232,
+  "x": -122.7629623413086,
+  "y": -126.73921966552734,
+  "z": -0.00846023578196764,
+  "bumper_gap_m": -6.618716313944534,
+  "sim_time": 23.854720188304782,
+  "distance_m": -4.3454966655273495
+ },
+ "collisions": [
+  {
+   "wall_time": 1797325973.974942,
+   "sim_time": 22.885200479067862,
+   "other_id": 616,
+   "other_type": "walker.pedestrian.0001",
+   "with_obstacle": true,
+   "impulse_norm": null,
+   "speed_mps": 11.171804625525814,
+   "source": "footprint_overlap"
+  }
+ ]
+}

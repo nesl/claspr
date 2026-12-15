@@ -1,0 +1,22 @@
+{
+ "phases": [
+  {
+   "name": "speed_forced",
+   "wall_time": 1797327568.309906,
+   "y": 89.99232482910156,
+   "speed_mps": 12.621914866544293
+  }
+ ],
+ "collisions": [
+  {
+   "wall_time": 1797327576.5085168,
+   "sim_time": 18.483556914143264,
+   "other_id": 1330,
+   "other_type": "walker.pedestrian.0001",
+   "with_obstacle": true,
+   "impulse_norm": null,
+   "speed_mps": 25.793102780620895,
+   "source": "footprint_overlap"
+  }
+ ]
+}

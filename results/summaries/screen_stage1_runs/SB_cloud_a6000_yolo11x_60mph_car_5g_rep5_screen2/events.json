@@ -1,0 +1,112 @@
+{
+ "phases": [
+  {
+   "name": "speed_forced",
+   "wall_time": 1797325938.8639908,
+   "y": 89.96915435791016,
+   "speed_mps": 12.622044874019178
+  }
+ ],
+ "trigger_frame": {
+  "frame_id": 51,
+  "capture_wall": 1797325945.321731,
+  "capture_sim": 16.753463931381702,
+  "capture_y": -76.46987915039062,
+  "send_rel": 8.942545413970947
+ },
+ "first_detection": {
+  "frame_id": 49,
+  "capture_y": -71.36822509765625,
+  "capture_wall": 1797325945.1240022,
+  "capture_sim": 16.555849857628345,
+  "distance_m": 51.025497902343744,
+  "detections": [
+   {
+    "cls": "car",
+    "conf": 0.7949,
+    "x1": 377.5,
+    "y1": 181.0,
+    "x2": 445.7,
+    "y2": 204.8
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.7089,
+    "x1": 388.5,
+    "y1": 54.7,
+    "x2": 395.3,
+    "y2": 77.9
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.6943,
+    "x1": 454.0,
+    "y1": 54.7,
+    "x2": 462.0,
+    "y2": 77.8
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.6425,
+    "x1": 533.2,
+    "y1": 54.1,
+    "x2": 541.6,
+    "y2": 79.1
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.2933,
+    "x1": 505.8,
+    "y1": 121.3,
+    "x2": 526.9,
+    "y2": 142.1
+   }
+  ]
+ },
+ "brake_received": {
+  "frame_id": 51,
+  "wall_time": 1797325945.5415692,
+  "rel_time": 9.016011714935303,
+  "sim_time": 16.984782302752137,
+  "x": -122.99986267089844,
+  "y": -82.44274139404297,
+  "z": -0.011183585971593857,
+  "server_processing_time": 0.029716968536376953,
+  "t_server_reply_recv": 1797325945.518498,
+  "distance_m": 39.950981605957026,
+  "e2e_latency_ms": 73.46630096435547,
+  "e2e_raw_ms": 50.39501190185547,
+  "net_delay_down_ms": 20.75
+ },
+ "stopped": {
+  "wall_time": 1797325947.7434134,
+  "rel_time": 11.21785593032837,
+  "x": -123.27574920654297,
+  "y": -119.30125427246094,
+  "z": -0.005937652662396431,
+  "bumper_gap_m": -0.3386452115972416,
+  "sim_time": 19.1875781416893,
+  "distance_m": 3.0924687275390568
+ },
+ "collisions": [
+  {
+   "wall_time": 1797325947.5499635,
+   "sim_time": 18.99431173224002,
+   "other_id": 497,
+   "other_type": "vehicle.tesla.model3",
+   "with_obstacle": true,
+   "impulse_norm": null,
+   "speed_mps": 10.145237218756069,
+   "source": "footprint_overlap"
+  },
+  {
+   "wall_time": 1797325947.6219401,
+   "sim_time": 19.021229756064713,
+   "other_id": 497,
+   "other_type": "vehicle.tesla.model3",
+   "with_obstacle": true,
+   "impulse_norm": 15257.275790165293,
+   "speed_mps": 2.474814215365837
+  }
+ ]
+}

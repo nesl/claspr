@@ -1,0 +1,88 @@
+{
+ "phases": [
+  {
+   "name": "speed_forced",
+   "wall_time": 1797327399.735085,
+   "y": 89.9398422241211,
+   "speed_mps": 12.619094855610346
+  }
+ ],
+ "trigger_frame": {
+  "frame_id": 70,
+  "capture_wall": 1797327407.2729733,
+  "capture_sim": 17.698302225209773,
+  "capture_y": -104.42268371582031,
+  "send_rel": 10.048249244689941
+ },
+ "first_detection": {
+  "frame_id": 68,
+  "capture_y": -99.29078674316406,
+  "capture_wall": 1797327407.0746415,
+  "capture_sim": 17.499572720378637,
+  "distance_m": 23.10293625683593,
+  "detections": [
+   {
+    "cls": "person",
+    "conf": 0.3957,
+    "x1": 411.8,
+    "y1": 156.9,
+    "x2": 434.5,
+    "y2": 220.6
+   },
+   {
+    "cls": "person",
+    "conf": 0.2946,
+    "x1": 421.5,
+    "y1": 158.6,
+    "x2": 433.9,
+    "y2": 220.6
+   }
+  ]
+ },
+ "brake_received": {
+  "frame_id": 70,
+  "wall_time": 1797327407.4958253,
+  "rel_time": 10.120001077651978,
+  "sim_time": 17.930232321843505,
+  "x": -123.07413482666016,
+  "y": -110.41180419921875,
+  "z": -0.011206397786736488,
+  "server_processing_time": 0.07121801376342773,
+  "t_server_reply_recv": 1797327407.4958003,
+  "distance_m": 11.981918800781244,
+  "e2e_latency_ms": 71.75183296203613,
+  "e2e_raw_ms": 71.72679901123047,
+  "net_delay_down_ms": 0.0
+ },
+ "stopped": {
+  "wall_time": 1797327409.7728055,
+  "rel_time": 12.396981239318848,
+  "x": -123.10700225830078,
+  "y": -148.2948760986328,
+  "z": 0.13403110206127167,
+  "bumper_gap_m": -28.173412954457046,
+  "sim_time": 20.21048783417791,
+  "distance_m": -25.90115309863282
+ },
+ "collisions": [
+  {
+   "wall_time": 1797327407.8857903,
+   "sim_time": 18.32352194841951,
+   "other_id": 497,
+   "other_type": "walker.pedestrian.0001",
+   "with_obstacle": true,
+   "impulse_norm": null,
+   "speed_mps": 23.326457701950098,
+   "source": "footprint_overlap"
+  },
+  {
+   "wall_time": 1797327409.6416774,
+   "sim_time": 20.076145814731717,
+   "other_id": 0,
+   "other_type": "static.fence",
+   "with_obstacle": false,
+   "impulse_norm": 5226.381347728145,
+   "speed_mps": 2.7317617507807523
+  }
+ ]
+}

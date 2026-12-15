@@ -1,0 +1,80 @@
+{
+ "phases": [
+  {
+   "name": "speed_forced",
+   "wall_time": 1797327376.2758152,
+   "y": 89.97761535644531,
+   "speed_mps": 12.624205355505165
+  }
+ ],
+ "trigger_frame": {
+  "frame_id": 72,
+  "capture_wall": 1797327383.9176638,
+  "capture_sim": 18.052947807125747,
+  "capture_y": -107.04503631591797,
+  "send_rel": 10.073849439620972
+ },
+ "first_detection": {
+  "frame_id": 70,
+  "capture_y": -99.33196258544922,
+  "capture_wall": 1797327383.619054,
+  "capture_sim": 17.754231607541442,
+  "distance_m": 23.061760414550776,
+  "detections": [
+   {
+    "cls": "person",
+    "conf": 0.4461,
+    "x1": 422.8,
+    "y1": 161.2,
+    "x2": 433.6,
+    "y2": 220.8
+   }
+  ]
+ },
+ "brake_received": {
+  "frame_id": 72,
+  "wall_time": 1797327384.0700393,
+  "rel_time": 10.137179613113403,
+  "sim_time": 18.216249720193446,
+  "x": -123.06920623779297,
+  "y": -111.25904083251953,
+  "z": -0.01116863265633583,
+  "server_processing_time": 0.030111074447631836,
+  "t_server_reply_recv": 1797327384.0549643,
+  "distance_m": 11.134682167480463,
+  "e2e_latency_ms": 63.33017349243164,
+  "e2e_raw_ms": 48.255205154418945,
+  "net_delay_down_ms": 14.264
+ },
+ "stopped": {
+  "wall_time": 1797327386.2674577,
+  "rel_time": 12.334598064422607,
+  "x": -123.18436431884766,
+  "y": -148.312255859375,
+  "z": 0.13284656405448914,
+  "bumper_gap_m": -28.13281344564968,
+  "sim_time": 20.41519200336188,
+  "distance_m": -25.918532859375006
+ },
+ "collisions": [
+  {
+   "wall_time": 1797327384.4272578,
+   "sim_time": 18.574771559797227,
+   "other_id": 378,
+   "other_type": "walker.pedestrian.0001",
+   "with_obstacle": true,
+   "impulse_norm": null,
+   "speed_mps": 23.599187163978158,
+   "source": "footprint_overlap"
+  },
+  {
+   "wall_time": 1797327386.139015,
+   "sim_time": 20.28374101407826,
+   "other_id": 0,
+   "other_type": "static.fence",
+   "with_obstacle": false,
+   "impulse_norm": 1762.6799316648726,
+   "speed_mps": 2.743290704948831
+  }
+ ]
+}

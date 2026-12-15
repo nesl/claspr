@@ -1,0 +1,95 @@
+{
+ "phases": [
+  {
+   "name": "speed_forced",
+   "wall_time": 1797326016.2338724,
+   "y": 89.95934295654297,
+   "speed_mps": 12.602659885808677
+  }
+ ],
+ "trigger_frame": {
+  "frame_id": 115,
+  "capture_wall": 1797326027.991235,
+  "capture_sim": 21.973460300825536,
+  "capture_y": -109.56185913085938,
+  "send_rel": 14.205821752548218
+ },
+ "first_detection": {
+  "frame_id": 113,
+  "capture_y": -106.38607788085938,
+  "capture_wall": 1797326027.7910066,
+  "capture_sim": 21.77128368150443,
+  "distance_m": 16.00764511914062,
+  "detections": [
+   {
+    "cls": "person",
+    "conf": 0.5435,
+    "x1": 403.6,
+    "y1": 148.2,
+    "x2": 430.1,
+    "y2": 242.5
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.466,
+    "x1": 722.5,
+    "y1": 116.5,
+    "x2": 735.1,
+    "y2": 148.6
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.2758,
+    "x1": 639.5,
+    "y1": 57.1,
+    "x2": 649.1,
+    "y2": 81.7
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.2675,
+    "x1": 6.6,
+    "y1": 85.8,
+    "x2": 14.3,
+    "y2": 103.2
+   }
+  ]
+ },
+ "brake_received": {
+  "frame_id": 115,
+  "wall_time": 1797326028.1531355,
+  "rel_time": 14.25957703590393,
+  "sim_time": 22.14528815075755,
+  "x": -122.70035552978516,
+  "y": -112.46102905273438,
+  "z": -0.011160011403262615,
+  "server_processing_time": 0.03045654296875,
+  "t_server_reply_recv": 1797326028.1423073,
+  "distance_m": 9.93269394726562,
+  "e2e_latency_ms": 53.75528335571289,
+  "e2e_raw_ms": 42.92702674865723,
+  "net_delay_down_ms": 10.685
+ },
+ "stopped": {
+  "wall_time": 1797326029.9938889,
+  "rel_time": 16.100330352783203,
+  "x": -122.67839813232422,
+  "y": -130.52024841308594,
+  "z": -0.0031579206697642803,
+  "bumper_gap_m": -10.404497390615461,
+  "sim_time": 23.98910864442587,
+  "distance_m": -8.126525413085943
+ },
+ "collisions": [
+  {
+   "wall_time": 1797326028.6479213,
+   "sim_time": 22.643048259429634,
+   "other_id": 854,
+   "other_type": "walker.pedestrian.0001",
+   "with_obstacle": true,
+   "impulse_norm": null,
+   "speed_mps": 13.448065130637533,
+   "source": "footprint_overlap"
+  }
+ ]
+}

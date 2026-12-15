@@ -1,0 +1,168 @@
+{
+ "run_id": "SB_cloud_a6000_yolo11x_40mph_car_5g_rep2_screen2",
+ "scenario": "SB",
+ "tier": "cloud_a6000",
+ "network": "5g",
+ "model": "yolo11x",
+ "rep": 2,
+ "seed": 1002,
+ "speed_mph": 40.0,
+ "vehicle": "audi.tt",
+ "obstacle": "car",
+ "send_policy": "latest_only",
+ "camera_fps": 10.0,
+ "warmup_calls": 10,
+ "trigger": "time_window",
+ "trigger_k": 3,
+ "trigger_window_s": 0.3,
+ "trigger_frame_time": "capture_wall",
+ "emulated": false,
+ "emulation": null,
+ "pad_file": null,
+ "trace": "/home/pragya/claspr-wt/t1/configs/network/traces/5g.txt",
+ "trace_start_index": 1066,
+ "trace_md5": "2ba3b4a906c0540dd383d57fceca1d99",
+ "trace_len": 1987,
+ "delay_split": "RTT/2 per direction",
+ "frames_dir": "/home/pragya/claspr-wt/t1/results/frames/SB_cloud_a6000_yolo11x_40mph_car_5g_rep2_screen2",
+ "git": {
+  "hash": "90e2834cc8f39de3161549b99467b52f71126f71",
+  "dirty": false
+ },
+ "end_reason": "stopped",
+ "carla": {
+  "image": "carlasim/carla:0.9.15",
+  "port": 2100,
+  "flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",
+  "settings": "WorldSettings(synchronous_mode=False,no_rendering_mode=False,fixed_delta_seconds=1.39616e-315,substepping=True,max_substep_delta_time=0.01,max_substeps=10,max_culling_distance=0,deterministic_ragdolls=True)"
+ },
+ "gpus": {
+  "carla": "device=0 (RTX 3090 Ti)",
+  "model": "index 1 (RTX A6000)"
+ },
+ "host": "nesl-Z790-CLASSIFIED",
+ "python": "3.8.20",
+ "scenario_config": {
+  "name": "SB",
+  "description": "Ego approaches a static obstacle; model server detects and returns a brake command.",
+  "carla": {
+   "map": "Town05",
+   "weather": {
+    "cloudiness": 0,
+    "precipitation": 0,
+    "wind": 0,
+    "sun_altitude": 75,
+    "sun_azimuth": 0
+   }
+  },
+  "timing": "async",
+  "ego": {
+   "blueprint": "audi.tt",
+   "spawn": {
+    "x": -122.958664,
+    "y_from": "100.0 + bbox.extent.x",
+    "z": 0.6,
+    "yaw": -90
+   },
+   "speed_force": {
+    "when_y_below": 90.0,
+    "speed_mph": [
+     20,
+     40,
+     60
+    ]
+   },
+   "throttle_pid": {
+    "kp": 0.6,
+    "deadband_mps": 1.0,
+    "deadband_throttle": 0.4
+   }
+  },
+  "obstacle": {
+   "car": "vehicle.tesla.model3",
+   "person": "walker.pedestrian.0001",
+   "bike": "vehicle.kawasaki.ninja",
+   "spawn": {
+    "x": -122.235184,
+    "y": -122.393723,
+    "z": 0.1,
+    "yaw": 0
+   },
+   "physics": false
+  },
+  "camera": {
+   "type": "rgb",
+   "width": 800,
+   "height": 600,
+   "fov": 60,
+   "fps": 10,
+   "pose": {
+    "x": 2.5,
+    "y": 0.0,
+    "z": 1.8,
+    "pitch": -10
+   }
+  },
+  "detector": {
+   "classes": [
+    "car",
+    "motorcycle",
+    "bicycle",
+    "person"
+   ],
+   "roi_center_x_px": [
+    300,
+    500
+   ],
+   "conf": 0.3,
+   "trigger": "time_window",
+   "k": 3,
+   "window_s": 0.3,
+   "server_extra_delay_ms": 13,
+   "warmup_calls": 10
+  },
+  "client": {
+   "send_policy": "latest_only"
+  },
+  "brake": {
+   "audi.tt": {
+    "target_decel": 7.0,
+    "max_decel": 7.3,
+    "kp": 0.2,
+    "max_ramp": 0.05
+   },
+   "carlamotors.carlacola": {
+    "target_decel": 3.0,
+    "max_decel": 3.0,
+    "kp": 0.45,
+    "max_ramp": 0.15
+   },
+   "kawasaki.ninja": {
+    "target_decel": 6.0,
+    "max_decel": 6.0,
+    "kp": 0.2,
+    "max_ramp": 0.05
+   }
+  },
+  "stop_speed_mps": 0.1,
+  "frame_queue": 10,
+  "video_every_n_frames": 5,
+  "e0_cross_check": {
+   "speed_mph": 40,
+   "obstacle": "car",
+   "roles": {
+    "cloud": {
+     "model": "yolo11x",
+     "format": "pt"
+    },
+    "device": {
+     "model": "yolo11m",
+     "format": "pt"
+    }
+   }
+  }
+ },
+ "tier_config": null,
+ "torch": "2.2.0+cu121",
+ "ultralytics": "8.3.253"
+}

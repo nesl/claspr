@@ -1,0 +1,96 @@
+{
+ "phases": [
+  {
+   "name": "speed_forced",
+   "wall_time": 1797327674.1053488,
+   "y": 89.48851013183594,
+   "speed_mps": 12.827139031989223
+  }
+ ],
+ "trigger_frame": {
+  "frame_id": 70,
+  "capture_wall": 1797327681.5158987,
+  "capture_sim": 17.79905309341848,
+  "capture_y": -101.74003601074219,
+  "send_rel": 9.9487624168396
+ },
+ "first_detection": {
+  "frame_id": 68,
+  "capture_y": -96.56917572021484,
+  "capture_wall": 1797327681.315172,
+  "capture_sim": 17.598689173348248,
+  "distance_m": 25.82454727978515,
+  "detections": [
+   {
+    "cls": "traffic light",
+    "conf": 0.4835,
+    "x1": 470.6,
+    "y1": 112.8,
+    "x2": 476.6,
+    "y2": 125.8
+   },
+   {
+    "cls": "person",
+    "conf": 0.4264,
+    "x1": 417.6,
+    "y1": 160.6,
+    "x2": 431.6,
+    "y2": 215.6
+   },
+   {
+    "cls": "traffic light",
+    "conf": 0.2703,
+    "x1": 80.3,
+    "y1": 101.1,
+    "x2": 87.5,
+    "y2": 114.8
+   }
+  ]
+ },
+ "brake_received": {
+  "frame_id": 70,
+  "wall_time": 1797327681.7395208,
+  "rel_time": 10.020214319229126,
+  "sim_time": 18.034317900426686,
+  "x": -123.10161590576172,
+  "y": -107.81324768066406,
+  "z": -0.011183471418917179,
+  "server_processing_time": 0.03184247016906738,
+  "t_server_reply_recv": 1797327681.7140925,
+  "distance_m": 14.580475319335932,
+  "e2e_latency_ms": 71.45190238952637,
+  "e2e_raw_ms": 46.02360725402832,
+  "net_delay_down_ms": 23.637
+ },
+ "stopped": {
+  "wall_time": 1797327684.299336,
+  "rel_time": 12.580029487609863,
+  "x": -123.11785125732422,
+  "y": -148.46435546875,
+  "z": 0.12238182127475739,
+  "bumper_gap_m": -28.342485529732794,
+  "sim_time": 20.595328440889716,
+  "distance_m": -26.070632468750006
+ },
+ "collisions": [
+  {
+   "wall_time": 1797327682.2424333,
+   "sim_time": 18.538273440673947,
+   "other_id": 1806,
+   "other_type": "walker.pedestrian.0001",
+   "with_obstacle": true,
+   "impulse_norm": null,
+   "speed_mps": 22.45297192766167,
+   "source": "footprint_overlap"
+  },
+  {
+   "wall_time": 1797327684.2994092,
+   "sim_time": 20.568155051209033,
+   "other_id": 0,
+   "other_type": "static.fence",
+   "with_obstacle": false,
+   "impulse_norm": 1503.886840841,
+   "speed_mps": 0.09148175602554874
+  }
+ ]
+}
