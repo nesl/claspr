@@ -41,7 +41,7 @@ def main():
     ap.add_argument("--extra-delay-ms", type=float, default=13.0)
     ap.add_argument("--roi", type=float, nargs=2, default=[300, 500])
     ap.add_argument("--conf", type=float, default=0.3)
-    ap.add_argument("--trigger", default="time_window", choices=["time_window", "time_window_rate", "frames_3"])
+    ap.add_argument("--trigger", default="time_window_rate", choices=["time_window", "time_window_rate", "frames_3", "dnn_era"])
     ap.add_argument("--k", type=int, default=3)
     ap.add_argument("--window-s", type=float, default=0.3)
     ap.add_argument("--pad-file", default=None)           # samples (ms), one per line
