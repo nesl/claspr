@@ -6,25 +6,40 @@ from runners.sd.arbiter_log import ArbiterLogger
 from runners.sd.deadline import DeadlineParams, deadline_ms
 from runners.sd.network import NetworkState
 from runners.sd.phases import PhaseDetector, PhaseInputs
+from runners.sd.policies import ArbiterPolicy
 from runners.sd.switching import SwitchManager, key_of
 
 
 class Arbiter:
     def __init__(self, detector: PhaseDetector, table, manager: SwitchManager, net: NetworkState,
                  deadline_params: Dict[str, DeadlineParams] = None, next_phase: Dict[str, str] = None,
-                 logger: Optional[ArbiterLogger] = None, sticky=True, prewarm=True, zone_prewarm: Dict[str, str] = None):
+                 logger: Optional[ArbiterLogger] = None, sticky=True, prewarm=True, zone_prewarm: Dict[str, str] = None, policy=None):
         self.det, self.table, self.mgr, self.net = detector, table, manager, net
         self.dp = deadline_params or {}
         self.next_phase = next_phase or {}
         self.log = logger
-        self.sticky, self.prewarm = sticky, prewarm
+        self.policy = policy or ArbiterPolicy()
+        self.sticky, self.prewarm = sticky and self.policy.sticky, prewarm and self.policy.prewarm
         self.zone_prewarm = zone_prewarm or {}     # scenario zone prior -> phase whose model to warm early
         self._zones_done = set()
         self.phase = None
         self.choice = None
         self.n = 0
+        self.last_reply = None
         self._dropped = 0
         self._held = 0
+
+    def warm_start(self, now=0.0, phase="FOLLOW"):
+        """Load the policy's initial model before the episode (not counted as a switch)."""
+        c = self.policy.initial(self.table, self.net, phase, self._params(phase).d_max_ms)
+        if c is None:
+            return None
+        key = key_of(c.rung, c.placement)
+        self.mgr.request(key, now)
+        self.mgr.tick(now + 3600.0)
+        self.mgr.events.clear()
+        self.choice = c
+        return c
 
     def set_network(self, net: NetworkState):
         self.net = net
@@ -37,7 +52,7 @@ class Arbiter:
         phase = self.det.update(x)
         changed = phase != self.phase
         dl = deadline_ms(x.gap_m, x.ego_speed, x.target_speed, self._params(phase))
-        c = self.table.lookup(phase, self.net, dl)
+        c = self.policy.choose(self.table, phase, self.net, dl)
         if c is not None:
             keep = False
             if self.sticky and not changed and self.choice is not None:
@@ -66,6 +81,8 @@ class Arbiter:
     def _e2e(self, actual_ms, key):
         """Measured model latency + client overhead + network RTT p90 (remote placements only)."""
         remote = self.table.placements[key.split("@")[1]].link == "remote"
+        if getattr(self.mgr.slots[key].backend, "includes_net", False):
+            remote = False                      # measured latency already contains the (emulated) network delay
         return actual_ms + self.table.d["overhead_ms"] + (self.net.rtt_p90_ms if remote else 0.0)
 
     def step(self, x: PhaseInputs, now, frame=None, frame_id=-1, wall=None):
@@ -75,6 +92,7 @@ class Arbiter:
         if frame is not None:
             res = self.mgr.infer(frame, frame_id, now)
             action, key = res.action, res.key
+            self.last_reply = res.reply if res.action == "infer" and res.ok else None
             if res.action == "infer":
                 actual = res.latency_ms
                 if not res.ok:

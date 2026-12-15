@@ -56,7 +56,7 @@ class FakeBackend(Backend):
     """
 
     def __init__(self, name, load_ms=1000.0, cold_ms=0.0, base_ms=10.0, jitter_ms=0.0, seed=0,
-                 realtime=False, fail_after=None):
+                 realtime=False, fail_after=None, detect_fn=None):
         self.name = name
         self.load_ms = load_ms
         self.cold_start_ms = cold_ms
@@ -64,6 +64,7 @@ class FakeBackend(Backend):
         self.rng = random.Random(seed)
         self.realtime = realtime
         self.fail_after = fail_after
+        self.detect_fn = detect_fn      # optional (frame, meta) -> detections list (tests / fake perception)
         self.t_load0 = None
         self.n_infer = 0
         self.loaded = False
@@ -90,7 +91,10 @@ class FakeBackend(Backend):
         self.n_infer += 1
         if self.realtime:
             time.sleep(lat / 1000.0)
-        return InferResult(True, lat, {"ack": frame_id, "server_processing_time": lat / 1000.0, "fake": self.name})
+        rep = {"ack": frame_id, "server_processing_time": lat / 1000.0, "fake": self.name}
+        if self.detect_fn is not None:
+            rep["detections"] = self.detect_fn(frame, meta)
+        return InferResult(True, lat, rep)
 
     def unload(self):
         self.loaded = False
@@ -99,48 +103,107 @@ class FakeBackend(Backend):
 
 
 class TcpBackend(Backend):
-    """Client side of runners/model_server.py / runners/fm/server.py (same wire format)."""
+    """Client side of runners/model_server.py / runners/fm/server.py / runners/sd/server.py / runners/orin/service.py.
+
+    framing: "pickle" (zlib(pickle(frame)), wire format of runners/framing.py) or "jpeg" (if runners.framing provides
+    pack_frame/unpack_frame; falls back to pickle with a warning flag in `framing_used`).
+    min_load_ms: emulated weights-load cost of a cold slot (measured load_s from the profile). The server process is already
+    resident, so the connection itself is fast; poll() stays False until t_load0 + min_load_ms on the manager clock.
+    delay_trace: optional list of RTT samples (ms); each call sleeps RTT/2 up and RTT/2 down (emulated network). The
+    measured latency then includes it (`includes_net`).
+    """
 
     def __init__(self, name, host="127.0.0.1", port=10000, warmup_frames=None, connect_timeout=30.0,
-                 io_timeout=30.0):
+                 io_timeout=60.0, framing="pickle", min_load_ms=0.0, delay_trace=None, seed=0):
         self.name, self.host, self.port = name, host, port
         self.warmup_frames = warmup_frames or []   # list of rgb arrays sent at load time (cold start measured)
         self.connect_timeout, self.io_timeout = connect_timeout, io_timeout
         self.sock = None
         self.ready = False
+        self.framing = framing
+        self.framing_used = "pickle"
+        self.min_load_ms = min_load_ms
+        self.t_load0 = None
+        self.trace = list(delay_trace) if delay_trace else None
+        self.includes_net = bool(self.trace)
+        self._i = random.Random(seed).randrange(len(self.trace)) if self.trace else 0
+        self._reconnect = False     # servers with a brake trigger (SB model_server, orin service) close after a brake reply
+        self.reconnects = 0
+
+    def _pack(self, msg):
+        if self.framing == "jpeg":
+            try:
+                from runners.framing import pack_frame
+                self.framing_used = "jpeg"
+                return pack_frame(msg)
+            except ImportError:
+                self.framing_used = "pickle(jpeg unavailable)"
+        return pack(msg)
+
+    def _unpack(self, data):
+        if self.framing_used == "jpeg":
+            from runners.framing import unpack_reply
+            return unpack_reply(data)
+        return unpack(data)
 
     def begin_load(self, now):
         t0 = time.time()
+        self.t_load0 = now
         s = socket.create_connection((self.host, self.port), timeout=self.connect_timeout)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         s.settimeout(self.io_timeout)
         self.sock = s
         for i, fr in enumerate(self.warmup_frames):
             self._roundtrip({"frame_id": -1 - i, "rgb_frame": fr, "timestamp": time.time()})
         if self.warmup_frames:
             self.cold_start_ms = (time.time() - t0) * 1000.0
-        self.load_ms = (time.time() - t0) * 1000.0
+        self.load_ms = max((time.time() - t0) * 1000.0, self.min_load_ms)
         self.ready = True
 
     def poll(self, now):
-        return self.ready
+        return self.ready and (self.t_load0 is None or now - self.t_load0 >= self.min_load_ms / 1000.0)
 
     def _roundtrip(self, msg):
-        send_msg(self.sock, pack(msg))
+        send_msg(self.sock, self._pack(msg))
         data = recv_msg(self.sock)
         if data is None:
             raise ConnectionError("server closed")
-        return unpack(data)
+        return self._unpack(data)
+
+    def _delay(self):
+        if not self.trace:
+            return 0.0
+        v = self.trace[self._i % len(self.trace)]
+        self._i += 1
+        return v
 
     def infer(self, frame, frame_id, now, meta=None):
         msg = {"frame_id": frame_id, "rgb_frame": frame, "timestamp": time.time()}
         if meta:
             msg.update(meta)
         t0 = time.time()
+        if self._reconnect:
+            try:
+                self.unload()
+                s = socket.create_connection((self.host, self.port), timeout=self.connect_timeout)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                s.settimeout(self.io_timeout)
+                self.sock, self.ready, self._reconnect = s, True, False
+                self.reconnects += 1
+            except OSError as e:
+                return InferResult(False, (time.time() - t0) * 1000.0, error="reconnect: %s" % e)
+        rtt = self._delay()
+        if rtt:
+            time.sleep(rtt / 2000.0)                # uplink
         try:
             rep = self._roundtrip(msg)
         except (OSError, ConnectionError) as e:
             self.ready = False
             return InferResult(False, (time.time() - t0) * 1000.0, error=str(e))
+        if rtt:
+            time.sleep(rtt / 2000.0)                # downlink
+        if rep.get("brake"):
+            self._reconnect = True                  # server closed after the brake reply; reconnect on the next frame
         return InferResult(True, (time.time() - t0) * 1000.0, rep)
 
     def unload(self):

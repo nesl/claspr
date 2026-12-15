@@ -33,7 +33,7 @@ def fake_factory(table, load_scale=1.0, jitter=0.1, seed=0, realtime=False):
 
 
 def build_arbiter(cfg, summaries_dir=None, net_name=None, factory=None, out_dir=None, load_scale=1.0,
-                  table_overrides=None, extra_meta=None):
+                  table_overrides=None, extra_meta=None, policy=None):
     summaries_dir = summaries_dir or DEFAULT_SUMMARIES
     tcfg = dict(cfg["decision_table"])
     if table_overrides:
@@ -47,7 +47,7 @@ def build_arbiter(cfg, summaries_dir=None, net_name=None, factory=None, out_dir=
     det = RuleDetector(PhaseParams(**a["phase_detector"]))
     mgr = SwitchManager(factory or fake_factory(table, load_scale), SwitchPolicy(**a["switching"]))
     log = ArbiterLogger(out_dir) if out_dir else None
-    arb = Arbiter(det, table, mgr, net, dp, a.get("next_phase"), log, zone_prewarm=a.get("zone_prewarm"))
+    arb = Arbiter(det, table, mgr, net, dp, a.get("next_phase"), log, zone_prewarm=a.get("zone_prewarm"), policy=policy)
     if log:
         log.meta({**(extra_meta or {}), "switching": a["switching"], "deadline": a["deadline"], "phase_detector": a["phase_detector"],
                   "net": net.__dict__, "profiles_loaded": table.profiles.loaded, "placement_profile_source": table.profiles.placement_source, "table_defaults": table.d,

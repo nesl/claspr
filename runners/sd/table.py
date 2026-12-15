@@ -60,7 +60,8 @@ class Row:
 
 class DecisionTable:
     def __init__(self, profiles: ProfileSource, placements: Dict[str, Placement], rows: List[Row] = None,
-                 defaults: dict = None, phase_accuracy: dict = None, rung_allow: dict = None):
+                 defaults: dict = None, phase_accuracy: dict = None, rung_allow: dict = None,
+                 placement_rungs: dict = None):
         self.profiles = profiles
         self.placements = placements
         self.rows = rows or []
@@ -70,6 +71,7 @@ class DecisionTable:
         self.d = d
         self.phase_accuracy = phase_accuracy or {}   # phase -> {rung: acc} overrides (priors)
         self.rung_allow = rung_allow or {}           # phase -> list of rungs allowed in that phase
+        self.placement_rungs = placement_rungs or {}  # placement -> rungs actually served there (live runs)
 
     # ---- construction -------------------------------------------------------------------------
     @classmethod
@@ -89,7 +91,8 @@ class DecisionTable:
             if "deadline_ms" in r:
                 r["deadline_ms"] = tuple(float(x) for x in r["deadline_ms"])
             rows.append(Row(**r))
-        return cls(ps, pl, rows, cfg.get("defaults"), cfg.get("phase_accuracy"), cfg.get("rung_allow"))
+        return cls(ps, pl, rows, cfg.get("defaults"), cfg.get("phase_accuracy"), cfg.get("rung_allow"),
+                   cfg.get("placement_rungs"))
 
     # ---- evaluation ---------------------------------------------------------------------------
     def predict_ms(self, rung, placement, net: NetworkState):
@@ -116,6 +119,9 @@ class DecisionTable:
         for (rung, pl) in self.profiles.profiles:
             allow = self.rung_allow.get(phase)
             if allow and rung not in allow:
+                continue
+            pr = self.placement_rungs.get(pl)
+            if pr is not None and rung not in pr:
                 continue
             pred = self.predict_ms(rung, pl, net)
             if pred is None:

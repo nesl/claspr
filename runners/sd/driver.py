@@ -112,8 +112,8 @@ class SDDriver:
     def _pid(self, v, target, kp=0.6):
         return max(0.0, min(kp * (target - v), 1.0))
 
-    def update(self, o, phase):
-        """Returns (throttle, brake, done)."""
+    def update(self, o, phase, triggered=False, coupled=False):
+        """Returns (throttle, brake, done). `coupled`: brake only on the detection trigger (live perception coupling)."""
         t, v, y = o["t"], o["ego_speed"], o["ego_y"]
         s, ph = self.s, self.ph
         gap, tv, kind = self.nearest_in_lane(o)
@@ -128,11 +128,11 @@ class SDDriver:
                 self._go("cruise", t)
         elif s.stage == "cruise":
             thr = self._pid(v, ph["obstacle"]["ego_cruise_speed_mps"])
-            if phase == "EMERGENCY" or (gap is not None and gap < 10.0):   # live runs: detection trigger instead
+            if triggered or (not coupled and (phase == "EMERGENCY" or (gap is not None and gap < 10.0))):
                 self._go("brake", t)
         elif s.stage == "brake":
             b = ph["obstacle"]["brake"]
-            s.brake = min(s.brake + b["max_ramp"] * 4, 1.0)      # ramp to full brake in about 5 steps
+            s.brake = min(s.brake + 0.5, 1.0)      # full brake within 2 steps
             brk = s.brake
             if v < 0.1:
                 self._go("wait", t)

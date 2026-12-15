@@ -15,21 +15,21 @@ phases:                # scripted event order; `zone` is the context prior hande
   - name: follow
     zone: follow
     expect: FOLLOW
-    leader: {blueprint: vehicle.nissan.patrol, ahead_m: 30.0, speed_mps: 5.0, physics: false, remove_at_y: 240.0}
+    leader: {blueprint: vehicle.nissan.patrol, ahead_m: 30.0, speed_mps: 5.0, physics: false, remove_at_y: 250.0}
     ego_target_speed_mps: 10.0
     ends: leader removed (stands in for the leader turning off at a side street)
   - name: obstacle
     zone: hazard
     expect: EMERGENCY
-    obstacle: {blueprint: vehicle.tesla.model3, x: 396.3, y: 150.0, z: 0.1, yaw: -90, physics: false}   # SB obstacle, same lane
-    ego_cruise_speed_mps: 14.0          # after the leader is gone (about 31 mph; SB runs 20-60 mph)
+    obstacle: {blueprint: vehicle.tesla.model3, x: 396.3, y: 110.0, z: 0.1, yaw: -90, physics: false}   # SB obstacle, same lane (moved from y=150 to y=110 for the 20 m/s cruise)
+    ego_cruise_speed_mps: 24.0          # after the leader is gone (54 mph; SB runs 20-60 mph)
     brake: {target_decel: 7.0, max_decel: 7.3, kp: 0.2, max_ramp: 0.05}     # SB audi.tt values
     ends: ego speed < 0.1 for 2 s, then the obstacle is destroyed (Ch3 destroyed it on the brake command)
   - name: surveil
     zone: surveil
     expect: SURVEIL
     ego_creep_speed_mps: 3.5
-    station: {y: 135.0}                 # ego parks here, facing -y, camera looks down the road
+    station: {y: 95.0}                 # ego parks here, facing -y, camera looks down the road
     target: {blueprint: vehicle.audi.a2, spawn: {x: 392.3, y: 12.0, z: 0.5, yaw: 90.0}, speed_mps: 10.0, end_distance_m: 10.0}   # SA target, oncoming lane, about 123 m away
     ends: target within 10 m of the ego (3D centre distance), or max_phase_s
 max_total_s: 90
@@ -57,6 +57,10 @@ arbiter:
     slow_speed_mps: 2.0
     fast_speed_mps: 4.0
     surveil_hold_s: 2.0
+  policies:                              # baselines for the timed episodes (runners/sd/policies.py)
+    always_edge: {rung: yolo11x, placement: edge_a6000}
+    always_device: {rung: yolo11m, placement: device_orin}
+    static_phase: {nominal_deadline_ms: {FOLLOW: 500, EMERGENCY: 150, SURVEIL: 1000}}
   next_phase: {FOLLOW: EMERGENCY, EMERGENCY: SURVEIL}   # standby prewarm target on phase entry
   zone_prewarm: {hazard: EMERGENCY, surveil: SURVEIL}   # scenario zone prior -> phase whose model is warmed on zone entry
   switching: {k_warm: 3, gap_policy: continue_old, inflight_policy: drain, handoff_ms: 2.0, free_old_on_load: false}
@@ -126,3 +130,26 @@ dry_run:                       # logging validation run: one real backend (SB mo
         EMERGENCY: [yolo11n, yolo11m]
         SURVEIL: [yolo11n, yoloworld]
       rows: []
+
+timed:                         # timed episodes (runners/sd/run_batch.py); decision table restricted to what is actually served
+  fake: {load_scale: 0.02}
+  live:
+    gpu: 1                     # edge servers on the A6000 (nvidia-smi index)
+    edge_servers: {yolo11m: 10711, yolo11x: 10712, yoloworld: 10713}      # runners/sd/server.py, started by run_batch
+    load_scale: 1.0            # emulated cold-load cost = measured load_s * this
+    placements:
+      edge_a6000: {emulate_net: true}                  # wifi RTT trace applied (sleep RTT/2 each way)
+      device_orin: {host: orin, port: 10500}           # Orin service (runners/orin/service.py via svc.sh), real LAN, no emulation
+  table:
+    placements:
+      edge_a6000: {link: remote, cost_factor: 1.0, enabled: true, source: a6000}
+      device_orin: {link: local, cost_factor: 0.6, enabled: true, source: orin,
+                    rung_map: {yolo11m_trt: yolo11m, yolo11n_trt: yolo11n, yoloworld_x: yoloworld, simlingo_actiononly_base: null,
+                               simlingo_actiononly_merge_sdpa: null, yolo11m_pt16: null, yolo11m_pt32: null, yolo11n_pt16: null}}
+      cloud: {link: remote, cost_factor: 1.5, enabled: false, source: a6000}
+    placement_rungs: {device_orin: [yolo11m], edge_a6000: [yolo11m, yolo11x, yoloworld]}
+    rung_allow:
+      FOLLOW: [yolo11m, yolo11x]
+      EMERGENCY: [yolo11m, yolo11x, yoloworld]
+      SURVEIL: [yolo11m, yolo11x, yoloworld]
+    rows: []

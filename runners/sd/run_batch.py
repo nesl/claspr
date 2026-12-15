@@ -1,0 +1,190 @@
+"""SD timed episodes: arbiter versus baselines, N reps each. See docs/sd_design.md section 11 (protocol).
+
+Live (CARLA Town01 on --carla-port, edge servers started here, device = Orin service on :10500 started by the
+orin agent's svc.sh, `--orin-host`):
+    flock -x /tmp/claspr_a6000.lock python -m runners.sd.run_batch --live --net wifi --reps 3 --carla-port 2600
+Validation without GPU/CARLA/Orin (kinematic env, fake backends with rung-dependent detection range):
+    python -m runners.sd.run_batch --fake --reps 1 --out-root /tmp/sd_fake
+Episodes are ordered rep-major with the policy order rotated per rep so slow drift (thermal, load) hits all policies alike.
+"""
+import argparse
+import csv
+import json
+import os
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+from runners.sd.backends import FakeBackend, TcpBackend
+from runners.sd.build import ROOT, build_arbiter, fake_factory, load_cfg
+from runners.sd.driver import KinEnv, bumper_gap
+from runners.sd.loop import run_loop
+from runners.sd.metrics import episode_metrics
+from runners.sd.policies import make_policy
+
+POLICIES = ["arbiter", "always_edge", "always_device", "static_phase"]
+DET_RANGE_M = {"yolo11n": 70.0, "yolo11m": 85.0, "yolo11x": 95.0, "yoloworld": 100.0, "gdino_tiny": 150.0}
+
+
+def git_info():
+    def g(*a):
+        try:
+            return subprocess.check_output(["git", "-C", ROOT] + list(a), text=True, stderr=subprocess.DEVNULL).strip()
+        except Exception:
+            return None
+    return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
+
+
+def episode_order(policies, reps):
+    out = []
+    for r in range(reps):
+        k = r % len(policies)
+        for p in policies[k:] + policies[:k]:
+            out.append((p, r + 1))
+    return out
+
+
+def load_trace(cfg_net, name):
+    prof = cfg_net["profiles"][name]
+    if not prof.get("trace"):
+        return None
+    return [float(x) for x in open(os.path.join(ROOT, "configs", prof["trace"])).read().split()]
+
+
+def start_edge_servers(live, out_root):
+    procs, ready = [], []
+    env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(live.get("gpu", 1)), PYTHONPATH=ROOT)
+    for rung, port in live["edge_servers"].items():
+        d = os.path.join(out_root, "servers", rung)
+        os.makedirs(d, exist_ok=True)
+        py = live.get("python", {}).get(rung, sys.executable)
+        procs.append(subprocess.Popen([py, "-m", "runners.sd.server", "--model", rung, "--port", str(port), "--out-dir", d,
+                                       "--warmup", "10"], env=env, cwd=ROOT,
+                                      stdout=open(os.path.join(d, "server.log"), "w"), stderr=subprocess.STDOUT))
+        ready.append(os.path.join(d, "ready"))
+    t0 = time.time()
+    while time.time() - t0 < 600 and not all(os.path.exists(r) for r in ready):
+        if any(p.poll() is not None for p in procs):
+            raise SystemExit("an edge server exited early, see %s/servers/*/server.log" % out_root)
+        time.sleep(1.0)
+    if not all(os.path.exists(r) for r in ready):
+        raise SystemExit("edge servers not ready")
+    return procs
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--live", action="store_true")
+    ap.add_argument("--fake", action="store_true")
+    ap.add_argument("--net", default="wifi")
+    ap.add_argument("--reps", type=int, default=3)
+    ap.add_argument("--policies", default=",".join(POLICIES))
+    ap.add_argument("--carla-host", default="127.0.0.1")
+    ap.add_argument("--carla-port", type=int, default=2600)
+    ap.add_argument("--orin-host", default="172.17.13.100")
+    ap.add_argument("--framing", default="pickle", choices=["pickle", "jpeg"])
+    ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
+    ap.add_argument("--summaries", default=None)
+    ap.add_argument("--label", default="batch")
+    ap.add_argument("--no-device", action="store_true", help="disable device_orin (no Orin access): edge-only functional check")
+    ap.add_argument("--no-timed", action="store_true", help="mark episodes timed=false (functional)")
+    a = ap.parse_args(argv)
+    assert a.live != a.fake, "choose --live or --fake"
+    cfg = load_cfg()
+    tcfg = cfg["timed"]
+    import yaml
+    ncfg = yaml.safe_load(open(os.path.join(ROOT, "configs", "network.yaml")))
+    trace = load_trace(ncfg, a.net)
+    batch = os.path.join(a.out_root, "SD", "%s_%s_%s" % (a.label, a.net, time.strftime("%m%d_%H%M%S")))
+    os.makedirs(batch, exist_ok=True)
+    procs = []
+    if a.live:
+        procs = start_edge_servers(tcfg["live"], batch)
+    summary = []
+    fields = None
+    try:
+        for ep, (pol, rep) in enumerate(episode_order(a.policies.split(","), a.reps)):
+            run_id = "SD_%s_%s_rep%d" % (pol, a.net, rep)
+            out = os.path.join(batch, run_id)
+            os.makedirs(out, exist_ok=True)
+            policy = make_policy(pol, cfg)
+            box = {}
+            if a.fake:
+                env = KinEnv(cfg)
+                env.reset()
+
+                def detect_fn_for(rung):
+                    def fn(frame, meta):
+                        g = bumper_gap(env.ego_y, env.obstacle, "obstacle") if env.obstacle is not None else None
+                        if g is not None and 0 < g < DET_RANGE_M.get(rung, 80.0):
+                            return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
+                        return []
+                    return fn
+
+                def make_factory(table):
+                    base = fake_factory(table, tcfg["fake"]["load_scale"], seed=ep)
+
+                    def f(key):
+                        b = base(key)
+                        b.detect_fn = detect_fn_for(key.split("@")[0])
+                        return b
+                    return f
+            else:
+                from runners.sd.run_sd import CarlaEnv
+                env = CarlaEnv(cfg, a.carla_host, a.carla_port)
+                live = tcfg["live"]
+
+                def make_factory(table):
+                    def f(key):
+                        rung, pl = key.split("@")
+                        pcfg = live["placements"][pl]
+                        port = pcfg["port"] if pcfg.get("host") == "orin" else live["edge_servers"][rung]
+                        host = a.orin_host if pcfg.get("host") == "orin" else "127.0.0.1"
+                        p = table.profiles.get(rung, pl)
+                        warm = [np.full((cfg["camera"]["height"], cfg["camera"]["width"], 3), 114, np.uint8)] * 3
+                        return TcpBackend(key, host=host, port=port, warmup_frames=warm, framing=a.framing,
+                                          min_load_ms=(p.load_ms if p else 0.0) * live.get("load_scale", 1.0),
+                                          delay_trace=trace if pcfg.get("emulate_net") else None, seed=ep)
+                    return f
+            tov = dict(tcfg["table"])
+            if a.no_device:
+                tov["placements"] = {k: dict(v, enabled=False) if k == "device_orin" else v for k, v in tov["placements"].items()}
+            arb, table = build_arbiter(cfg, a.summaries, a.net, factory=lambda k: None, out_dir=out,
+                                       table_overrides=tov, policy=policy,
+                                       extra_meta={"timed": bool(a.live and not a.no_timed), "policy": pol, "rep": rep,
+                                                   "framing": a.framing if a.live else "n/a",
+                                                   "mode": "live" if a.live else "fake"})
+            arb.mgr.factory = make_factory(table)
+            meta = {"policy": pol, "rep": rep, "net": a.net, "timed": bool(a.live and not a.no_timed),
+                    "mode": "live" if a.live else "fake", "git": git_info(), "framing": a.framing if a.live else "n/a",
+                    "perception": "served detections trigger the brake; in-lane gap for the phase detector is ground truth",
+                    "t_start": time.time()}
+            json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1)
+            try:
+                env.reset()
+                arb.warm_start(0.0)
+                run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True)
+            finally:
+                arb.mgr.close()
+                if a.live:
+                    env.close()
+            m = episode_metrics(out)
+            m.update({"policy": pol, "rep": rep, "net": a.net, "run_id": run_id})
+            summary.append(m)
+            fields = fields or (["policy", "rep", "net", "run_id"] + [k for k in m if k not in ("policy", "rep", "net", "run_id")])
+            with open(os.path.join(batch, "summary.csv"), "w", newline="") as fh:
+                w = csv.DictWriter(fh, fields, extrasaction="ignore")
+                w.writeheader()
+                w.writerows(summary)
+            print(run_id, "collided=%s min_gap=%s switches=%s" % (m["collided"], m["min_gap_obstacle_m"], m["n_switches"]), flush=True)
+    finally:
+        for p in procs:
+            p.terminate()
+    print(batch)
+    return batch
+
+
+if __name__ == "__main__":
+    main()

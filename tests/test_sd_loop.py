@@ -23,9 +23,9 @@ def test_full_scripted_drive_on_kinematic_env(tmp_path):
         if not seq or seq[-1] != r["phase"]:
             seq.append(r["phase"])
     assert seq == ["FOLLOW", "EMERGENCY", "SURVEIL"]
-    # no collision with the obstacle: it was 150 m, ego stopped before it
+    # no collision with the obstacle: obstacle at y=110, ego stopped before it
     stop = [r for r in rows if r["stage"] == "wait"][0]
-    assert stop["ego_y"] > 150.0 + 4.8
+    assert stop["ego_y"] > 110.0 + 4.8
     with open(tmp_path / "arbiter_ticks.csv") as fh:
         t = list(csv.DictReader(fh))
     assert len(t) == len(rows)
