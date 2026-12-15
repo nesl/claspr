@@ -33,6 +33,40 @@ def gpu_used_mb(idx=None):
     return None
 
 
+def snapshot():
+    """GPU compute apps + load average, to prove the A6000 was not shared during the profile."""
+    try:
+        apps = subprocess.check_output(["nvidia-smi", "--query-compute-apps=gpu_bus_id,pid,used_memory",
+                                        "--format=csv,noheader"]).decode().strip().splitlines()
+    except Exception as e:
+        apps = ["error: %s" % e]
+    return {"time": time.strftime("%H:%M:%S"), "compute_apps": apps, "loadavg": os.getloadavg(),
+            "uptime": subprocess.check_output(["uptime"]).decode().strip()}
+
+
+A6000_BUS = "00000000:02:00.0"
+
+
+def foreign_on_a6000(snap, own_pids):
+    out = []
+    for l in snap["compute_apps"]:
+        f = [x.strip() for x in l.split(",")]
+        if len(f) >= 2 and f[0].upper().endswith("02:00.0") and f[1].isdigit() and int(f[1]) not in own_pids:
+            out.append(l)
+    return out
+
+
+def own_pids():
+    # this process and its children (vLLM engine runs in-process, but be safe)
+    pids = {os.getpid()}
+    try:
+        out = subprocess.check_output(["pgrep", "-P", str(os.getpid())]).decode().split()
+        pids |= {int(x) for x in out}
+    except Exception:
+        pass
+    return pids
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
@@ -55,6 +89,7 @@ def main():
         runfiles[tag] = fl[:a.max_frames] if a.max_frames else fl
     files = runfiles[runs[0][0]]
     os.makedirs(a.out, exist_ok=True)
+    snap0 = snapshot()
     be = make_backend(a.model)
     base_mb = gpu_used_mb()
     t0 = time.time()
@@ -103,6 +138,9 @@ def main():
     except Exception:
         pass
     end_mb = gpu_used_mb()
+    snap1 = snapshot()
+    own = own_pids()
+    foreign = [l for sn in (snap0, snap1) for l in foreign_on_a6000(sn, own)]
     path = os.path.join(a.out, "all_%s" % a.model)
     with open(path + ".csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
@@ -112,6 +150,8 @@ def main():
             "load_s": load_s, "gpu_used_mb_before": base_mb, "gpu_used_mb_after_load": after_load_mb,
             "gpu_used_mb_end": end_mb, "gpu_used_mb_after_acc": peak_acc_mb,
             "torch_peak_alloc_mb": peak_torch, "parse_failures": getattr(be, "parse_failures", None)}
+    meta.update({"snapshot_start": snap0, "snapshot_end": snap1, "foreign_a6000_procs": foreign,
+                 "contaminated": bool(foreign)})
     meta.update(be.meta())
     json.dump(meta, open(path + ".json", "w"), indent=1)
     print(json.dumps(meta))
