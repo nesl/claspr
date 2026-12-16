@@ -1,0 +1,3 @@
+# re-run after the Orin root-disk-full incident (temp/caches moved to /dev/shm)
+qwen25vl_3b|sb_decision|480000|road2x|awq
+qwen25vl_3b|full|480000|none|awq
