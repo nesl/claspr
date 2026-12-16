@@ -365,6 +365,7 @@ class HFVLM(AblationBackend):
     HF = None
     MULT = 1
     COORD = "abs"   # abs | rel1000 | rel1
+    SKIP_SPECIAL = True
 
     def load(self):
         import torch
@@ -407,7 +408,8 @@ class HFVLM(AblationBackend):
             gkw["prefix_allowed_tokens_fn"] = _hf_prefix_fn(self.processor.tokenizer, c, [n_in])
         out, t0, tf, t1 = self.tg.run(self.model, inp, MAX_TOK[self.spec.fmt], **gkw)
         gen = out[0, n_in:]
-        text = self.processor.tokenizer.decode(gen, skip_special_tokens=True)
+        text = self.processor.tokenizer.decode(gen, skip_special_tokens=self.SKIP_SPECIAL)
+        text = text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
         tim = {"preprocess_ms": (t0 - tp) * 1000, "model_ms": (t1 - t0) * 1000, "prefill_ms": (tf - t0) * 1000,
                "decode_ms": (t1 - tf) * 1000, "out_tokens": int(gen.shape[0]), "prompt_tokens": int(n_in),
                "img_wh": [img.size[0], img.size[1]]}
@@ -486,6 +488,7 @@ class SmolVLM(HFVLM):
 class InternVL(HFVLM):
     """InternVL3-1B-hf (native transformers) or InternVL2-1B (remote code). Grounding output <ref>..</ref><box>[[x1,y1,x2,y2]]</box>, 0-1000."""
     COORD = "rel1000"
+    SKIP_SPECIAL = False    # keep <ref>/<box> tags
 
     def _load(self):
         from transformers import AutoModelForImageTextToText, AutoProcessor
