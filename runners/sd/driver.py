@@ -37,11 +37,20 @@ class KinEnv:
         ph = {p["name"]: p for p in c["phases"]}
         ld = ph["follow"]["leader"]
         self.leader = [self.ego_y - ld["ahead_m"], ld["speed_mps"]]
+        self._ld = ld
         self._ob = ph["obstacle"]["obstacle"]
         self.revealed = self._ob.get("reveal_gap_m") is None
         self.obstacle = self._ob["y"] if self.revealed else None
         self.target = None
         self._tcfg = ph["surveil"]["target"]
+
+    def _leader_v(self):
+        """Leader speed; optional sinusoidal modulation (leader.speed_amp_mps / speed_period_s, scene conflict_v1)."""
+        ld = self._ld
+        amp = ld.get("speed_amp_mps", 0.0)
+        v = ld["speed_mps"] + (amp * math.sin(2 * math.pi * self.t / ld.get("speed_period_s", 6.0)) if amp else 0.0)
+        self.leader[1] = v
+        return v
 
     def remove_leader(self):
         self.leader = None
@@ -57,7 +66,7 @@ class KinEnv:
         self.v = max(self.v + a * dt, 0.0)
         self.ego_y -= self.v * dt
         if self.leader:
-            self.leader[0] -= self.leader[1] * dt
+            self.leader[0] -= self._leader_v() * dt
         if self.target:
             self.target[0] += self.target[1] * dt
         self.t += dt

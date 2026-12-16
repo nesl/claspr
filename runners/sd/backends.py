@@ -114,7 +114,7 @@ class TcpBackend(Backend):
     """
 
     def __init__(self, name, host="127.0.0.1", port=10000, warmup_frames=None, connect_timeout=30.0,
-                 io_timeout=60.0, framing="pickle", min_load_ms=0.0, delay_trace=None, seed=0):
+                 io_timeout=60.0, framing="pickle", min_load_ms=0.0, delay_trace=None, seed=0, delay_source=None):
         self.name, self.host, self.port = name, host, port
         self.warmup_frames = warmup_frames or []   # list of rgb arrays sent at load time (cold start measured)
         self.connect_timeout, self.io_timeout = connect_timeout, io_timeout
@@ -125,7 +125,10 @@ class TcpBackend(Backend):
         self.min_load_ms = min_load_ms
         self.t_load0 = None
         self.trace = list(delay_trace) if delay_trace else None
-        self.includes_net = bool(self.trace)
+        self.delay_source = delay_source     # optional object with .sample() -> RTT ms (dynamic network, runners/sd/netsched.py)
+        self.includes_net = bool(self.trace) or delay_source is not None
+        # resource accounting of infer() calls only (warmup/reconnect excluded): bytes of the framed request, server-side busy time
+        self.res = {"n_req": 0, "bytes_up": 0, "bytes_down": 0, "server_ms": 0.0}
         self._i = random.Random(seed).randrange(len(self.trace)) if self.trace else 0
         self._reconnect = False     # servers with a brake trigger (SB model_server, orin service) close after a brake reply
         self.reconnects = 0
@@ -216,7 +219,7 @@ class TcpBackend(Backend):
     """
 
     def __init__(self, name, host="127.0.0.1", port=10000, warmup_frames=None, connect_timeout=30.0,
-                 io_timeout=60.0, framing="pickle", min_load_ms=0.0, delay_trace=None, seed=0):
+                 io_timeout=60.0, framing="pickle", min_load_ms=0.0, delay_trace=None, seed=0, delay_source=None):
         self.name, self.host, self.port = name, host, port
         self.warmup_frames = warmup_frames or []   # list of rgb arrays sent at load time (cold start measured)
         self.connect_timeout, self.io_timeout = connect_timeout, io_timeout
@@ -227,7 +230,10 @@ class TcpBackend(Backend):
         self.min_load_ms = min_load_ms
         self.t_load0 = None
         self.trace = list(delay_trace) if delay_trace else None
-        self.includes_net = bool(self.trace)
+        self.delay_source = delay_source     # optional object with .sample() -> RTT ms (dynamic network, runners/sd/netsched.py)
+        self.includes_net = bool(self.trace) or delay_source is not None
+        # resource accounting of infer() calls only (warmup/reconnect excluded): bytes of the framed request, server-side busy time
+        self.res = {"n_req": 0, "bytes_up": 0, "bytes_down": 0, "server_ms": 0.0}
         self._i = random.Random(seed).randrange(len(self.trace)) if self.trace else 0
         self._reconnect = False     # servers with a brake trigger (SB model_server, orin service) close after a brake reply
         self.reconnects = 0
@@ -265,14 +271,20 @@ class TcpBackend(Backend):
     def poll(self, now):
         return self.ready and (self.t_load0 is None or now - self.t_load0 >= self.min_load_ms / 1000.0)
 
-    def _roundtrip(self, msg):
-        send_msg(self.sock, self._pack(msg))
+    def _roundtrip(self, msg, count=False):
+        pk = self._pack(msg)
+        send_msg(self.sock, pk)
         data = recv_msg(self.sock)
         if data is None:
             raise ConnectionError("server closed")
+        if count:
+            self.res["bytes_up"] += len(pk)
+            self.res["bytes_down"] += len(data)
         return self._unpack(data)
 
     def _delay(self):
+        if self.delay_source is not None:
+            return self.delay_source.sample()
         if not self.trace:
             return 0.0
         v = self.trace[self._i % len(self.trace)]
@@ -298,12 +310,14 @@ class TcpBackend(Backend):
         if rtt:
             time.sleep(rtt / 2000.0)                # uplink
         try:
-            rep = self._roundtrip(msg)
+            rep = self._roundtrip(msg, count=True)
         except (OSError, ConnectionError) as e:
             self.ready = False
             return InferResult(False, (time.time() - t0) * 1000.0, error=str(e))
         if rtt:
             time.sleep(rtt / 2000.0)                # downlink
+        self.res["n_req"] += 1
+        self.res["server_ms"] += 1000.0 * float(rep.get("server_processing_time") or 0.0)
         if rep.get("brake"):
             self._reconnect = True                  # server closed after the brake reply; reconnect on the next frame
         return InferResult(True, (time.time() - t0) * 1000.0, rep)

@@ -74,6 +74,7 @@ class CarlaEnv:
         self.actors.append(self.camera)
         self.camera.listen(self._on_image)
         self.has_leader = True
+        self._t0 = time.time()
         self.has_obstacle = self.revealed
         self.t_wall = None
         time.sleep(1.0)
@@ -116,6 +117,11 @@ class CarlaEnv:
         c = self.carla
         self.ego.apply_control(c.VehicleControl(throttle=float(throttle), brake=float(brake)))
         if self.has_leader:
+            amp = self.ph["follow"]["leader"].get("speed_amp_mps", 0.0)
+            if amp:
+                import math
+                self.leader_v = self.ph["follow"]["leader"]["speed_mps"] + amp * math.sin(
+                    2 * math.pi * (time.time() - self._t0) / self.ph["follow"]["leader"].get("speed_period_s", 6.0))
             self.leader_y -= self.leader_v * dt
             tf = self.leader.get_transform()
             self.leader.set_transform(c.Transform(c.Location(x=tf.location.x, y=self.leader_y, z=tf.location.z), tf.rotation))
