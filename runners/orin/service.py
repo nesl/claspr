@@ -16,6 +16,7 @@ import csv
 import json
 import os
 import random
+import signal
 import socket
 import subprocess
 import time
@@ -28,6 +29,9 @@ from runners.fm import backends as B
 from runners.fm.server import EXTRA, is_hit, load_samples
 from runners.framing import pack, recv_msg, send_msg, unpack
 from runners.trigger import Trigger
+
+
+TEGRA_MAX_S = 1800   # per-connection cap of the tegrastats log
 
 
 def main(argv=None):
@@ -82,8 +86,10 @@ def main(argv=None):
             conn, peer = sock.accept()
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             if a.tegra:
-                tg = subprocess.Popen(["tegrastats", "--interval", "200", "--logfile", os.path.join(run, "server.tegra")],
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                # bounded log: `timeout` ends tegrastats after TEGRA_MAX_S (about 340 B per 200 ms sample => <= 3 MB per connection) and the
+                # whole process group is SIGKILLed when the connection ends (a plain terminate() leaked tegrastats processes that filled the disk)
+                tg = subprocess.Popen(["timeout", "-s", "KILL", str(TEGRA_MAX_S), "tegrastats", "--interval", "200", "--logfile",
+                                       os.path.join(run, "server.tegra")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             trig = Trigger(a.trigger, a.k, a.window_s)
             fh = open(os.path.join(run, "server_frames.csv"), "w", newline="")
             log = csv.DictWriter(fh, fieldnames=fields)
@@ -134,11 +140,14 @@ def main(argv=None):
             open(os.path.join(run, "service_error.log"), "w").write(traceback.format_exc())
         finally:
             if tg is not None:
-                tg.terminate()
+                try:
+                    os.killpg(os.getpgid(tg.pid), signal.SIGKILL)
+                except Exception:
+                    pass
                 try:
                     tg.wait(timeout=3)
                 except Exception:
-                    tg.kill()
+                    pass
 
 
 if __name__ == "__main__":

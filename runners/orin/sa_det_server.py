@@ -32,8 +32,8 @@ def main():
         conn, _ = sock.accept(); conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         n += 1; run = os.path.join(a.state, "run_%04d" % n); os.makedirs(run, exist_ok=True)
         open(os.path.join(a.state, "current_run"), "w").write(run + "\n")
-        tg = subprocess.Popen(["tegrastats", "--interval", "200", "--logfile", os.path.join(run, "server.tegra")], stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL) if a.tegra else None
+        tg = subprocess.Popen(["timeout", "-s", "KILL", "1800", "tegrastats", "--interval", "200", "--logfile", os.path.join(run, "server.tegra")],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True) if a.tegra else None
         log = open(os.path.join(run, "orin_frames.csv"), "w"); log.write("frame_id,t_recv,t_reply,decode_ms,infer_ms,total_ms,n_car\n")
         try:
             while True:
@@ -59,7 +59,11 @@ def main():
         finally:
             log.close(); conn.close()
             if tg is not None:
-                tg.terminate()
+                import signal
+                try:
+                    os.killpg(os.getpgid(tg.pid), signal.SIGKILL)
+                except Exception:
+                    pass
 
 
 if __name__ == "__main__":
