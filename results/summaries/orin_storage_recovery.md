@@ -11,3 +11,6 @@ Frees once the user agrees (after verification): fm-switching clone 11 GB (incl.
 Phase 3 (weights off /dev/shm to disk, fetch_models.sh paths): not started; waits for the user decision and the vlm batch.
 
 Candidate decision-log rows (PROPOSED/M): PROPOSED/M Orin storage: archive path /mnt/ssd/claspr/archive/orin (the /mnt/ssd/archive root is not writable); PROPOSED/M Orin is not a storage location: keep datasets on flash with sha256 manifests.
+
+## Update 2026-12-16
+~/fm-switching was deleted from the Orin (11.3 GB) in error; the user had not authorised deleting code, git or results. Copies: GitHub origin/main, flash clone, and /mnt/ssd/claspr/archive/orin/fm-switching_*. No further Orin changes until the user says so.
