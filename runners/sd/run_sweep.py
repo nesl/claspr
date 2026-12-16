@@ -18,7 +18,7 @@ from runners.sd.build import ROOT, load_cfg
 from runners.sd.policies import uses_orin as _uses_orin  # noqa: F401
 from runners.sd.run_batch import a6000_lock, load_trace, run_episode, start_edge_servers
 
-FINAL_POLICIES = ["arbiter", "arbiter_v0", "always_edge", "always_device", "static_phase", "best_single_static"]
+FINAL_POLICIES = ["arbiter", "arbiter_v0", "always_edge", "always_device", "static_phase", "best_single_static", "oracle", "rule_filled"]
 POLICIES = ["arbiter", "arbiter_v0", "always_edge", "always_device", "static_phase"]
 REUSED_POLICIES = ["arbiter_v0", "always_edge", "always_device", "static_phase"]     # 50 m, reps 1-3, from the near-critical batches
 REUSED_REPS = (1, 2, 3)

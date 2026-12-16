@@ -4,7 +4,7 @@ label: friday
 scene: classic                 # classic = the reveal-gap scene of the gap list below; conflict_v1 = phase-conflict scene (see docs/sd_final_sweep.md section 6)
 gaps: "48,50,52,55"
 nets: "wifi,5g,dynamic"
-policies: "arbiter_emp,arbiter,always_edge,always_device,best_single_static"
+policies: "arbiter_emp,arbiter,always_edge,always_device,best_single_static,oracle,rule_filled"
 reps: 10
 framing: jpeg
 trigger: time_window_rate
