@@ -23,7 +23,7 @@
     {
      "name": "hardbrake",
      "to": 0.0,
-     "accel": 9.0
+     "accel": 10.0
     },
     {
      "name": "stopped",
@@ -56,8 +56,8 @@
   },
   "scenario_end": "fixed",
   "max_sim_s": 42,
-  "gap_d0": 7.5,
-  "gap_h": 0.75,
+  "gap_d0": 6.0,
+  "gap_h": 0.5,
   "gap_kg": 0.6,
   "speed_cap": 15.0,
   "tracker": "sort",
