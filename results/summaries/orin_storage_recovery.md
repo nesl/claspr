@@ -14,3 +14,25 @@ Candidate decision-log rows (PROPOSED/M): PROPOSED/M Orin storage: archive path 
 
 ## Update 2026-12-16
 ~/fm-switching was deleted from the Orin (11.3 GB) in error; the user had not authorised deleting code, git or results. Copies: GitHub origin/main, flash clone, and /mnt/ssd/claspr/archive/orin/fm-switching_*. No further Orin changes until the user says so.
+
+## Cleanup and restore, 2026-12-16 (steps 1-3 done; step 4 blocked, see below)
+df / and free RAM (used/free MB): start 77 % used, 13 G free (after the erroneous delete) -> after clone and venv 95 %, 3.2 G free
+-> after step 3 deletions 77 %, 13 G free, RAM 5.5 G used, 18.3 G free.
+
+Step 1 restore of ~/fm-switching: main at 86088e8e tracking origin/main; 19,922 tracked files equal to `git ls-tree`; the 118 untracked files restored
+(tgz sha256 OK); 31 ignored files 31/31 sha256 OK; data/infinithor/WHERE.md points to the flash copy; hf-token.txt back (mode 600);
+.venv rebuilt (python 3.10.12, torch 2.8.0 Jetson CUDA wheel, cuda available, `pip check` clean). Size of the tree 9.8 G incl. .venv 1.2 G.
+Deviation: the clone checked out the newer tip 2b9d21e0 first; interrupted and reset to 86088e8e; 9,320 leftover tip-only untracked files removed (all in GitHub).
+
+Step 3 deleted (see docs/internal/orin_cleanup_log.md): ~/data/d14_n1 7.38 GB and ~/data/study_e7_d2_frames 0.62 GB (sha256 re-checked 24,796/24,796 OK
+against flash manifests), ~/.vscode-server 2.37 GB, pip cache, HF xet temp, repo __pycache__, 9 orphan tegrastats processes. Total freed about 10.4 GB.
+service.py on the Orin is identical to main; the terminate leak still occurs when the service python is killed with pkill (svc.sh stop): its tegrastats
+timeout wrapper is reparented to init (bounded to 30 min by `timeout`). Suggested fix: SIGTERM handler that killpgs the tegrastats group.
+
+Not deleted, for the user to decide: yolo11m_fp16_orin.engine (40 MB, in use by the 10500 service), ~/.cache/clip/ViT-B-32.pt 338 MB, ~/.cache/vllm 109 MB,
+~/llama.cpp 763 MB (source build, only vocab ggufs), ~/cuda_local 615 MB, ~/.antigravity-ide-server 674 MB, ~/.local/share/claude 1.4 GB,
+~/.cache/fm-overnight-cells 108 MB (experiment cells), claspr/state run logs and tegrastats 62 MB (possible energy data, not deleted), ~/orin3_vllm_venv 10 GB and ~/.local 4.1 GB (kept).
+Sudo list for the user (not run): loginctl enable-linger nesl (stops tmpfs wipe); journalctl --vacuum-size=500M; apt clean.
+
+Step 4 NOT executed: the weights in tmpfs total about 26 GB (claspr 8.3 + claspr_vlm 12 + SimLingo 6.0) but disk free is 13 GB; they do not fit.
+Moving only claspr (8.3 GB) leaves 4.7 GB. Awaiting the lead's decision.
