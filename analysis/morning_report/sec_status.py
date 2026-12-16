@@ -1,0 +1,94 @@
+"""1. Status per track (live counts of queued matrices, report presence, last log line per tag)."""
+import glob
+import os
+
+from . import util_c as U
+
+W = U.WT
+MATRICES = [
+    ("SD reveal-gap sweep", [f"{W}/sd/results/SD/sweep_*/SD_*/events.json"], 176),
+    ("SC_stress", [f"{W}/cc/results/SC/st_*/events.json"], 45),
+    ("Qwen2.5-VL-7B decision (SB)", [f"{W}/sb/results/SB/*qwen7b_dec*/summary.json"], 60),
+    ("rate5 (SB)", [f"{W}/sb/results/SB/*_rate/summary.json"], 120),
+]
+TRACKS = [
+    ("cc (Class C / SC_stress)", "cc_report.md", "cc"),
+    ("sb (SB / FM rungs)", "sb_report.md", "sb"),
+    ("sbl (SB_long)", "sbl_report.md", "sbl"),
+    ("sd (SD arbiter + sweep)", "sd_report.md", "sd"),
+    ("orin (real Orin)", "orin_report.md", "orin"),
+    ("vlm (VLM efficiency ablation)", "vlm_report.md", "vlm"),
+    ("vla (SimLingo VLA track)", "vla_report.md", "vla"),
+    ("wam (Epona)", "wam_report.md", "wam"),
+    ("thor kit", "thor_report.md", "thor"),
+    ("h100 kit", "h100_report.md", "h100"),
+]
+
+
+def count(globs):
+    fs = set()
+    for g in globs:
+        fs |= {f for f in glob.glob(g) if "_ph_" not in f}
+    return len(fs)
+
+
+def state(k, total):
+    return "DONE" if k >= total else ("PARTIAL" if k > 0 else "NOT STARTED")
+
+
+def extra_progress():
+    rows = []
+    vlm = U.find("vlm_ablation.csv")
+    rows.append(("VLM ablation cells (rows in vlm_ablation.csv)", len(U.read_csv(vlm)) if vlm else 0))
+    vla = sum(len(glob.glob(p)) for p in [f"{W}/*/results/VLA/*/summary.json", f"{W}/*/results/VLA/*/events.json"])
+    rows.append(("VLA matrix runs (results/VLA/*)", vla))
+    ep = sum(len(glob.glob(p)) for p in [f"{W}/*/results/WAM/*/*.json", f"{W}/*/results/Epona/*/*.json"])
+    rows.append(("Epona result blocks (results/WAM or Epona)", ep))
+    return rows
+
+
+def night_lines(tag):
+    return [e for e in U.night_entries() if e[1] == tag]
+
+
+def build():
+    out = ["| matrix | done / total | state |", "|---|---|---|"]
+    for name, globs, total in MATRICES:
+        k = count(globs)
+        out.append(f"| {name} | {k} / {total} | {state(k, total)} |")
+    for name, k in extra_progress():
+        out.append(f"| {name} | {k} | {'PARTIAL' if k else 'NOT STARTED'} |")
+    qp = os.path.join(U.ROOT, "results/summaries/queue_status.md")
+    q = U.read(qp)
+    if q:
+        out += ["", f"Last queue status file: {q.splitlines()[0].lstrip('# ')} (file time {U.mtime(qp)})."]
+    out += ["", "| track | report file | night log lines | state | last night log line |", "|---|---|---|---|---|"]
+    heads = []
+    for label, rep, tag in TRACKS:
+        p = U.find(rep)
+        nl = night_lines(tag)
+        if p:
+            rep_s = f"`{rep}` {U.mtime(p)}"
+            t = U.read(p)
+            if t:
+                heads.append(f"- `{rep}`: {U.title_of(t)}")
+        else:
+            rep_s = "-"
+        if nl and any(w in nl[-1][2].lower() for w in ("done", "final report")):
+            st = "DONE (night log)"
+        elif nl:
+            st = "ACTIVE / PARTIAL"
+        elif p:
+            st = "no night activity logged (report is day-2 or earlier)"
+        else:
+            st = "NOT STARTED"
+        last = f"{U.hhmm(nl[-1][0])} {nl[-1][2][:150]}".replace("|", "/") if nl else "-"
+        out.append(f"| {label} | {rep_s} | {len(nl)} | {st} | {last} |")
+    if heads:
+        out += ["", "Report headers found:"] + heads
+    out += ["", "Report headers are the first heading of each report file; a report may predate tonight's work. " + U.NARR]
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    print(build())
