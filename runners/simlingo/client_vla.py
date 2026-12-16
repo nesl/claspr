@@ -545,8 +545,8 @@ class VLASCClient(VLALink):
                 age = self.use_plan(plan, now)
                 plan_fid, src = plan["fid"], "simlingo"
             gap = bumper_gap(self.ego, self.leader)
-            lv = self.leader.get_velocity()
-            lspeed = float(np.linalg.norm([lv.x, lv.y, lv.z]))
+            lspeed = self.prof.cmd_speed            # the kinematic leader (physics off) reports zero velocity: use the profile speed
+            lspeed = 0.0 if lspeed != lspeed else float(lspeed)
             acc = self.ego.get_acceleration()
             fwd = tf.get_forward_vector()
             ph = ([p_["phase"] for p_ in self.prof.phases] or [""])[-1]
