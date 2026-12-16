@@ -138,7 +138,7 @@ def load_selection(cfg, root=None, path=None):
 
 def uses_orin(name, cfg, condition=None, selection=None):
     """True when the policy can connect to the real Orin (decides whether the Orin lock/service is needed for its episodes)."""
-    if name in ("arbiter", "arbiter_v0", "arbiter_emp", "always_device"):
+    if name in ("arbiter", "arbiter_v0", "arbiter_emp", "always_device", "oracle", "rule_filled"):
         return True
     if name.startswith("fixed:"):
         return name.endswith("@device_orin")
@@ -149,6 +149,7 @@ def uses_orin(name, cfg, condition=None, selection=None):
 
 
 def make_policy(name, cfg, condition=None, selection=None):
+    import os
     p = cfg["arbiter"].get("policies", {})
     if name == "best_single_static":
         return BestSingleStaticPolicy(selection or load_selection(cfg), condition)
@@ -168,6 +169,12 @@ def make_policy(name, cfg, condition=None, selection=None):
         tab = empirical.load_table(_os.path.join(root, ec.get("table", "results/summaries/sd_empirical_table.csv")))
         return ArbiterEmpPolicy(empirical.EmpiricalTable(tab, shrink_n=ec.get("shrink_n", 3.0), min_n=ec.get("min_n", 3),
                                                          decel=dp["decel"], margin_m=dp["margin_m"]))
+    if name == "oracle":                                # runners/sd/oracle.py: knows reveal gap + true network schedule (T2 upper bound)
+        from runners.sd.oracle import make_oracle
+        return make_oracle(cfg, condition, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    if name == "rule_filled":                           # runners/sd/rule_filled.py: table filled from specs only (T3)
+        from runners.sd.rule_filled import make_rule_filled
+        return make_rule_filled(cfg)
     if name == "always_edge":
         c = p.get("always_edge", {"rung": "yolo11x", "placement": "edge_a6000"})
         return FixedPolicy("always_edge", c["rung"], c["placement"])

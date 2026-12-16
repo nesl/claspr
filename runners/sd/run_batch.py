@@ -126,7 +126,7 @@ def start_edge_servers(live, out_root):
     return procs
 
 
-ORIN_POLICIES = ("arbiter", "arbiter_v0", "arbiter_emp", "always_device")     # policies that can connect to the real Orin
+ORIN_POLICIES = ("arbiter", "arbiter_v0", "arbiter_emp", "always_device", "oracle", "rule_filled")     # policies that can connect to the real Orin
 
 
 def cfg_reveal(cfg):
