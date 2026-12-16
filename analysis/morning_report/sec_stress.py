@@ -14,13 +14,35 @@ NETS = ["none", "wifi", "5g"]
 EXPECTED_REPS = 3
 
 
+def staged_root(sc_res, pattern="st_*"):
+    """Temp root with a summary.json per run: existing ones copied, missing ones computed with sc2_postprocess.summarize (read-only on the source)."""
+    import glob
+    import json
+    import shutil
+    sys.path.insert(0, REPO)
+    from analysis.sc2_postprocess import summarize
+    root = tempfile.mkdtemp(prefix="mr_stress_root_")
+    for rd in sorted(glob.glob(os.path.join(sc_res, pattern))):
+        dst = os.path.join(root, os.path.basename(rd))
+        os.makedirs(dst)
+        sj = os.path.join(rd, "summary.json")
+        try:
+            if os.path.exists(sj):
+                shutil.copy(sj, dst)
+            elif os.path.exists(os.path.join(rd, "ticks.csv")) and os.path.exists(os.path.join(rd, "events.json")):
+                json.dump(summarize(rd), open(os.path.join(dst, "summary.json"), "w"))
+        except Exception:
+            pass
+    return root
+
+
 def stress_csv(sc_res=SC_RES, csv_path=None):
     """Rows of sc_stress.csv; csv_path overrides (tests); else regenerate with analysis.sc_stress_report in a temp dir."""
     if csv_path is None:
         td = tempfile.mkdtemp(prefix="mr_stress_")
         os.makedirs(os.path.join(td, "results", "summaries"))
         env = dict(os.environ, PYTHONPATH=REPO)
-        r = subprocess.run([sys.executable, os.path.join(REPO, "analysis", "sc_stress_report.py"), sc_res], cwd=td, env=env, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, os.path.join(REPO, "analysis", "sc_stress_report.py"), staged_root(sc_res)], cwd=td, env=env, capture_output=True, text=True)
         csv_path = os.path.join(td, "results", "summaries", "sc_stress.csv")
         if r.returncode or not os.path.exists(csv_path):
             return []
