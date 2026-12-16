@@ -65,7 +65,7 @@ def main(argv=None):
     ap.add_argument("--orin-host", default="172.17.13.100")
     ap.add_argument("--framing", default="jpeg")
     ap.add_argument("--trigger", default="time_window_rate")
-    ap.add_argument("--yield-s", type=float, default=60.0)
+    ap.add_argument("--yield-s", type=float, default=0.0, help="optional yield between episodes (0: the scheduler orders access)")
     ap.add_argument("--stop-at", default=None, help="no new episode after this local time, 'YYYY-MM-DD HH:MM'")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--max-episodes", type=int, default=10 ** 6)
@@ -86,7 +86,7 @@ def main(argv=None):
     eps = plan(a.policies.split(","), [float(g) for g in a.gaps.split(",")], a.nets.split(","), a.reps, reuse=not a.no_reuse)
     print("plan: %d episodes (%d done)" % (len(eps), len(done)), flush=True)
     args = SimpleNamespace(live=a.live, fake=a.fake, framing=a.framing, summaries=None, no_device=False, no_timed=False,
-                           lock_per_episode=a.live, orin_lock=a.live, orin_service=a.live, trigger=a.trigger, carla_host=a.carla_host,
+                           lock_per_episode=a.live, orin_lock=a.live, orin_service=a.live, sched_prio=1 if a.live else None, trigger=a.trigger, carla_host=a.carla_host,
                            carla_port=a.carla_port, orin_host=a.orin_host, net=None)
     procs = []
 
@@ -95,7 +95,7 @@ def main(argv=None):
         if a.live and (not procs or any(p.poll() is not None for p in procs)):
             for p in procs:
                 p.terminate()
-            with a6000_lock(True):
+            with a6000_lock(True, prio=1):
                 procs = start_edge_servers(cfg0["timed"]["live"], batch)
 
     n_run, failed = 0, []
@@ -137,7 +137,7 @@ def main(argv=None):
             else:
                 failed.append(run_id)
             n_run += 1
-            if a.live:
+            if a.live and a.yield_s > 0:
                 time.sleep(a.yield_s)         # yield: no lock held here
     finally:
         for p in procs:

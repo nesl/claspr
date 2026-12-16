@@ -32,7 +32,31 @@ DET_RANGE_M = {"yolo11n": 70.0, "yolo11m": 85.0, "yolo11x": 95.0, "yoloworld": 1
 
 
 @contextlib.contextmanager
-def a6000_lock(enabled, path="/tmp/claspr_a6000.lock"):
+def a6000_sched(prio):
+    """Hold the A6000 through the strict-priority scheduler (runners/a6000_sched.py): a child scheduler process takes the
+    lock when it is our turn, prints `held`, and keeps it until we close its stdin."""
+    child = subprocess.Popen([sys.executable, "-m", "runners.a6000_sched", "--prio", str(prio), "--", "bash", "-c",
+                              "echo held; cat >/dev/null"], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    t0 = time.time()
+    try:
+        line = child.stdout.readline()
+        assert line.strip() == "held", "scheduler exited before granting the lock"
+        print("a6000 granted after %.0f s" % (time.time() - t0), flush=True)
+        yield
+    finally:
+        try:
+            child.stdin.close()
+        except Exception:
+            pass
+        child.wait(timeout=60)
+
+
+@contextlib.contextmanager
+def a6000_lock(enabled, path="/tmp/claspr_a6000.lock", prio=None):
+    if enabled and prio is not None and path == "/tmp/claspr_a6000.lock":
+        with a6000_sched(prio):
+            yield
+        return
     """Exclusive lock (same file as `flock -x /tmp/claspr_a6000.lock`), held per episode / per server start."""
     if not enabled:
         yield
@@ -138,7 +162,7 @@ def episode_locks(pol, a):
             st.enter_context(a6000_lock(True, "/tmp/claspr_orin.lock"))
             if getattr(a, "orin_service", False):
                 st.enter_context(orin_service(a.orin_host))
-        st.enter_context(a6000_lock(a.lock_per_episode))
+        st.enter_context(a6000_lock(a.lock_per_episode, prio=getattr(a, "sched_prio", None)))
         yield
 
 
