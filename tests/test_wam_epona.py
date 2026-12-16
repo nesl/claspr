@@ -57,6 +57,9 @@ def test_score_plan_perfect(tmp_path):
 def test_planner_cpu_tiny_random_weights(monkeypatch):
     import os
     import pytest
+    import sys
+    if sys.version_info < (3, 10):
+        pytest.skip("Epona repo needs python>=3.10")
     torch = pytest.importorskip("torch")
     pytest.importorskip("einops")
     if not os.path.isdir(ep.DEFAULT_REPO):
