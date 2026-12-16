@@ -58,3 +58,17 @@ def test_build_tolerates_failure(monkeypatch):
     monkeypatch.setattr(importlib, "import_module", lambda n: (_ for _ in ()).throw(RuntimeError("boom")))
     ok, md, _ = build.run_section("sec_x")
     assert not ok and "boom" in md
+
+
+def test_plan_delta_and_new_decisions(tmp_path):
+    from analysis.morning_report import sec_plan_delta as PD, sec_new_decisions as ND
+    snap = tmp_path / "s.md"
+    snap.write_text("Last decision ID before this report: D-001\n| E0 | repro | done |\n| E3 | vlm | running |\n| E9 | gone | x |\n")
+    plan = tmp_path / "p.md"
+    plan.write_text("| E0 | repro | done |\n| E3 | vlm | done |\n| E4 | wam | new |\n")
+    md = PD.build(str(plan), str(snap))
+    assert "running -> done" in md and "NEW: new" in md and "REMOVED" in md and "| E0 | repro | done | " not in md.split("Current status")[0]
+    log = tmp_path / "d.md"
+    log.write_text("D-001 | 2026-12-13 | old | w | e | active\nD-002 | 2026-12-16 | fresh choice | why | ev | active\n")
+    out = ND.build(str(log), str(snap))
+    assert "D-002" in out and "**D-001**" not in out

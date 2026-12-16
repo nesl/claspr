@@ -37,6 +37,8 @@ TABLES = [
     ("Epona (world-action model)", "sec_wam"),
 ]
 LAYOUT = [
+    ("0a. Plan delta", [("", "sec_plan_delta")]),
+    ("0b. New decisions", [("", "sec_new_decisions")]),
     ("1. Status per track", [("", "sec_status")]),
     ("1b. What changed in the taxonomy", [("", "sec_taxonomy")]),
     ("2. Tables", TABLES),
