@@ -62,6 +62,9 @@ def build():
         out.append(f"| {name} | {k} / {total} | {state(k, total)} |")
     name, k = ex[0]
     out.append(f"| {name} (prio 7) | {k} | {'PARTIAL' if k else 'NOT STARTED'} |")
+    sdr = U.find("sd_report.md")
+    pooled = next((l for l in (U.read(sdr) or "").splitlines() if l.startswith("Pooled collisions")), "") if sdr else ""
+    out += ["", "SD sweep headline (`sd_report.md`): always_edge has the fewest collisions; arbiter == arbiter_v0 because deadline clipping forces yolo11m@Orin in EMERGENCY. " + pooled]
     qp = os.path.join(U.ROOT, "results/summaries/queue_status.md")
     q = U.read(qp)
     if q:

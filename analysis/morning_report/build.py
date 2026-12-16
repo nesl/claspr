@@ -15,11 +15,16 @@ import traceback
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(REPO, "results", "summaries", "morning_report_2026-12-16.md")
 PKG = "analysis.morning_report"
+try:
+    from analysis.morning_report.readings_c import READINGS
+except Exception:
+    READINGS = {}
 TIMEOUT = 25
 
 # (heading, module or None for a text block)
 TABLES = [
     ("SD reveal-gap sweep", "sec_sd"),
+    ("SD empirical analysis", "sec_sd_analysis"),
     ("SC_stress", "sec_stress"),
     ("Controller v3 / v4", "sec_controller"),
     ("Class A (incl. device tier)", "sec_classa"),
@@ -90,6 +95,9 @@ def assemble():
             if sub:
                 parts += [f"### {sub}", ""]
             parts += [md, ""]
+            rd = READINGS.get(mod)
+            if rd:
+                parts += [rd, ""]
     return "\n".join(parts) + "\n", status
 
 
