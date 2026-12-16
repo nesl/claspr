@@ -132,26 +132,50 @@ ORIN_SSH = ["ssh", "-o", "BatchMode=yes", "nesl@%s"]
 ORIN_SVC = "bash ~/claspr/repo/runners/orin/svc.sh "
 
 
+def _port_open(host, port):
+    import socket
+    try:
+        socket.create_connection((host, port), timeout=2.0).close()
+        return True
+    except OSError:
+        return False
+
+
+def _wait_port(host, port, want_open, timeout):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if _port_open(host, port) == want_open:
+            return True
+        time.sleep(1.0)
+    return False
+
+
 @contextlib.contextmanager
 def orin_service(host, port=10500, timeout=240.0):
-    """Start the Orin yolo11m TRT service (svc.sh) for this episode and stop it afterwards (called with the Orin lock held)."""
-    import socket
+    """Start the Orin yolo11m TRT service (svc.sh) for this episode and stop it afterwards (called with the Orin lock held).
+    Waits for the previous instance to release the port first (a lingering old process makes the new one fail to bind) and
+    requires the port to stay open for 3 s after it first answers."""
     ssh = [x % host if "%s" in x else x for x in ORIN_SSH]
-    subprocess.call(ssh + [ORIN_SVC + "start yolo11m_trt %d --trigger frames_3 --k 1000000" % port], stdout=subprocess.DEVNULL)
+    if not _wait_port(host, port, False, 60.0):
+        subprocess.call(ssh + [ORIN_SVC + "stop yolo11m_trt x"], stdout=subprocess.DEVNULL)
+        _wait_port(host, port, False, 30.0)
     t0 = time.time()
     try:
-        while True:
-            try:
-                socket.create_connection((host, port), timeout=2.0).close()
-                break
-            except OSError:
-                if time.time() - t0 > timeout:
-                    raise RuntimeError("Orin service did not come up")
-                time.sleep(2.0)
+        for attempt in range(3):
+            subprocess.call(ssh + [ORIN_SVC + "start yolo11m_trt %d --trigger frames_3 --k 1000000" % port], stdout=subprocess.DEVNULL)
+            if _wait_port(host, port, True, timeout):
+                time.sleep(3.0)
+                if _port_open(host, port):
+                    break
+            subprocess.call(ssh + [ORIN_SVC + "stop yolo11m_trt x"], stdout=subprocess.DEVNULL)
+            _wait_port(host, port, False, 30.0)
+        else:
+            raise RuntimeError("Orin service did not come up")
         print("orin service up after %.0f s" % (time.time() - t0), flush=True)
         yield
     finally:
         subprocess.call(ssh + [ORIN_SVC + "stop yolo11m_trt x"], stdout=subprocess.DEVNULL)
+        _wait_port(host, port, False, 30.0)
 
 
 @contextlib.contextmanager

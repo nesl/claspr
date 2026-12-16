@@ -135,6 +135,8 @@ def main(argv=None):
                     break
                 except Exception as e:      # keep the sweep going; the episode dir stays for inspection
                     print("FAILED %s attempt %d: %r" % (run_id, attempt, e), flush=True)
+                    import traceback
+                    traceback.print_exc()
                     if a.live:
                         restart_carla(a.carla_port)
             else:
