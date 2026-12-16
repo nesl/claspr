@@ -11,4 +11,5 @@ L = ["# SB on the real Orin: VLM variants (auto-generated)", "", "| rung | cell 
 for (mo, sp, ob), ss in sorted(rows.items()):
     mean = lambda k: ("%.1f" % np.mean([x[k] for x in ss if x.get(k) is not None])) if any(x.get(k) is not None for x in ss) else "-"
     L.append("| %s | %d mph %s | %d | %d | %s | %s | %s | %s |" % (mo, sp, ob, len(ss), sum(bool(x.get("collided")) for x in ss), *[mean(k) for k in K]))
+L += ["", "Note: the orin agent also ran one florence2_base_roi 40 mph car rep1 (08:30, OK; /home/pragya/claspr-wt/orin/results/orin_vlm). It is NOT included here: all 20 rows come from sb_orin_vlm.py (same settings, rep1 with frames)."]
 open("results/summaries/orin_vlm_variants.md", "w").write("\n".join(L) + "\n")
