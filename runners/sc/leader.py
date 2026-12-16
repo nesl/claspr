@@ -106,6 +106,7 @@ class ProfileLeader:
 
     def __init__(self, client, world, profile, first_vehicle_distance=30, route_m=1500.0, dt=0.1):
         self.world, self.dt = world, dt
+        first_vehicle_distance = profile.get('start_gap', first_vehicle_distance)   # initial bumper-ish gap along the lane (SC_harsh: 15)
         CarlaDataProvider.set_client(client)
         CarlaDataProvider.set_world(world)
         self.map = CarlaDataProvider.get_map()

@@ -1,0 +1,34 @@
+# SC_harsh: SC_stress with a closer leader and a harder brake (same rungs, networks, reps, logging).
+# SC_stress had min gap about 17 m in every cell, no collision, min TTC 2.6-5.7 s: ego desired gap 15 m + 1.5 s*v = 30 m at 10 m/s,
+# leader brake 6 m/s^2 (travels 8.3 m), so the ego always had ~30 m + 8 m to stop.
+# Harsh: leader starts 15 m ahead (half of 30 m), ego law d0 7.5 m + 0.75 s*v (half of 15 m + 1.5 s: desired gap 15 m at 10 m/s, about 17 m with the
+# observed +2.4 m offset), leader hard brake 10 -> 0 m/s at -9 m/s^2 (1.11 s, 5.6 m; about 0.9 g, the physical limit of a car on dry road).
+# Ego must then stop inside ~17 + 5.6 = 22 m, which needs ~7 m/s^2 for the whole stop from the moment of the brake (stopping distance at 10 m/s
+# from a perception age of 0.2-0.4 s plus control lag is 3-4 m before braking starts): fast rungs near-miss, slow rungs (gdino, 5g, Orin yoloworld) should collide.
+harsh:
+  leader_mode: profile
+  leader_profile:
+    start_y: 308.0
+    start_gap: 15.0
+    segments:
+      - {name: launch,    to: 10.0, accel: 3.0}
+      - {name: cruise,    hold: 10.0}
+      - {name: hardbrake, to: 0.0,  accel: 9.0}
+      - {name: stopped,   hold: 6.0}
+      - {name: reaccel,   to: 10.0, accel: 2.0}
+      - {name: cruise2,   hold: 4.0}
+      - {name: decel,     to: 5.0,  accel: 1.5}
+      - {name: hold_low,  hold: 6.0}
+      - {name: accel,     to: 12.0, accel: 1.0}
+  max_sim_s: 42
+  recall_window_s: 4.0
+  gap_d0: 7.5
+  gap_h: 0.75
+  rungs:
+    yolo11m_trt_orin: {host: 172.17.13.100, port: 10510, locks: [orin]}
+    yoloworld_orin:   {host: 172.17.13.100, port: 10512, locks: [orin]}
+    yoloworld_edge:   {host: 127.0.0.1,     port: 10520, locks: [a6000]}
+    gdino_tiny_edge:  {host: 127.0.0.1,     port: 10521, locks: [a6000]}
+    yolov8x_cloud:    {perception: cloud, locks: [a6000]}
+  networks: [none, wifi, 5g]
+  reps: 3
