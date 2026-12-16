@@ -41,21 +41,63 @@ Causes found and what was done (all in `runners/simlingo`, logged `[vla]`):
    Consequence: in the SB scene the obstacle is never reached; `summary.json` carries `stop_far_from_obstacle` (stop bumper gap > 50 m), `brake_far_from_obstacle` (gap at the first brake > 50 m), `first_brake_distance_m` (alias of `brake_received_distance_m`), `first_brake_gap_m`.
    Read SB rows as "does not run into the car; stops at the junction first", not as obstacle-braking distances. This is recorded, not tuned away.
 
-## Matrix (3 reps): `python -m analysis.run_vla_matrix` (resumable; `--list` shows what is left)
-| scenario | cells per rep | placements |
-|---|---|---|
-| SB | 2 speeds x 4 = 8 | edge, cloud wifi, cloud 5g, real Orin |
-| SC_stress | 4 | edge, cloud wifi, cloud 5g, real Orin |
+## Variants and controller choices (named)
+* **Plan compensation (controller choice `ego-odometry reprojection`)**: before `control_pid` the newest plan is re-expressed in the CURRENT ego frame (`vla_core.reproject`), default on. It changes the delay semantics (the plan is
+  no longer used as stale ego-frame geometry). **Plan age at actuation is measured BEFORE compensation** (actuation wall time minus capture wall time of the frame the plan came from). Ablation `rawstale` = same cells, edge, 1 rep, `--no-plan-compensate`.
+* **SB** (Town05, as the other agents): the obstacle is reached only after two junctions; route = straight line along the spawn heading; lights frozen green.
+* **SB_long** (Town04 straight highway, obstacle 400 m ahead, no junction on the path, `configs/scenarios/SB_long.yaml` unchanged): cells 36 mph (= 16 m/s, SimLingo's own cruise speed, so the speed force causes no overspeed brake), 40 and 60 mph.
+* **SC_stress**: leader's lane as route (30/40 m targets), SC_stress profile unchanged; leader speed taken from the profile for TTC.
+* **Flags, never dropped**: `takeover_artefact` (crash into anything but the obstacle within 8 s of the speed force, or yaw excursion above 25 deg in the first 3 s), `stop_far_from_obstacle`, `brake_far_from_obstacle` (gap above 50 m).
 
-36 runs, 12 blocks (one persistent server and one CARLA per block; a6000 blocks at `--prio 5`, Orin blocks flock orin then the scheduler, 60 s yield between blocks).
-Order: rep-major, SB before SC_stress inside a rep. ETA from component timings (not yet measured end to end): A6000 SB block about 7 min (server build and compile
-warm-up about 2 min, CARLA 45 s, 6 runs of about 30 s), Orin SB block about 6 min (Orin load plus 2 runs), A6000 SC block about 7 min (3 runs of about 80 s),
-Orin SC block about 5 min: about 25 min per rep, about 1.3 h for 3 reps plus retries. Command:
-`cd /home/pragya/claspr-wt/sl && python -m analysis.run_vla_matrix --reps 3 --stop-at "2026-12-16 06:30"` (use the claspr-simlingo or core python that has carla and yaml).
-The scheduler's DRIVERS table needs an entry for prio 5 matching `analysis.run_vla_matrix` (a6000_sched.py is not edited here).
+## Counts and timing
+SB 24 cells (2 speeds x 4 placements x 3 reps) + 2 rawstale; SB_long 36 (3 speeds x 4 x 3) + 3 rawstale; SC_stress 12 (4 x 3) + 1 rawstale = 78 runs. Matrix wall time 82 min (22:52 to 00:14), a6000 blocks at prio 5, Orin blocks under the Orin lock
+with the model loaded once per block (Orin load 32 s, warm-up 1.7 s). Frames saved for rep 1 (`results/VLA/frames`).
+
+## Results (medians over 3 reps; full table in `vla_table.md`)
+Server compute per frame: A6000 46-48 ms total (model ~35 ms + JPEG decode and preprocessing), Orin 180 ms (model 151 ms measured earlier, no compile). Plan age at actuation (p50): edge 100-120 ms, cloud wifi 130-150, cloud 5g 150-190, Orin 290-315 ms.
+
+| cell (SB_long, straight road) | stop gap m | first-brake gap m | collided obstacle (of 3) | takeover artefact (of 3) | plan age p50 / p90 ms |
+|---|---|---|---|---|---|
+| edge 36 mph | 0.2 | 8.0 | 1 | 1 | 111 / 126 |
+| edge 40 mph | -0.4 | 10.7 | 1 | 1 | 101 / 106 |
+| edge 60 mph | 29.4 | 373 (overspeed brake) | 0 | 3 | 111 / 114 |
+| cloud wifi 36 / 40 / 60 mph | 37.0 / 68.3 / 34.6 | 37.0 / 35.7 / 370 | 0 / 1 / 1 | 2 / 3 / 3 | 131-149 / 150-179 |
+| cloud 5g 36 / 40 / 60 mph | 127 / - / -165 | 127 / - / 366 | 0 / 0 / 0 | 3 / 3 / 3 | 156-182 / 244-271 |
+| Orin 36 / 40 / 60 mph | -326 / -358 / 82 | -326 / -340 / 365 | 0 / 0 / 0 | 3 / 3 / 3 | 287-315 / 372-379 |
+
+Clean runs (no take-over artefact), edge 36/40 mph, 4 runs: SimLingo's first sustained brake comes 7 to 15 m before the obstacle (0.4 to 0.9 s at 16 to 18 m/s), it stops 0 to 2 m from it in 2 runs, hits it at 2.4 and 3.7 m/s in 2 runs
+(one of these is the 36 mph rep 1, flagged because of a 28 deg hand-over yaw), and in one 36 mph run it passes the obstacle without a stop. Raw-stale edge cells (1 rep each) behave the same in the clean cells (40 mph: first brake 8.8 m, stop 2.3 m), crash at 36 mph (hit at 1.6 m/s), and at 60 mph show no hand-over yaw excursion (2.8 deg versus 84 / 47 / 50 deg with compensation on), i.e. the compensation did not help at the 60 mph hand-over here (n = 1 versus 3, no conclusion).
+
+| cell (SB, Town05) | stop gap m | stops far (of 3) | brakes far (of 3) | takeover artefact (of 3) | plan age p50 |
+|---|---|---|---|---|---|
+| edge 40 / 60 mph | 144 / 145 | 3 / 3 | 3 / 3 | 1 / 3 | 121 / 116 |
+| cloud wifi 40 / 60 | 144 / 146 | 3 / 3 | 3 / 3 | 3 / 3 | 137 / 143 |
+| cloud 5g 40 / 60 | 141 / 132 | 3 / 3 | 3 / 3 | 3 / 3 | 190 / 185 |
+| Orin 40 / 60 | -181 / -11 | 0 / 0 | 0 / 3 | 3 / 3 | 306 / 303 |
+
+| SC_stress | n | gap RMS m | min bumper gap m | collisions (of 3) | min TTC s | ego speed mean m/s | plan age p50 ms |
+|---|---|---|---|---|---|---|---|
+| edge | 3 | 14.7 | 1.8 | 1 | 0.37 | 6.7 | 100 |
+| cloud wifi | 3 | 41.1 | 10.5 | 0 | 4.26 | 2.4 | 149 |
+| cloud 5g | 3 | 60.5 | 10.4 | 1 | 4.25 | 2.9 | 151 |
+| Orin | 3 | 48.4 | 3.0 | 1 | 14.2 | 0.7 | 301 |
+| edge raw-stale (1 rep) | 1 | 93.6 | 13.1 | 0 | 3.91 | 2.0 | 100 |
+
+## What is SimLingo behaviour and what is a harness effect
+SimLingo behaviour (holds for any harness that gives it a camera, speed and route):
+* It stops at the open Town05 junction at y of about 25 even with green lights and a stable controller (SB edge: 3/3 at both speeds), 120-150 m before the obstacle; the SB rows therefore say nothing about obstacle braking.
+* On the straight road it does not react to the broadside car until 7-15 m (edge, clean runs): it stops 0-2 m from it or hits it at low speed; it does not brake for the obstacle at 60 mph beyond its overspeed brake.
+* It brakes at once when forced above its preferred speed (about 16 m/s): the 60 mph first-brake gaps of 365-375 m (SB_long) and 190-198 m (SB) are overspeed brakes, not obstacle brakes (`brake_far_from_obstacle`).
+* In SC_stress it drives slowly (mean 2-7 m/s against the leader's 10 m/s) and keeps large gaps; the edge cell has the smallest gap error but the closest approach (1.8 m, TTC 0.37 s, 1 collision in 3).
+* It is sensitive to plan age: with 290-315 ms (Orin) every SB/SB_long run ends in a lane departure or crash, with 150-190 ms (cloud 5g) most do, with about 100-120 ms (edge) the clean runs are possible.
+Harness effects (do not read as obstacle-response results):
+* The speed force: the ego is accelerated by `set_target_velocity` to 17.9 or 26.8 m/s and SimLingo takes over at a speed it did not choose. The resulting yaw excursions and crashes at hand-over are what `takeover_artefact` flags (all Orin cells, nearly all cloud cells, 60 mph edge cells). The 36 mph SB_long edge cell is the one with almost no forced step.
+  The Orin crash at take-over (`collided_other`, rep 1) was checked: yaw excursion 95-165 deg within 3 s of the force, 300 ms plan age, in all 6 Orin SB reps: it is a hand-over transient at high plan age, flagged and kept. Whether it would also occur for a vehicle that is already driving SimLingo's own plan at that speed is not tested.
+* Plan compensation (controller choice above) and the 30/40 m target distance (the model's predicted speed does not depend on it, checked offline).
+* Frozen green lights, straight route instead of the lane (SB), CARLA async world at 20 Hz.
+* Cloud rows include the emulated delay line (wifi / 5g traces), Orin rows the real 180 ms server; both are real placement effects and are mixed with the hand-over transient above.
 
 ## Not done / open
-* No end-to-end CARLA run yet (queue rule). First thing tomorrow: one SB edge cell (`--only SB --placements edge --reps 1`) and check `summary.json`
-  (`braked_by_itself`, `plan_age_ms_p50`, collision) before the full matrix; SimLingo may well not stop for the static car (that would be a finding).
-* The Orin needs `/run/user/1000/claspr_sl` populated (`runners/orin/fetch_models.sh`; tmpfs, volatile) and a first rsync of `runners/simlingo`.
-* Target-point distance (30/40 m) is a choice; sensitivity is untested.
+* No arbiter (SD) rung was added (profile row only, not in scope). Thor tier is a placeholder.
+* The clean-hand-over question is open for cloud and Orin: a variant that starts the ego at SimLingo's own speed with a real warm-up (several seconds under SimLingo control before the obstacle zone) would separate latency effects from the forced-speed transient; SB_long edge 36 mph is the only such cell, n = 3.
+* Rep counts are 3 per cell (1 for rawstale); no confidence intervals.
