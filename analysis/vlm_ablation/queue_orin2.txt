@@ -1,0 +1,8 @@
+# second pass (added after the first results: the 3B model cannot see the 15x5 px lead car at full frame)
+qwen25vl_3b|sb_decision|480000|road2x|awq
+qwen25vl_3b|sb_decision|480000|road2x|bf16
+qwen25vl_3b|sb_decision|480000|road|bf16
+qwen25vl_3b|compact|480000|road2x|bf16
+qwen25vl_3b|compact|480000|road|bf16
+qwen25vl_7b|sb_decision|480000|road2x|awq
+qwen25vl_7b|compact|480000|road2x|awq
