@@ -1,7 +1,6 @@
 # VLA track: SimLingo as an end-to-end agent in CLASPR
 
-Status at hand-over (night of 12-15 to 12-16): code, CPU tests and the resumable matrix are done; no timed run has been made
-(night rules: A6000 queue priorities 1 to 3 first). Details and decisions: `docs/simlingo_integration.md` section 17.
+Status: code, CPU tests, smoke debugging and the matrix driver are done; the 3-rep matrix was started at 22:30 (see Results). Details and decisions: `docs/simlingo_integration.md` section 17.
 
 ## What exists
 | piece | file |
@@ -24,6 +23,23 @@ Status at hand-over (night of 12-15 to 12-16): code, CPU tests and the resumable
 * SimLingo brakes by itself: no trigger, no rate-aware logic. Plan age at actuation is logged per control tick (`plan_age_ms`) and summarised (p50/p90/p99/max).
 * A6000 cells run at scheduler priority 5 (lead decision), Orin blocks take `/tmp/claspr_orin.lock` first; frames saved for rep 1 only; weights and envs on /mnt/ssd.
 * SD arbiter rung: profile row only (A6000 34.7 ms, Orin 151 ms); not added here.
+
+## Smoke findings (SB edge, rep 1) and the changes they caused
+First GPU run (lane-following route, plans used as computed, lights not touched): `end_reason stopped`, no collision, plan age p50 92-111 ms, but the
+ego weaved (steer +-1, yaw +-30 deg) from the moment SimLingo took over at the forced speed, left the lane and stopped at y of about 27, 123-137 m (bumper gap)
+BEFORE the obstacle. So "stopped" was a real standstill of the ego, but not a response to the obstacle, and `brake_received_distance_m` (150 / 200 m) was the first
+sustained brake right after the speed force (at 60 mph SimLingo brakes at once because the forced 26.8 m/s is 10 % above the speed it wants, about 16 m/s).
+Causes found and what was done (all in `runners/simlingo`, logged `[vla]`):
+1. Red lights: Town05 lights near the start were visible in the frames; SimLingo obeys them. Every traffic light is now frozen green in both clients (SB's other agents never see lights).
+2. The lane-following route turns at the T-junction at y of about 0, while the Ch3 ego drives straight along its spawn heading (steering 0) to the car. SB route is now the
+   scenario's own straight line from the spawn along the spawn heading (SC_stress keeps the leader's lane).
+3. Stale plans: with plans 90-120 ms old at 15-18 m/s the lateral controller oscillates (steer +-1) even on the straight route (run `str_nocomp`). The plan is now re-expressed in the
+   current ego frame with the ego odometry before `control_pid` (`vla_core.reproject`, default on, `--no-plan-compensate` for the raw stale plan). With it the ego drives straight (small
+   transient at take-over only). Plan age is unchanged and still logged; the effect of plan staleness is therefore also measured by the comparison above (the raw-stale runs are kept in `results/VLA_dbg` and `results/VLA/_smoke1_lane_nocomp`, not in the matrix).
+4. With the stable controller SimLingo still stops at the open junction at y of about 25 (120-145 m before the obstacle) in every variant. Offline check on the saved frames: the desired speed it predicts does not depend on the
+   target-point distance (15 to 120 m) but on the image and the current speed, so this is SimLingo's own junction behaviour, not an artefact of the route input. The run ends at the first standstill.
+   Consequence: in the SB scene the obstacle is never reached; `summary.json` carries `stop_far_from_obstacle` (stop bumper gap > 50 m), `brake_far_from_obstacle` (gap at the first brake > 50 m), `first_brake_distance_m` (alias of `brake_received_distance_m`), `first_brake_gap_m`.
+   Read SB rows as "does not run into the car; stops at the junction first", not as obstacle-braking distances. This is recorded, not tuned away.
 
 ## Matrix (3 reps): `python -m analysis.run_vla_matrix` (resumable; `--list` shows what is left)
 | scenario | cells per rep | placements |
