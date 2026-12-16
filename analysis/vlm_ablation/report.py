@@ -103,6 +103,15 @@ def main():
 
 
 
+def to_md(d):
+    def f(v):
+        if isinstance(v, float):
+            return "" if np.isnan(v) else ("%.2f" % v if abs(v) < 100 else "%.0f" % v)
+        return str(v).replace("|", "/")
+    h = "| " + " | ".join(d.columns) + " |\n|" + "|".join("---" for _ in d.columns) + "|\n"
+    return h + "\n".join("| " + " | ".join(f(v) for v in r) + " |" for r in d.itertuples(index=False)) + "\n"
+
+
 def md_tables(D):
     """Compact markdown per mode (key columns only; full columns in vlm_ablation.csv)."""
     out = []
@@ -120,7 +129,7 @@ def md_tables(D):
             if not len(d):
                 continue
             cols = base + [c for c in keys[m]]
-            out.append("\n### %s, tier %s\n\n" % (m, tier) + d[cols].to_markdown(index=False, floatfmt=".2f") + "\n")
+            out.append("\n### %s, tier %s\n\n" % (m, tier) + to_md(d[cols]) + "\n")
     return "".join(out)
 
 
