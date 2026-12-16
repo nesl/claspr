@@ -174,3 +174,12 @@ def test_loop_with_condition_on_kinematic_env(tmp_path, name):
         assert s["fog_max_density"] == 60.0 and "cruise" in s["fog_by_stage"]
     else:
         assert s["load_start_stage"] == "cruise" and s["load_stop_stage"] == "wait"
+
+
+def test_cond_preset_keys_and_plan():
+    import yaml
+    from runners.sd.run_sweep import plan
+    pre = yaml.safe_load(open(os.path.join(ROOT, "configs", "sd_final_friday_cond.yaml")))
+    assert set(pre["nets"].split(",")) == set(C.NAMES)
+    ep = plan(pre["policies"].split(","), [48.0, 50.0], pre["nets"].split(","), 1, reuse=False)
+    assert len(ep) == 5 * 2 * 2 and len({e[2] for e in ep}) == 2
