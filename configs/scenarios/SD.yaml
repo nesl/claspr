@@ -204,13 +204,13 @@ screen:                        # best_single_static selection (runners/sd/screen
   infra:                       # merged into timed.live / timed.table with --extra-infra (screen, and a sweep that uses best_single_static)
     live:
       edge_servers: {gdino_tiny: 10714}
-      python: {gdino_tiny: ~/miniconda3/envs/claspr-core/bin/python}
+      python: {gdino_tiny: ~/miniconda3/envs/claspr-vlm/bin/python}
       placements: {cloud: {emulate_net: public_cloud}}
-      orin_services: {yolo11m: [yolo11m_trt, 10500], yolo11n: [yolo11n_trt, 10501]}
+      orin_services: {yolo11m: [yolo11m_trt, 10500]}      # yolo11n_trt service (10501) is not provisioned on the Orin: not offered
     table:
       placements:
         cloud: {link: remote, cost_factor: 1.5, enabled: true, source: a6000, rtt_p90_ms: 186.5}   # public_cloud trace p50/p90 = 120.9/186.5 ms
-      placement_rungs: {device_orin: [yolo11m, yolo11n], edge_a6000: [yolo11m, yolo11x, yoloworld, gdino_tiny], cloud: [yolo11m, yolo11x, yoloworld]}
+      placement_rungs: {device_orin: [yolo11m], edge_a6000: [yolo11m, yolo11x, yoloworld, gdino_tiny], cloud: [yolo11m, yolo11x, yoloworld]}
       rung_allow:
         FOLLOW: [yolo11m, yolo11x, yoloworld, gdino_tiny, yolo11n]
         EMERGENCY: [yolo11m, yolo11x, yoloworld, gdino_tiny, yolo11n]

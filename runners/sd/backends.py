@@ -257,7 +257,10 @@ class TcpBackend(Backend):
     def begin_load(self, now):
         t0 = time.time()
         self.t_load0 = now
-        s = socket.create_connection((self.host, self.port), timeout=self.connect_timeout)
+        try:
+            s = socket.create_connection((self.host, self.port), timeout=self.connect_timeout)
+        except OSError as e:
+            raise OSError("%s: cannot connect to %s:%s (%s)" % (self.name, self.host, self.port, e))
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         s.settimeout(self.io_timeout)
         self.sock = s

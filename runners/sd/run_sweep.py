@@ -155,8 +155,11 @@ def main(argv=None):
                             restart_carla(a.carla_port)
                     m, rid = run_episode(cfg, args, trace, batch, idx, pol, rep, net=net, tag=tag)
                     m["reveal_gap_m"] = gap
+                    from runners.sd.run_batch import add_orin_energy
+                    add_orin_energy(os.path.join(batch, rid), m)
                     summary.append(m)
-                    fields = fields or (["policy", "rep", "net", "reveal_gap_m", "run_id"] + [k for k in m if k not in ("policy", "rep", "net", "reveal_gap_m", "run_id")])
+                    fields = fields or ["policy", "rep", "net", "reveal_gap_m", "run_id"]
+                    fields = fields + [k for k in m if k not in fields]          # later episodes may add columns (Orin energy)
                     with open(sp, "w", newline="") as fh:
                         w = csv.DictWriter(fh, fields, extrasaction="ignore")
                         w.writeheader()

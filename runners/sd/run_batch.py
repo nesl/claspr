@@ -114,9 +114,14 @@ def start_edge_servers(live, out_root):
     t0 = time.time()
     while time.time() - t0 < 600 and not all(os.path.exists(r) for r in ready):
         if any(p.poll() is not None for p in procs):
+            for p in procs:
+                if p.poll() is None:
+                    p.terminate()           # do not leave the healthy servers holding their ports
             raise SystemExit("an edge server exited early, see %s/servers/*/server.log" % out_root)
         time.sleep(1.0)
     if not all(os.path.exists(r) for r in ready):
+        for p in procs:
+            p.terminate()
         raise SystemExit("edge servers not ready")
     return procs
 
@@ -351,6 +356,19 @@ def extra_metrics(out, res, rows):
         e = orin_energy.episode_energy(tp, min(w), max(w)) if w else None
         if e:
             m.update(e)
+    return m
+
+
+def add_orin_energy(out, m):
+    """The tegra copy arrives after the Orin service stops (after run_episode returned its metrics): add the energy columns afterwards."""
+    from runners.sd import orin_energy
+    tp, ap_ = os.path.join(out, "orin_server.tegra"), os.path.join(out, "arbiter_ticks.csv")
+    if "orin_energy_j" in m or not (os.path.exists(tp) and os.path.exists(ap_)):
+        return m
+    w = [float(r["wall_time"]) for r in csv.DictReader(open(ap_)) if r.get("wall_time") not in (None, "")]
+    e = orin_energy.episode_energy(tp, min(w), max(w)) if w else None
+    if e:
+        m.update(e)
     return m
 
 
