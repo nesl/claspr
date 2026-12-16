@@ -9,7 +9,7 @@ MATRICES = [
     ("SD reveal-gap sweep", [f"{W}/sd/results/SD/sweep_*/SD_*/events.json"], 176),
     ("SC_stress", [f"{W}/cc/results/SC/st_*/events.json"], 45),
     ("Qwen2.5-VL-7B decision (SB)", [f"{W}/sb/results/SB/*qwen7b_dec*/summary.json"], 60),
-    ("rate5 (SB)", [f"{W}/sb/results/SB/*_rate/summary.json"], 120),
+    ("rate5 (SB, A6000 prio 6)", [f"{W}/sb/results/SB/*_rate/summary.json"], 120),
 ]
 TRACKS = [
     ("cc (Class C / SC_stress)", "cc_report.md", "cc"),
@@ -41,9 +41,9 @@ def extra_progress():
     vlm = U.find("vlm_ablation.csv")
     rows.append(("VLM ablation cells (rows in vlm_ablation.csv)", len(U.read_csv(vlm)) if vlm else 0))
     vla = sum(len(glob.glob(p)) for p in [f"{W}/*/results/VLA/*/summary.json", f"{W}/*/results/VLA/*/events.json"])
-    rows.append(("VLA matrix runs (results/VLA/*)", vla))
+    rows.append(("VLA matrix runs (A6000 prio 5; results/VLA/*)", vla))
     ep = sum(len(glob.glob(p)) for p in [f"{W}/*/results/WAM/*/*.json", f"{W}/*/results/Epona/*/*.json"])
-    rows.append(("Epona result blocks (results/WAM or Epona)", ep))
+    rows.append(("Epona result blocks (A6000 prio 4; results/WAM or Epona)", ep))
     return rows
 
 
@@ -52,12 +52,16 @@ def night_lines(tag):
 
 
 def build():
-    out = ["| matrix | done / total | state |", "|---|---|---|"]
+    out = ["A6000 priority after SD(1), SC_stress(2), Qwen7B(3): 4 Epona, 5 VLA, 6 rate5, 7 everything else (incl. vlm A6000 cells).", "",
+           "| matrix | done / total | state |", "|---|---|---|"]
+    ex = extra_progress()
+    for name, k in (ex[2], ex[1]):
+        out.append(f"| {name} | {k} | {'PARTIAL' if k else 'NOT STARTED'} |")
     for name, globs, total in MATRICES:
         k = count(globs)
         out.append(f"| {name} | {k} / {total} | {state(k, total)} |")
-    for name, k in extra_progress():
-        out.append(f"| {name} | {k} | {'PARTIAL' if k else 'NOT STARTED'} |")
+    name, k = ex[0]
+    out.append(f"| {name} (prio 7) | {k} | {'PARTIAL' if k else 'NOT STARTED'} |")
     qp = os.path.join(U.ROOT, "results/summaries/queue_status.md")
     q = U.read(qp)
     if q:

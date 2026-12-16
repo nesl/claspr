@@ -33,6 +33,7 @@ TABLES = [
 ]
 LAYOUT = [
     ("1. Status per track", [("", "sec_status")]),
+    ("1b. What changed in the taxonomy", [("", "sec_taxonomy")]),
     ("2. Tables", TABLES),
     ("3. Decisions made tonight", [("", "sec_decisions")]),
     ("4. Anomalies", [("", "sec_anomalies")]),

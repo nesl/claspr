@@ -41,6 +41,7 @@ def build(with_tests=True):
     lines = [
         f"State at {time.strftime('%Y-%m-%d %H:%M')} PST (live at build time).",
         "",
+        f"- **Free disk**: `/` {_df('/')}, `/mnt/ssd` {_df('/mnt/ssd')} (floor 40 GB on `/`).",
         f"- Disk `/`: {_df('/')} (floor 40 GB). `/mnt/ssd`: {_df('/mnt/ssd')}.",
         "- GPUs (idx, name, util %, mem used, mem total, temp):",
     ]
