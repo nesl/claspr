@@ -53,6 +53,11 @@ def ensure_carla(port, restart_every=10, force=False):
     json.dump(st, open(STATE, "w"))
 
 
+def drop_carla(port):
+    """No idle resident CARLA: it renders flat out (-benchmark) and loads GPU0 for other agents' timed work."""
+    subprocess.run(["docker", "rm", "-f", "claspr-carla-%d" % port], capture_output=True)
+
+
 def exec_one(cfg_path):
     cfg = json.load(open(cfg_path))
     ensure_carla(cfg["carla_port"], force=cfg.get("force_restart", False))
@@ -110,6 +115,7 @@ def main():
                 pick = c
                 break
         if pick is None:                      # only A6000 cells left and a higher-priority driver is alive: wait
+            drop_carla(base.get("carla_port", 2300))
             time.sleep(30)
             continue
         pending.remove(pick)
@@ -129,6 +135,7 @@ def main():
                 rc = r.returncode
             except subprocess.TimeoutExpired:
                 rc = -9
+            drop_carla(cfg.get("carla_port", 2300))
             ev = os.path.join(cfg["out_dir"], "events.json")
             ok = rc == 0 and os.path.exists(os.path.join(cfg["out_dir"], "run_meta.json"))
             log("%s attempt %d rc=%s ok=%s wall=%.0fs" % (cfg["run_id"], attempt, rc, ok, time.time() - t0))
