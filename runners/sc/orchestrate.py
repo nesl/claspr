@@ -77,6 +77,7 @@ def main():
     ap.add_argument("--exec-one")
     ap.add_argument("--stop-after", default="07:30")
     ap.add_argument("--stop-at", default=None)     # "YYYY-MM-DD HH:MM": no new run starts after this (overrides --stop-after)
+    ap.add_argument("--gap-s", type=float, default=0.0)   # idle gap between consecutive runs (day-3 rule: 60 s), locks are not held
     a = ap.parse_args()
     if a.exec_one:
         sys.exit(exec_one(a.exec_one))
@@ -144,6 +145,7 @@ def main():
             cfg["force_restart"] = True
         if not ok:
             log("FAILED after 3 attempts: %s (skipped)" % cfg["run_id"])
+        time.sleep(a.gap_s)
 
 
 if __name__ == "__main__":
