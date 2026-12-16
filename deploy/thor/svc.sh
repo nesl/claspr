@@ -24,6 +24,8 @@ gdino_base        10606  Grounding DINO base (HF)
 qwen3b_decision   10607  Qwen2.5-VL-3B decision (vLLM)
 qwen7b_decision   10608  Qwen2.5-VL-7B decision (vLLM)
 simlingo_action   10609  SimLingo action-only, merged LoRA + sdpa (saved inputs)
+yolo11m_pt16      10610  YOLO11m PyTorch fp16 (no engine needed; fallback / smoke tests)
+yolo11m_pt32      10611  YOLO11m PyTorch fp32
 "
 port_of() { echo "$RUNGS" | awk -v r="$1" '$1==r{print $2}'; }
 listening() { ss -ltn 2>/dev/null | awk -v p=":$1" '$4 ~ p"$" {f=1} END{exit !f}'; }
