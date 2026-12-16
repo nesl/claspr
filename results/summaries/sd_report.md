@@ -140,3 +140,61 @@ Copied results/SD/orin_tegra/run_*/server.tegra (read-only scp from nesl@172.17.
 | near-critical, 5g | arbiter | 3322, 3323, 3309 | 5193, 5198, 5145 | about 1595 |
 
 The baseline-scene arbiter and static_phase episodes never used the Orin (no samples). Always-device draws about 3.6 W board and 6.7 W GPU+SoC (the GPU+SoC rail reading is the larger of the two, so the rails are not additive); the arbiter, which used the Orin in EMERGENCY only, draws about 0.3 W board and 1.5 W GPU+SoC less. Caveats: this is a whole-episode window mean (it includes the idle service while the service stays loaded), the Orin service was also idle between episodes, and the idle baseline of the service was not measured, so these are proxies for relative energy, not absolute inference energy.
+
+## Reveal-gap sweep (night task B): final
+
+Sweep dir results/SD/sweep_1215_145954 (176 new episodes, trigger time_window_rate, JPEG framing, A6000 scheduler priority 1, Orin lock per Orin episode, edge servers resident, Orin service started per Orin episode), 14:59 to 20:17 on 12-15, plus the 24 reused 50 m episodes of the near-critical batches (old `arbiter` = `arbiter_v0`, same code, trigger time_window W=0.5 s; reps 1-3 of arbiter_v0, always_edge, always_device, static_phase were NOT rerun, reps 4-5 were run new). Cells: reveal gap 45/50/55/60 m x wifi/5g x 5 policies x 5 reps = 200 episodes, all 200 complete. Figure: results/summaries/sd_sweep_collision.png (collision probability vs reveal gap, wifi and 5g panels, Wilson 95% bars). Table below from `python -m runners.sd.sweep_report` (columns trimmed: min gap mean, EMERGENCY deadline-miss, switch ms; min TTC / impact speed are in the full output).
+
+Pooled collisions over the four gaps (k of 20): wifi arbiter 8, arbiter_v0 7, always_edge 4, always_device 9, static_phase 6; 5g arbiter 11, arbiter_v0 9, always_edge 5, always_device 7, static_phase 8.
+
+| net | policy | gap m | n | collisions | P(coll) | Wilson 95% | mean min gap m | switch ms | EMERG rung |
+|---|---|---|---|---|---|---|---|---|---|
+| 5g | arbiter | 45 | 5 | 5 | 1.00 | 0.57-1.00 | -0.09 | 4.00 | yolo11m@device_orin |
+| 5g | arbiter | 50 | 5 | 4 | 0.80 | 0.38-0.96 | 0.60 | 4.80 | yolo11m@device_orin |
+| 5g | arbiter | 55 | 5 | 2 | 0.40 | 0.12-0.77 | 2.20 | 4.00 | yolo11m@device_orin |
+| 5g | arbiter | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 8.55 | 4.80 | yolo11m@device_orin |
+| 5g | arbiter_v0 | 45 | 5 | 5 | 1.00 | 0.57-1.00 | -0.12 | 4.00 | yolo11m@device_orin |
+| 5g | arbiter_v0 | 50 | 5 | 4 | 0.80 | 0.38-0.96 | -0.03 | 4.00 | yolo11m@device_orin |
+| 5g | arbiter_v0 | 55 | 5 | 0 | 0.00 | 0.00-0.43 | 2.54 | 4.80 | yolo11m@device_orin |
+| 5g | arbiter_v0 | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 5.56 | 267.78 | yolo11m@device_orin |
+| 5g | always_edge | 45 | 5 | 4 | 0.80 | 0.38-0.96 | -0.06 | 0.00 | yolo11x@edge_a6000 |
+| 5g | always_edge | 50 | 5 | 1 | 0.20 | 0.04-0.62 | 1.10 | 0.00 | yolo11x@edge_a6000 |
+| 5g | always_edge | 55 | 5 | 0 | 0.00 | 0.00-0.43 | 4.30 | 0.00 | yolo11x@edge_a6000 |
+| 5g | always_edge | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 6.66 | 0.00 | yolo11x@edge_a6000 |
+| 5g | always_device | 45 | 5 | 5 | 1.00 | 0.57-1.00 | -0.07 | 0.00 | yolo11m@device_orin |
+| 5g | always_device | 50 | 5 | 2 | 0.40 | 0.12-0.77 | 0.08 | 0.00 | yolo11m@device_orin |
+| 5g | always_device | 55 | 5 | 0 | 0.00 | 0.00-0.43 | 5.35 | 0.00 | yolo11m@device_orin |
+| 5g | always_device | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 10.95 | 0.00 | yolo11m@device_orin |
+| 5g | static_phase | 45 | 5 | 4 | 0.80 | 0.38-0.96 | -0.09 | 2944.43 | yoloworld@edge_a6000 |
+| 5g | static_phase | 50 | 5 | 3 | 0.60 | 0.23-0.88 | 0.32 | 2929.81 | yoloworld@edge_a6000 |
+| 5g | static_phase | 55 | 5 | 1 | 0.20 | 0.04-0.62 | 3.43 | 2617.46 | yoloworld@edge_a6000 |
+| 5g | static_phase | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 8.72 | 3517.60 | yoloworld@edge_a6000 |
+| wifi | arbiter | 45 | 5 | 5 | 1.00 | 0.57-1.00 | -0.09 | 4.00 | yolo11m@device_orin |
+| wifi | arbiter | 50 | 5 | 3 | 0.60 | 0.23-0.88 | 0.11 | 4.00 | yolo11m@device_orin |
+| wifi | arbiter | 55 | 5 | 0 | 0.00 | 0.00-0.43 | 3.64 | 4.00 | yolo11m@device_orin |
+| wifi | arbiter | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 9.94 | 4.00 | yolo11m@device_orin |
+| wifi | arbiter_v0 | 45 | 5 | 5 | 1.00 | 0.57-1.00 | -0.12 | 4.00 | yolo11m@device_orin |
+| wifi | arbiter_v0 | 50 | 5 | 2 | 0.40 | 0.12-0.77 | 1.59 | 4.00 | yolo11m@device_orin |
+| wifi | arbiter_v0 | 55 | 5 | 0 | 0.00 | 0.00-0.43 | 5.18 | 6.00 | yolo11m@device_orin |
+| wifi | arbiter_v0 | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 10.30 | 6.00 | yolo11m@device_orin |
+| wifi | always_edge | 45 | 5 | 4 | 0.80 | 0.38-0.96 | -0.03 | 0.00 | yolo11x@edge_a6000 |
+| wifi | always_edge | 50 | 5 | 0 | 0.00 | 0.00-0.43 | 2.66 | 0.00 | yolo11x@edge_a6000 |
+| wifi | always_edge | 55 | 5 | 0 | 0.00 | 0.00-0.43 | 6.26 | 0.00 | yolo11x@edge_a6000 |
+| wifi | always_edge | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 11.70 | 0.00 | yolo11x@edge_a6000 |
+| wifi | always_device | 45 | 5 | 5 | 1.00 | 0.57-1.00 | -0.09 | 0.00 | yolo11m@device_orin |
+| wifi | always_device | 50 | 5 | 4 | 0.80 | 0.38-0.96 | 0.01 | 0.00 | yolo11m@device_orin |
+| wifi | always_device | 55 | 5 | 0 | 0.00 | 0.00-0.43 | 3.19 | 0.00 | yolo11m@device_orin |
+| wifi | always_device | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 11.68 | 0.00 | yolo11m@device_orin |
+| wifi | static_phase | 45 | 5 | 5 | 1.00 | 0.57-1.00 | -0.11 | 3517.60 | yoloworld@edge_a6000 |
+| wifi | static_phase | 50 | 5 | 1 | 0.20 | 0.04-0.62 | 0.85 | 3517.60 | yoloworld@edge_a6000 |
+| wifi | static_phase | 55 | 5 | 0 | 0.00 | 0.00-0.43 | 7.23 | 3517.60 | yoloworld@edge_a6000 |
+| wifi | static_phase | 60 | 5 | 0 | 0.00 | 0.00-0.43 | 9.47 | 3517.60 | yoloworld@edge_a6000 |
+
+Findings (n=5 per cell, Wilson intervals are wide: 0/5 is 0 to 0.43, 5/5 is 0.57 to 1.00):
+- The reveal gap controls the outcome for every policy: all collide at 45 m (0.8 to 1.0), almost none at 60 m. The transition region is 50 to 55 m.
+- The best performer is always_edge (yolo11x on the edge): fewest pooled collisions on both networks (4/20 wifi, 5/20 5g) and 0/5 at 50 m on wifi. Neither arbiter beats it. The Orin-based choices (always_device, and both arbiter variants in EMERGENCY) collide more at 50 m on wifi (always_device 4/5, arbiter 3/5).
+- `arbiter` (expected time-to-brake rule) and `arbiter_v0` choose the same EMERGENCY rung in practice (yolo11m@device_orin: the deadline is clipped to its 40 ms minimum so only the Orin choice is feasible), so their difference is noise (7 to 11 collisions of 20 within overlapping intervals). The new rule had no effect on this scene.
+- The EMERGENCY deadline-miss rate is 0.35 to 0.76 for every policy and falls with the gap; it does not separate policies. static_phase pays 2.6 to 3.5 s of switch time (no prewarm), the arbiters 4 to 6 ms (one run 268 ms).
+- Why the edge wins: yolo11x on the A6000 gives the earliest, most reliable positive detections; the Orin's 31 ms service time is shorter, but the trigger needs two positives and the edge rung hits at larger range (higher per-frame hit rate) so the brake comes earlier despite the RTT. This is consistent with the high-q term in the rule and suggests the arbiter's EMERGENCY choice should weight per-frame hit rate at range more than the r50-based equal-reliability assumption used here.
+
+Caveats: 5 reps per cell; the reused 50 m episodes used the time_window trigger; the sweep crashed 18 times on CARLA client aborts (exit 134) and an Orin-service port race, all handled by a watchdog and resume, with the failed episode rerun from scratch (no partial episode is in summary.csv); 5g only affects edge placements (the Orin path has no emulated network), so arbiter/always_device results are nearly network-independent apart from noise; the spawn-based reveal is not a physical occlusion.
