@@ -44,7 +44,7 @@ Report headers are the first heading of each report file; a report may predate t
 
 ## 2. Tables
 
-### Step-response and SD reveal-gap sweep
+### SD reveal-gap sweep
 
 ## SD reveal-gap sweep (arbiter vs fixed placements)
 
@@ -467,10 +467,13 @@ _Epona (wam_report.md absent): not run yet (no data found at build time)._
 **[repB]** (1)
 - 18:59 sections read newest copy of each summary CSV across worktrees (MR_DIRS override); Qwen7B cells computed straight from SB run dirs label qwen7b_dec; power above idle uses idle sum 9.61 W; SD energy proxy = W-above-idle x tegrastats samples. Run: bash analysis/morning_report/build_all_B.sh
 
+**[repC]** (1)
+- 18:59 assembly in analysis/morning_report/build.py (sections sec_*.py, util_c.py); tolerates missing/failing sections; draft -> results/summaries/morning_report_2026-12-16.md; night window = log lines since 17:00 (rollover unwrapped)
+
 **[thor]** (1)
 - 17:34 Thor kit reuses runners/orin/service.py via deploy/thor/backends.py (patches make_backend) instead of copying; 960 (544x960) engine canonical; SimLingo served from saved dumps like the Orin bench
 
-Total 3 decisions from 3 tags. Full text: `docs/internal/overnight_log.md` (gitignored).
+Total 4 decisions from 4 tags. Full text: `docs/internal/overnight_log.md` (gitignored).
 
 ## 4. Anomalies
 
@@ -523,16 +526,16 @@ Closed since day 2 (decided by you or done tonight): controller fallback (coast-
 
 State at 2026-12-15 18:59 PST (live at build time).
 
-- Disk `/`: 62G free of 3.7T (99% used) (floor 40 GB). `/mnt/ssd`: 1.7T free of 3.6T (51% used).
+- Disk `/`: 63G free of 3.7T (99% used) (floor 40 GB). `/mnt/ssd`: 1.7T free of 3.6T (51% used).
 - GPUs (idx, name, util %, mem used, mem total, temp):
-  - 0, NVIDIA GeForce RTX 3090 Ti, 91 %, 6094 MiB, 24564 MiB, 62
-  - 1, NVIDIA RTX A6000, 0 %, 7689 MiB, 49140 MiB, 70
+  - 0, NVIDIA GeForce RTX 3090 Ti, 82 %, 6094 MiB, 24564 MiB, 62
+  - 1, NVIDIA RTX A6000, 0 %, 7689 MiB, 49140 MiB, 66
 - Docker containers: claspr-carla-2600 (Up 16 minutes), pylot2 (Up 6 weeks)
 - A6000 lock holder: 2408855: /home/pragya/miniconda3/envs/claspr-core/bin/python -m runners.a6000_sched --prio 3 -- /ho; 2481986: /home/pragya/miniconda3/envs/claspr-core/bin/python -m runners.a6000_sched --prio 1 -- bas; scheduler queue: 3-0001797382246736-2408855
 - Orin lock holder: 2474287: /home/pragya/miniconda3/envs/claspr-core/bin/python -u -m runners.sd.run_sweep --live --re
 - Tracked `__pycache__` files on main: 0
-- Git worktrees: 14 (`git worktree list`); main HEAD: 5f54300 Queue status 18:13
-- Test suite (collect only): 134 tests collected in 0.40s
+- Git worktrees: 14 (`git worktree list`); main HEAD: a286ea7 Reorder A6000 priorities 4-7
+- Test suite (collect only): 134 tests collected in 0.42s
 - Orin: root disk 2 to 3 GB free as of the last check (not re-queried here: the Orin is only touched under its lock).
 
 ## 7. Kits status (Thor, H100)
