@@ -26,6 +26,7 @@ TABLES = [
     ("SD reveal-gap sweep", "sec_sd"),
     ("SD empirical analysis", "sec_sd_analysis"),
     ("SC_stress", "sec_stress"),
+    ("SC_harsh", "sec_harsh"),
     ("Controller v3 / v4", "sec_controller"),
     ("Class A (incl. device tier)", "sec_classa"),
     ("Orin power", "sec_orin_power"),

@@ -68,7 +68,7 @@ def exec_one(cfg_path):
 
 def log(msg):
     with open("/home/pragya/claspr/docs/internal/overnight_log.md", "a") as f:
-        f.write("%s  [cc]  %s\n" % (datetime.datetime.now().strftime("%H:%M"), msg))
+        f.write("%s  [%s]  %s\n" % (datetime.datetime.now().strftime("%H:%M"), os.environ.get("CLASPR_AGENT_TAG", "cc"), msg))
 
 
 def main():
