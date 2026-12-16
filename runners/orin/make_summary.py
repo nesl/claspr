@@ -3,6 +3,7 @@
 import json, os
 import numpy as np
 import pandas as pd
+from runners.paths import RESULTS
 
 R = "results"
 orin = pd.read_csv(f"{R}/orin_an/profiling_rungs.csv")
