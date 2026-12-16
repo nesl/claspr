@@ -11,7 +11,7 @@ SNAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plan_snapshot_2
 def parse(text):
     ents = []
     for l in (text or "").splitlines():
-        m = re.match(r"^(D-(\d+))\s*\|(.*)", l)
+        m = re.match(r"^\|?\s*(D-(\d+))\s*\|(.*?)\|?\s*$", l)
         if m:
             c = [x.strip() for x in m.group(3).split("|")]
             ents.append((int(m.group(2)), m.group(1), c))
