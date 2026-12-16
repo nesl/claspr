@@ -35,6 +35,8 @@ def run_rows(sc_res, pattern):
     from analysis.sc2_postprocess import summarize
     out = []
     for rd in sorted(glob.glob(os.path.join(sc_res, pattern))):
+        if os.path.exists(os.path.join(rd, "suspect_orin_0944")):
+            continue
         try:
             if not (os.path.exists(os.path.join(rd, "run_meta.json")) and os.path.exists(os.path.join(rd, "ticks.csv"))):
                 continue
@@ -74,6 +76,10 @@ def build(sc_res=SC_RES, stress_res=STRESS_RES, runs=None, stress_runs=None):
     return build_full(sc_res, stress_res, runs, stress_runs)[0]
 
 
+def suspects(sc_res):
+    return [os.path.basename(os.path.dirname(f)) for f in sorted(glob.glob(os.path.join(sc_res, "sh_*", "suspect_orin_0944")))]
+
+
 def build_full(sc_res=SC_RES, stress_res=STRESS_RES, runs=None, stress_runs=None):
     runs = run_rows(sc_res, "sh_*") if runs is None else runs
     st = cells(run_rows(stress_res, "st_*") if stress_runs is None else stress_runs)
@@ -82,8 +88,9 @@ def build_full(sc_res=SC_RES, stress_res=STRESS_RES, runs=None, stress_runs=None
          "Scenario `configs/scenarios/SC_harsh.yaml`: leader starts 15 m ahead (stress: 30 m), ego headway law d0 7.5 m + 0.75 s * v (stress: 15 m + 1.5 s * v), leader hard brake 10 -> 0 m/s at -9 m/s^2 (stress: -6). "
          "Rest identical (profile, PID + coast, remote detector rungs, networks on the detector link). In SC_stress no cell collided and min gap was about 17 m; harsh halves the margin and shortens the leader stop distance from 8.3 m to 5.6 m.\n",
          "Progress: %d runs done of %d planned; collisions = runs with bumper gap < 0 (the kinematic leader has physics off, so the ego passes through it; later phases of a collided run are not meaningful); "
+         "SUSPECT Orin runs (Orin disk/IO contention 09:31-10:15 or started after 09:44 on 12-16; excluded from the table, kept on disk, being redone): %s.\n"
          "min gap shown as mean over reps / worst rep; min TTC = lowest of the reps; brake reaction = time from leader brake start to the first ego tick with brake > 0.1 (mean).\n" % (
-             sum(c["reps"] for c in by.values()), len(RUNGS) * len(NETS) * EXPECTED_REPS)]
+             sum(c["reps"] for c in by.values()), len(RUNGS) * len(NETS) * EXPECTED_REPS, ", ".join(suspects(sc_res)) or "none")]
     t = []
     for rg in RUNGS:
         for net in NETS:

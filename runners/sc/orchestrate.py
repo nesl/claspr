@@ -78,6 +78,7 @@ def main():
     ap.add_argument("--stop-after", default="07:30")
     ap.add_argument("--stop-at", default=None)     # "YYYY-MM-DD HH:MM": no new run starts after this (overrides --stop-after)
     ap.add_argument("--gap-s", type=float, default=0.0)   # idle gap between consecutive runs (day-3 rule: 60 s), locks are not held
+    ap.add_argument("--exclude-lock", default="")   # e.g. orin: never start cells that need that lock
     a = ap.parse_args()
     if a.exec_one:
         sys.exit(exec_one(a.exec_one))
@@ -91,6 +92,8 @@ def main():
         cfg["out_dir"] = os.path.join(REPO, "results", "SC", cfg["run_id"])
         if os.path.exists(os.path.join(cfg["out_dir"], "run_meta.json")) and not cfg.get("overwrite"):
             print("skip existing", cfg["run_id"])
+            continue
+        if a.exclude_lock and a.exclude_lock in cfg.get("locks", ["a6000"]):
             continue
         pending.append(cfg)
 
