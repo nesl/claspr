@@ -1,0 +1,15 @@
+# extras once the main queues are done: Qwen3-VL-2B grounding + ROI, small-model numeric modes, 7B AWQ sweeps
+qwen3vl_2b|compact|480000|none|bf16
+qwen3vl_2b|sb_decision|480000|road2x|bf16
+qwen3vl_2b|compact|480000|road2x|bf16
+qwen3vl_2b|sc_decision|240000|none|bf16
+smolvlm_256m|sc_perception|480000|none|bf16
+smolvlm_256m|sa_perception|480000|none|bf16
+smolvlm_256m|sc_decision|480000|none|bf16
+internvl|sc_decision|480000|none|bf16
+internvl|sa_perception|480000|none|bf16
+qwen25vl_7b|sb_decision|240000|none|awq
+qwen25vl_7b|compact|240000|none|awq
+qwen25vl_3b|sa_perception|240000|none|awq
+qwen25vl_3b|sc_decision|240000|none|awq
+qwen3vl_2b|full|480000|none|bf16
