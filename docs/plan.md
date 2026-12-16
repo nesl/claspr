@@ -15,13 +15,13 @@ C3 Loop-phase-aware arbiter: switches rung and tier as the task changes phase an
 | E1 | Profiling: Thor | kit ready (deploy/thor, never run on a Thor); needs access (Dec 16) |
 | E1 | Profiling: H100 | kit ready (deploy/h100/run_all.sh, never run); needs rental |
 | E2 | Class A: cloud/edge/device(Orin) | done (device YOLO11m and YOLO11n, 5 reps); add Thor/H100 |
-| E2 | Class B DNN screen + SB_long + FM rungs (dnn_era, rate-aware) | done; rate5 running overnight (paper-core cells first) |
-| E2 | Class B Qwen7B decision (60 runs) | done (to summarise in morning report) |
+| E2 | Class B DNN screen + SB_long + FM rungs (dnn_era, rate-aware) | done (rate5 120/120, n=5 per cell) |
+| E2 | Class B Qwen7B decision (60 runs) | done (60/60, summarised in morning report) |
 | E2 | Class C v3 real Orin (72 runs) + dropout sweep | done |
-| E2 | SC_stress (45 runs) | done (to summarise in morning report) |
-| E3 | VLM efficiency ablation (size, short constrained outputs, image tokens, AWQ) | Orin blocks running; A6000 cells next |
-| E3 | VLA SimLingo in SB/SC (all tiers) | implemented; first SB edge smoke cell ran (metrics under check); full matrix queued |
-| E4 | WAM Epona open-loop delay test vs SimLingo | Epona installed, latency measured, delay test done (one scene); SimLingo contrast not done |
+| E2 | SC_stress (45 runs) | done (45/45, summarised in morning report) |
+| E3 | VLM efficiency ablation (size, short constrained outputs, image tokens, AWQ) | Orin done (~75 cells); A6000 20/63 cells, 43 left; 3 variants proposed, need user choice |
+| E3 | VLA SimLingo in SB/SC (all tiers) | done: 78 matrix runs + 9 own-drive runs, 0 failed; edge only usable tier; 5g own-drive not run |
+| E4 | WAM Epona open-loop delay test vs SimLingo | unchanged: Epona latency + delay test done (one scene, no support for delay tolerance); SimLingo contrast not done |
 | E5 | Arbiter v0 sweep (176 eps) | done: always_edge best; arbiter does not win |
 | E5 | Arbiter v1: empirical decision table, best_single_static, condition-schedule episodes, oracle + rule-filled variants | partly built: empirical table + arbiter_emp, best_single_static, dynamic network, Friday preset (sd2); oracle, rule-filled, fog/edge-contention schedules not built; final sweep Dec 18 night |
 | E6 | Alpamayo/AlpaSim | optional, H100 only |
