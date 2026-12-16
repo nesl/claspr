@@ -454,7 +454,7 @@ Files: `runners/simlingo/server.py` (model server), `client_vla.py` (VLALink = p
 `VLASBClient` subclasses `runners.client.SBClient` and reuses its scene, collision sensor, footprint test and bumper gap unchanged;
 `VLASCClient` for SC_stress), `vla_core.py` (controller, route targets, prompt, metrics; CPU testable), `run_vla.py` (one run),
 `orin_server.sh` (server on the Orin), `smoke_client.py`, `analysis/run_vla_matrix.py` (resumable matrix), tests `tests/test_vla.py`,
-`tests/test_vla_prep_cpu.py`. Tier entries `device_orin_simlingo` (172.17.13.100:10650, torch 2.11 venv, merged LoRA + sdpa, no compile) and the
+`tests/test_vla_prep_cpu.py`. Tier entries `device_orin_simlingo` ($ORIN_HOST:10650, torch 2.11 venv, merged LoRA + sdpa, no compile) and the
 placeholder `device_thor_simlingo` (port 10609 as the Thor service) are in `configs/tiers.yaml`.
 
 ### Server
@@ -501,5 +501,5 @@ controllers, not a tracking objective.
 
 ### Placements
 edge = server on the A6000 (CUDA_VISIBLE_DEVICES=1) without delay; cloud = the same server behind the delay line (`configs/network.yaml` wifi or 5g, RTT/2 per
-direction, as in the SB cloud rungs); Orin = `orin_server.sh start` on 172.17.13.100 (port 10650, `~/claspr/state/simlingo`, tmpfs inputs of `runners/orin`),
+direction, as in the SB cloud rungs); Orin = `orin_server.sh start` on $ORIN_HOST (port 10650, `~/claspr/state/simlingo`, tmpfs inputs of `runners/orin`),
 JPEG over the LAN; Thor = same script when a Thor exists (tier placeholder). SD arbiter rung: only a profile row (`simlingo_action`: 34.7 ms A6000, 151 ms Orin).

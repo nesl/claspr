@@ -25,6 +25,7 @@ from runners.sd.driver import KinEnv, bumper_gap
 from runners.sd.loop import run_loop
 from runners.sd.metrics import episode_metrics
 from runners.sd.policies import make_policy, uses_orin
+from runners.paths import ORIN_HOST, ORIN_USER
 from runners.sd.resources import collect, write as write_resources
 from runners.trigger import Trigger
 
@@ -135,7 +136,7 @@ def cfg_reveal(cfg):
             return p_["obstacle"].get("reveal_gap_m")
 
 
-ORIN_SSH = ["ssh", "-o", "BatchMode=yes", "nesl@%s"]
+ORIN_SSH = ["ssh", "-o", "BatchMode=yes", ORIN_USER + "@%s"]
 ORIN_SVC = "bash ~/claspr/repo/runners/orin/svc.sh "
 
 
@@ -193,7 +194,7 @@ def fetch_tegra(host, svc, dest_dir):
         ssh = [x % host if "%s" in x else x for x in ORIN_SSH]
         run = subprocess.check_output(ssh + ["cat ~/claspr/state/%s/current_run" % svc], text=True, timeout=30).strip()
         os.makedirs(dest_dir, exist_ok=True)
-        subprocess.check_call(["scp", "-q", "-o", "BatchMode=yes", "nesl@%s:%s/server.tegra" % (host, run),
+        subprocess.check_call(["scp", "-q", "-o", "BatchMode=yes", "%s@%s:%s/server.tegra" % (ORIN_USER, host, run),
                                os.path.join(dest_dir, "orin_server.tegra")], timeout=60)
     except Exception as e:
         print("tegra fetch failed: %r" % e, flush=True)
@@ -407,7 +408,7 @@ def main(argv=None):
     ap.add_argument("--policies", default=",".join(POLICIES))
     ap.add_argument("--carla-host", default="127.0.0.1")
     ap.add_argument("--carla-port", type=int, default=2600)
-    ap.add_argument("--orin-host", default="172.17.13.100")
+    ap.add_argument("--orin-host", default=ORIN_HOST)
     ap.add_argument("--edge-host", default=None, help="edge servers already running on this host (deploy/h100): none are started here")
     ap.add_argument("--framing", default="pickle", choices=["pickle", "jpeg"])
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))

@@ -11,8 +11,9 @@ import json
 import os
 import subprocess
 import time
+from runners.paths import LOG, ORIN_SSH
 
-O = "nesl@172.17.13.100"
+O = ORIN_SSH
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 HUB = "/mnt/ssd/claspr/claspr_hf/hub"
@@ -29,7 +30,7 @@ SET = {"sc_perception": "sc", "sc_decision": "sc", "sa_perception": "sa"}
 def log(msg):
     line = "%s  [vlm]  %s" % (time.strftime("%H:%M"), msg)
     print(line, flush=True)
-    with open("/home/pragya/claspr/docs/internal/overnight_log.md", "a") as f:
+    with open(LOG, "a") as f:
         f.write(line + "\n")
 
 

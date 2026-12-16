@@ -3,7 +3,7 @@
   python -m runners.simlingo.run_vla --scenario SB --placement edge --network none --speed-mph 40 --rep 1 --seed 1000 --carla-port 2400
   placement: edge   = server on the A6000 (CUDA_VISIBLE_DEVICES=1), no delay
              cloud  = same server, network delay line from --network (wifi | 5g), RTT/2 per direction
-             orin   = server already running on the real Orin (--server-host 172.17.13.100 --server-port 10650 --remote-logs HOST:DIR)
+             orin   = server already running on the real Orin (--server-host $ORIN_HOST --server-port 10650 --remote-logs HOST:DIR)
              thor   = same as orin with the Thor host (placeholder tier device_thor_simlingo)
   --text = commentary ablation. A running server can be reused with --no-spawn (host/port given).
 """

@@ -12,6 +12,7 @@ import sys
 import time
 
 import yaml
+from runners.paths import HF
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -132,7 +133,7 @@ def main():
     env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu),
                PYTHONPATH=ROOT)
     if is_fm:
-        env.update(PYTHONNOUSERSITE="1", HF_HOME="/home/pragya/claspr_hf", VLLM_ENABLE_V1_MULTIPROCESSING="0",
+        env.update(PYTHONNOUSERSITE="1", HF_HOME=HF, VLLM_ENABLE_V1_MULTIPROCESSING="0",
                    TOKENIZERS_PARALLELISM="false")
     ready = os.path.join(out, "server.ready")
     if os.path.exists(ready):

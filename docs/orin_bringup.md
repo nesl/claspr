@@ -1,6 +1,6 @@
 # Jetson AGX Orin bring-up for CLASPR profiling
 
-Host: `nesl@172.17.13.100` (hostname nesl-orin-3), reached with flash's `~/.ssh/id_ed25519` (key authorised by the user; no ssh config entry needed).
+Host: `$ORIN_SSH` (hostname set in `~/.claspr/env` as `ORIN_HOST`), reached with flash's `~/.ssh/id_ed25519` (key authorised by the user; no ssh config entry needed).
 The Orin is shared (other studies run there): everything of ours lives under `~/claspr`, nothing outside it was modified, no docker image or container was touched.
 
 ## Platform (recorded in every run via `power_mode.txt` and the tegrastats logs)
@@ -34,8 +34,8 @@ No jetson-containers image was pulled (a single image is 5 to 10 GB, not possibl
 
 ```
 # on flash (repo root of the worktree)
-rsync -a runners analysis nesl@172.17.13.100:claspr/repo/
-scp runners/orin/env.sh nesl@172.17.13.100:claspr/env.sh
+rsync -a runners analysis $ORIN_SSH:claspr/repo/
+scp runners/orin/env.sh $ORIN_SSH:claspr/env.sh
 # frames: rsync results/frames/SB_cloud_a6000_yolo11x_40mph_car_none_rep1_screen2/ -> ~/claspr/frames/cloud/ ; ...device_emul..._rep1_screen2 -> ~/claspr/frames/device/
 # on the Orin
 cd ~/claspr/repo
@@ -45,7 +45,7 @@ QWEN_EAGER=0 bash runners/orin/run_one.sh qwen3b_decision --warmup 5
 QWEN_EAGER=0 bash runners/orin/run_one.sh qwen3b_grounding --warmup 3 --stride 2 --lat-n 200   # 125 samples, about 45 min
 bash runners/orin/sl_run.sh base ; bash runners/orin/sl_run.sh merge_sdpa
 # back on flash
-rsync -a nesl@172.17.13.100:claspr/results/ results/orin_raw/ ; python -m analysis.profiling.analyze ... ; python -m runners.orin.make_summary
+rsync -a $ORIN_SSH:claspr/results/ results/orin_raw/ ; python -m analysis.profiling.analyze ... ; python -m runners.orin.make_summary
 ```
 
 `run_one.sh` runs `runners/orin/profile_orin.py` (a wrapper around `analysis/profiling/run_profile.py`; it only adds the TensorRT/fp16 YOLO backends and a vLLM-0.20 constructor for Qwen) with tegrastats (200 ms) and the GPU devfreq clock sampled during the run, plus a 10 s idle capture before it.
@@ -84,7 +84,7 @@ rsync -a nesl@172.17.13.100:claspr/results/ results/orin_raw/ ; python -m analys
 # flash: engine already built on the Orin (build_engine.py yolo11m); copy repo to the Orin (rsync above), then
 bash runners/orin/run_real_batch.sh $PWD/results/real_screen      # 35 runs: 40/60 mph car, 20 mph person, none; 40 mph car wifi and 5g; 5 reps each
 python -m runners.orin.clockfix results/real_screen/SB/*/          # model-based e2e (clocks of flash and Orin are not synchronised)
-python -m runners.orin.sb_summary --real results/real_screen --ref /home/pragya/claspr/results --out results/summaries
+python -m runners.orin.sb_summary --real results/real_screen --ref $CLASPR_RESULTS --out results/summaries
 ```
 `runners/orin/run_experiment_orin.py` is `runners/run_experiment.py` with the model server started over ssh on the Orin (`runners/orin/server_orin.py --weights ~/claspr/models/yolo11m_fp16_orin.engine --host 0.0.0.0 --port 10500`, tegrastats logged to `server.tegra` and copied back). It adds to `run_meta.json`: `orin` (L4T/JetPack/CUDA/TensorRT/torch versions, power mode, tegrastats summary of the server process, flash<->Orin ping RTT) and `emulated=false`. Port 10500 is reachable from flash without changes on the Orin. CARLA runs on the 3090 Ti (port 2500). Results and comparison: results/summaries/orin_sb_device.md.
 
@@ -92,11 +92,11 @@ python -m runners.orin.sb_summary --real results/real_screen --ref /home/pragya/
 
 `runners/orin/service.py` keeps one backend loaded and serves one connection at a time, forever: after the brake reply or a client disconnect it goes back to `accept()`. Same wire protocol and per-frame logic as `runners/model_server.py` / `runners/fm/server.py` (13 ms parity sleep, ROI 300-500, conf 0.3, time_window k=2 W=0.5 s), replies additionally carry `detections` (usable as a remote detector). Each connection gets its own dir `~/claspr/state/<backend>/run_NNNN/` (`server_frames.csv`, `server_meta.json`, `server.tegra`); `current_run` always names the dir of the next/running connection (this is what `run_experiment --remote-server --remote-logs USER@HOST:DIR` reads), `ready` exists once the model is warm. A supervisor loop restarts the service after a crash.
 
-On the Orin (`ssh nesl@172.17.13.100`):
+On the Orin (`ssh $ORIN_SSH`):
 ```
 bash ~/claspr/repo/runners/orin/svc.sh start yolo11m_trt 10500     # TensorRT FP16 YOLO11m (the engine built on the Orin)
 bash ~/claspr/repo/runners/orin/svc.sh status
 bash ~/claspr/repo/runners/orin/svc.sh stop yolo11m_trt x
 ```
-From flash: `python -m runners.run_experiment ... --remote-server --server-host 172.17.13.100 --server-port 10500 --remote-logs nesl@172.17.13.100:/home/nesl/claspr/state/yolo11m_trt` (then `python -m runners.orin.clockfix RUN_DIR` for the e2e: clocks are not synchronised).
+From flash: `python -m runners.run_experiment ... --remote-server --server-host $ORIN_HOST --server-port 10500 --remote-logs $ORIN_SSH:~/claspr/state/yolo11m_trt` (then `python -m runners.orin.clockfix RUN_DIR` for the e2e: clocks are not synchronised).
 Ports: 10500 YOLO11m TRT service (idle, kept running), 10510 = the cc agent's own `runners/sc/orin_det_server.py` (same engine), 10520 FM rungs of this agent (`runners/orin/fm_batch.sh`, one model block at a time). Rule: never two heavy jobs on the Orin at once; `fm_batch.sh` waits until no connection is established on 10500/10510 before every run (`ss -Htn state established`). Backends available to `service.py`: yolo11m_trt, yolo11n_trt, yolo11m_pt16, yoloworld_x, gdino_tiny, qwen3b_decision, qwen3b_grounding (HF weights must be present in /dev/shm/claspr/hf: `runners/orin/fetch_models.sh`).

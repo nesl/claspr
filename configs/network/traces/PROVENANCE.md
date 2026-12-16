@@ -1,7 +1,7 @@
 # Delay trace provenance
 
 Source: RTT probe logs from the Ch3 experiments, host lambda-vector,
-`/home/nesl/Desktop/energy_monitoring/`. Probe rows with `size_bytes == 20480`
+the lab energy-monitoring directory. Probe rows with `size_bytes == 20480`
 only, in file order. One RTT (ms) per line. Derived by `analysis/make_traces.py`.
 Files are not modified by hand.
 

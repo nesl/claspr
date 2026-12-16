@@ -4,8 +4,9 @@ import glob
 import json
 import os
 from . import common as C
+from runners.paths import RESULTS
 
-SB_ROOTS = [os.path.join(C.WT, "sb", "results", "SB"), "/home/pragya/claspr/results/SB", os.path.join(C.WT, "rep", "results", "SB")]
+SB_ROOTS = [os.path.join(C.WT, "sb", "results", "SB"), RESULTS + "/SB", os.path.join(C.WT, "rep", "results", "SB")]
 LABEL = "qwen7b_dec"
 
 

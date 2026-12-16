@@ -35,6 +35,7 @@ CENSOR_M = 213.0       # SB: obstacle starts at 222 m; a first detection above t
 
 
 from analysis.phantom import iou, loo_max_true, rung_ranges, run_frames   # noqa: E402  (single implementation)
+from runners.paths import RESULTS, WT
 
 
 def process(root):
@@ -129,7 +130,7 @@ def table(rows, ranges):
 
 def censoring_note():
     """First-detection distance of the same rungs in the original SB (obstacle about 222 m) and whether it was censored."""
-    bases = ["/home/pragya/claspr/results/SB", "/home/pragya/claspr-wt/sb/results/SB"]
+    bases = [RESULTS + "/SB", WT + "/sb/results/SB"]
     lines = []
     for m in RUNGS:
         ds = []

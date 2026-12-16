@@ -1,8 +1,8 @@
 """Shared helpers for the repA report sections (formatting, worktree data roots)."""
 import math
 import os
+from runners.paths import WT  # noqa: F401  (re-exported)
 
-WT = os.environ.get("CLASPR_WT", "/home/pragya/claspr-wt")
 NARR = "<!-- NARRATIVE -->"
 FIGDIR = os.environ.get("MR_FIGDIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "results", "summaries", "morning_report_figs"))
 

@@ -1,6 +1,6 @@
 """Phantom-brake report over finished SB runs (offline, from the logs).
 
-    python -m analysis.phantom_report --roots /home/pragya/claspr/results/SB results/SB --out-prefix results/summaries/phantom_brake
+    python -m analysis.phantom_report --roots $CLASPR_RESULTS/SB results/SB --out-prefix results/summaries/phantom_brake
 
 Definitions (see analysis/phantom.py): rule A = any frame of the firing set has no IoU>=0.3 match with the projected GT box;
 rule B = A or the earliest firing frame is farther than the rung's r50, the largest 10 m distance bin (distance = ego y minus
@@ -17,6 +17,7 @@ from collections import defaultdict
 import numpy as np
 
 from analysis import phantom as P
+from runners.paths import RESULTS, WT
 
 BIN = 10.0
 
@@ -41,8 +42,8 @@ def classify(fr, fire):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--roots", nargs="+", default=["/home/pragya/claspr/results/SB", "results/SB",
-                                                          "/home/pragya/claspr-wt/orin/results/real_screen/SB"])
+    ap.add_argument("--roots", nargs="+", default=[RESULTS + "/SB", "results/SB",
+                                                          WT + "/orin/results/real_screen/SB"])
     ap.add_argument("--labels", nargs="+", default=["screen2", "k2w05", "fm1", "fm1k1", "ph_fixed", "ph_rate"])
     ap.add_argument("--out-prefix", default="results/summaries/phantom_brake")
     a = ap.parse_args()

@@ -457,7 +457,7 @@ def main(argv=None):
     ap.add_argument("--carla-port", type=int, default=2700)
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results", "h100_cells"))
     ap.add_argument("--summaries", default=os.path.join(ROOT, "results", "summaries"))
-    ap.add_argument("--sd-ref", default="/home/pragya/claspr*/results/SD/sweep_*/summary.csv")
+    ap.add_argument("--sd-ref", default=os.path.join(os.path.dirname(ROOT), "claspr*/results/SD/sweep_*/summary.csv"))
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--retry-failed", action="store_true")
     a = ap.parse_args(argv)

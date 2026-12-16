@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+from runners.paths import LOG
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOCK = "/tmp/claspr_a6000.lock"
@@ -49,7 +50,7 @@ def main():
     ap.add_argument("--stop-after", default="07:30", help="do not start runs after this HH:MM (next day if before 12:00)")
     ap.add_argument("--label", default="run")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
-    ap.add_argument("--log-file", default="/home/pragya/claspr/docs/internal/overnight_log.md")
+    ap.add_argument("--log-file", default=LOG)
     a = ap.parse_args()
 
     def log(msg):

@@ -8,7 +8,7 @@
   "control": "cloud",
   "tracker": "sort",
   "controller": "pid",
-  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt",
+  "detector_weights": "$CLASPR_MODELS/yolov8x.pt",
   "gpu": "1",
   "timeout_s": 600
  },

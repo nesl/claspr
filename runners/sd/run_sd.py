@@ -17,6 +17,7 @@ import numpy as np
 from runners.sd.backends import FakeBackend, TcpBackend
 from runners.sd.build import ROOT, build_arbiter, fake_factory, load_cfg
 from runners.sd.loop import run_loop
+from runners.paths import ORIN_HOST, ORIN_SSH
 
 
 class CarlaEnv:
@@ -194,8 +195,7 @@ def main(argv=None):
     real = dr["real"]
     ready = os.path.join(out, "server.ready")
     env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu), PYTHONPATH=ROOT)
-    orin_ssh = os.environ.get("ORIN_SSH", "nesl@172.17.13.100")
-    orin_host = orin_ssh.split("@")[-1]
+    orin_ssh, orin_host = ORIN_SSH, ORIN_HOST
     if a.orin:
         rout = "~/claspr/results/server_runs/%s" % run_id
         rdy = rout + "/server.ready"

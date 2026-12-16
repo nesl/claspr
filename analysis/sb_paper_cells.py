@@ -10,10 +10,11 @@ import os
 import numpy as np
 
 from analysis import phantom
+from runners.paths import RESULTS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNGS = ["yoloworld", "gdino_tiny", "qwen7b_decision"]
-SUM = "/home/pragya/claspr/results/summaries"
+SUM = RESULTS + "/summaries"
 
 
 def cond(meta):

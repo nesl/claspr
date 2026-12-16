@@ -1,5 +1,5 @@
 # CLASPR plan (Control-Loop-Aware Switching and Placement for Robots)
-Target: IROS 2027 (deadline Mar 1, 2027), and closing chapter of the thesis (defense ~Feb 20; experiments freeze Dec 20; Mani review Jan 4).
+Target: IROS 2027 (deadline Mar 1, 2027), and closing chapter of the thesis (defense ~Feb 20; experiments freeze Dec 20; advisor review Jan 4).
 Upkeep: status column updated in every morning/evening report; scope changes are recorded in docs/decision_log.md first.
 
 ## Claims / contributions
@@ -35,8 +35,8 @@ C3 Loop-phase-aware arbiter: switches rung and tier as the task changes phase an
 - Sat Dec 19: fill gaps to 5 reps for paper cells; WAM delay test; E7 if time.
 - Sun Dec 20: freeze; final tables/figures; results/README.md index.
 - Dec 21-Jan 3: light; Go2 real-time bring-up; paper skeleton + thesis chapter outline.
-- Jan 4: Mani review (taxonomy tables, rule validation, arbiter result).
-- Jan 5-16: Go2 trials; paper draft v1. Jan 20-Feb 10: thesis chapter + IROS draft. Feb 10-20: defense prep, Mani reviews draft. Feb 21-Mar 1: polish, video, submit.
+- Jan 4: advisor review (taxonomy tables, rule validation, arbiter result).
+- Jan 5-16: Go2 trials; paper draft v1. Jan 20-Feb 10: thesis chapter + IROS draft. Feb 10-20: defense prep, advisor reviews draft. Feb 21-Mar 1: polish, video, submit.
 
 ## Risks and cut order
 Risks: arbiter not beating best_single_static; Thor JetPack/vLLM issues; H100 kit untested; Go2 real-time; A6000 queue throughput.

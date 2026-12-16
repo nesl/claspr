@@ -93,7 +93,7 @@ tracking_num_steps = 10
 
 min_matching_iou=0.5
 obstacle_track_max_age=3
-deep_sort_tracker_weights_path='/home/pragya/claspr_models/deep-sort-carla/feature_extractor'
+deep_sort_tracker_weights_path=__import__('os').path.expandvars('$CLASPR_MODELS/deep-sort-carla/feature_extractor')
 
 obstacle_detection_gpu_index = 0
 obstacle_detection_model_paths="/home/erdos/workspace/pylot/dependencies/models/obstacle_detection/faster-rcnn"

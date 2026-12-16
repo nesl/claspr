@@ -4,7 +4,7 @@
 
 ```bash
 ssh-copy-id USER@H100 && ssh USER@H100 nvidia-smi                          # 1. key login works, GPU visible
-cd /home/pragya/claspr && git status --short | head                        # 2. the checkout that gets synced to the H100 (HEAD)
+cd "$CLASPR_ROOT" && git status --short | head                        # 2. the checkout that gets synced to the H100 (HEAD)
 bash deploy/h100/run_all.sh --h100 USER@H100 --check                       # 3. read-only prerequisite check + cell counts
 bash deploy/h100/run_all.sh --h100 USER@H100 --dry-run --reps 3 | less     # 4. print every command, run nothing
 bash deploy/h100/run_all.sh --h100 USER@H100 --reps 3                      # 5. setup, verify, netprobe, profile, SB, SC, SD, summary

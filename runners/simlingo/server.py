@@ -28,8 +28,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 from runners.framing import pack, recv_msg, send_msg, unpack  # noqa: E402
 from runners.simlingo import vla_core  # noqa: E402
+from runners.paths import ROOT
 
-SL_DEFAULT = os.environ.get("SL_DIR", "/home/pragya/claspr/third_party/simlingo")
+SL_DEFAULT = os.environ.get("SL_DIR", os.path.join(ROOT, "third_party/simlingo"))
 CKPT_DEFAULT = os.path.expanduser("~/claspr_models/simlingo_hf/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt")
 CFG_DEFAULT = os.path.expanduser("~/claspr_models/simlingo_hf/simlingo/.hydra/config.yaml")
 

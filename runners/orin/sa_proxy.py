@@ -22,13 +22,14 @@ import numpy as np
 import yaml
 
 from runners.framing import pack, recv_msg, send_msg, unpack
+from runners.paths import ORIN_HOST
 from runners.sa.geom import Camera, SpeedWindow, central_depth
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", default="orin")
-    ap.add_argument("--orin-host", default="172.17.13.100"); ap.add_argument("--orin-port", type=int, default=10530)
+    ap.add_argument("--orin-host", default=ORIN_HOST); ap.add_argument("--orin-port", type=int, default=10530)
     ap.add_argument("--scenario", required=True)       # SA.yaml
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=10100)

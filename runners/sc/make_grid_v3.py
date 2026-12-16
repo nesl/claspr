@@ -7,7 +7,7 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 v2 = yaml.safe_load(open(os.path.join(REPO, "configs/scenarios/SC.yaml")))["v2"]
 W = os.path.expanduser("~/claspr_models/")
-ORIN = "172.17.13.100"
+ORIN = "$ORIN_HOST"
 PL = {"dd": ("device", "device"), "cc": ("cloud", "cloud"), "dc": ("device", "cloud"), "cd": ("cloud", "device")}
 base = {"carla_port": 2300, "server_port": 10200, "cloud_port": 10201, "gpu": "1", "timeout_s": 600, "stop_for_vehicles": True,
         "leader_mode": v2["leader_mode"], "leader_profile": v2["leader_profile"], "scenario_end": "fixed", "max_sim_s": v2["max_sim_s"],

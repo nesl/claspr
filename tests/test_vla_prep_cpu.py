@@ -4,13 +4,14 @@ import glob
 import os
 
 import numpy as np
+from runners.paths import ROOT
 try:
     import pytest
 except ImportError:      # claspr-simlingo env has no pytest: run the function directly
     class pytest:
         mark = type("m", (), {"skipif": staticmethod(lambda *a, **k: (lambda f: f))})
 
-SL = os.environ.get("SL_DIR", "/home/pragya/claspr/third_party/simlingo")
+SL = os.environ.get("SL_DIR", os.path.join(ROOT, "third_party/simlingo"))
 DUMPS = sorted(glob.glob(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "results/sl/dump/step*.pt")))
 
 

@@ -25,7 +25,7 @@
   "gap_kg": 0.6,
   "speed_cap": 15.0,
   "tracker": "sort",
-  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+  "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
  },
  "runs": [
   {
@@ -36,7 +36,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -51,7 +51,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -66,7 +66,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -81,7 +81,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -96,7 +96,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -111,7 +111,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -126,7 +126,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -141,7 +141,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -156,7 +156,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -171,7 +171,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -186,7 +186,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -201,7 +201,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -216,7 +216,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -231,7 +231,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -246,7 +246,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -261,7 +261,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -276,7 +276,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -291,7 +291,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -306,7 +306,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -321,7 +321,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -336,7 +336,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -351,7 +351,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -366,7 +366,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -381,7 +381,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -396,7 +396,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -411,7 +411,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -426,7 +426,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -441,7 +441,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -456,7 +456,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -471,7 +471,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -486,7 +486,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -501,7 +501,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -516,7 +516,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -531,7 +531,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -546,7 +546,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -561,7 +561,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -576,7 +576,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -591,7 +591,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,
@@ -606,7 +606,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510,
    "orin_imgsz": [
     544,

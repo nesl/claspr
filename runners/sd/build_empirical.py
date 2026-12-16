@@ -5,9 +5,10 @@ import csv
 import os
 
 from runners.sd import empirical
+from runners.paths import RESULTS, WT
 
-DEFAULT_ROOTS = ["/home/pragya/claspr/results/SB", "/home/pragya/claspr-wt/sb/results/SB", "/home/pragya/claspr-wt/orin/results",
-                 "/home/pragya/claspr-wt/sbl/results", "/home/pragya/claspr-wt/h100/results"]
+DEFAULT_ROOTS = [RESULTS + "/SB", WT + "/sb/results/SB", WT + "/orin/results",
+                 WT + "/sbl/results", WT + "/h100/results"]
 
 
 def main(argv=None):

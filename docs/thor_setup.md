@@ -49,7 +49,7 @@ Persistent, one connection at a time, JPEG-capable wire protocol (the client pic
 | yoloworld_x | 10604 | yolov8x-worldv2, torch |
 | gdino_tiny, gdino_base | 10605, 10606 | HF transformers, fp32 |
 | qwen3b_decision, qwen7b_decision | 10607, 10608 | vLLM, bf16, decision mode (`CLASPR_QWEN_GPU_MEM` 0.25 / 0.35 of the 128 GB unified memory) |
-| simlingo_action | 10609 | merged LoRA + sdpa, bf16, persistent worker fed with saved model inputs (`THOR_SL_*`; no image preprocessing, as in the Orin bench). The dumps `step60/120/180.pt` exist on flash at `/home/pragya/claspr-wt/sl/results/sl/dump/`: copy to `$THOR_HOME/sl_dumps/`. Not exercised anywhere yet. |
+| simlingo_action | 10609 | merged LoRA + sdpa, bf16, persistent worker fed with saved model inputs (`THOR_SL_*`; no image preprocessing, as in the Orin bench). The dumps `step60/120/180.pt` exist on flash at `$CLASPR_WT/sl/results/sl/dump/`: copy to `$THOR_HOME/sl_dumps/`. Not exercised anywhere yet. |
 | yolo11m_pt16/pt32 | 10610, 10611 | PyTorch, no engine needed (smoke tests, fallback) |
 
 Ports 10500/10510/10512 (Orin) are never used. `bash deploy/thor/svc.sh start|stop|status|wait|list`; `--dry-run` as first argument prints only. Every TIMED run holds `deploy/thor/thorlock.sh <cmd>` (flock `/tmp/claspr_thor.lock`; `THOR_LOCK` overrides), held per run, not while idle.

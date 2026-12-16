@@ -3,7 +3,7 @@
 #   sa_device_batch.sh OUT_ROOT LABEL ENGINE_BASENAME REPS
 set -u
 W=$(cd "$(dirname "$0")/../.." && pwd); OUT=$1; LABEL=$2; ENG=$3; REPS=${4:-5}
-O=nesl@172.17.13.100; PY=~/miniconda3/envs/claspr-core/bin/python; cd $W; export PYTHONPATH=$W PYTHONNOUSERSITE=1
+. "$W/runners/localenv.sh"; O=$ORIN_SSH; PY=~/miniconda3/envs/claspr-core/bin/python; cd $W; export PYTHONPATH=$W PYTHONNOUSERSITE=1
 mkdir -p $OUT/SA
 carla_ok() { $PY -c "import carla;c=carla.Client('127.0.0.1',2500);c.set_timeout(5);c.get_world().get_map()" 2>/dev/null; }
 for rep in $(seq 1 $REPS); do

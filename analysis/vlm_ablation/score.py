@@ -10,9 +10,10 @@ import os
 
 import numpy as np
 import pandas as pd
+from runners.paths import RESULTS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SBD = "/home/pragya/claspr/results/frames/"
+SBD = RESULTS + "/frames/"
 SB_RUNS = {"cloud": "SB_cloud_a6000_yolo11x_40mph_car_none_rep1_screen2", "device": "SB_device_emul_yolo11m_40mph_car_none_rep1_screen2"}
 TARGET = {"car", "truck", "motorcycle", "bicycle", "person", "vehicle"}
 DBINS = [(60, 100), (100, 140), (140, 180), (180, 225)]       # SB: camera-to-surface distance (m)

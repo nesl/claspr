@@ -7,8 +7,9 @@ import pytest
 from runners.sd.deadline import DeadlineParams, deadline_ms, slack_s, ttc
 from runners.sd.phases import (EMERGENCY, FOLLOW, SURVEIL, PhaseInputs, PhaseParams, ReplayDetector,
                                RuleDetector)
+from runners.paths import RESULTS
 
-RES = os.environ.get("CLASPR_RESULTS", "/home/pragya/claspr/results")
+RES = RESULTS
 
 
 def test_ttc_and_slack():

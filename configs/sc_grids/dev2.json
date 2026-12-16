@@ -8,7 +8,7 @@
   "control": "cloud",
   "tracker": "sort",
   "controller": "pid",
-  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt",
+  "detector_weights": "$CLASPR_MODELS/yolov8x.pt",
   "gpu": "1",
   "timeout_s": 600,
   "scenario_end": "fixed",
@@ -21,7 +21,7 @@
    "run_id": "_dev/dd",
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "_dev/mpc",
@@ -35,13 +35,13 @@
    "run_id": "_dev/dc",
    "perception": "device",
    "control": "cloud",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "_dev/cd",
    "perception": "cloud",
    "control": "device",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   }
  ]
 }

@@ -1,5 +1,5 @@
 """Real-Orin device runs vs padded emulation vs cloud (same cells, screen2 label).
-  python -m runners.orin.sb_summary --real results/real_screen --ref /home/pragya/claspr/results --out results/summaries
+  python -m runners.orin.sb_summary --real results/real_screen --ref $CLASPR_RESULTS --out results/summaries
 Writes orin_sb_device.csv / orin_sb_device.md. Real runs: SB_device_orin_real_*; padded: emulated device runs; cloud: SB_cloud_a6000_yolo11x_* (network in the cell)."""
 import argparse, glob, json, os
 import numpy as np

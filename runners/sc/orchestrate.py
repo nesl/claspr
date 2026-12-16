@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import time
+from runners.paths import LOG
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOCK = "/tmp/claspr_a6000.lock"
@@ -67,7 +68,7 @@ def exec_one(cfg_path):
 
 
 def log(msg):
-    with open("/home/pragya/claspr/docs/internal/overnight_log.md", "a") as f:
+    with open(LOG, "a") as f:
         f.write("%s  [%s]  %s\n" % (datetime.datetime.now().strftime("%H:%M"), os.environ.get("CLASPR_AGENT_TAG", "cc"), msg))
 
 

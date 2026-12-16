@@ -1,5 +1,5 @@
 """Real-Orin FM rungs in SB vs edge A6000 (fm1 runs): results/summaries/orin_fm_sb.{md,csv}.
-  python -m runners.orin.fm_summary --real results/orin_fm1 --edge /home/pragya/claspr-wt/sb/results/SB --out results/summaries"""
+  python -m runners.orin.fm_summary --real results/orin_fm1 --edge $CLASPR_WT/sb/results/SB --out results/summaries"""
 import argparse, csv, glob, json, os
 import numpy as np
 import pandas as pd

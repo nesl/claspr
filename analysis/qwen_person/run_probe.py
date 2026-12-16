@@ -14,8 +14,9 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from runners.fm.qwen_probe import Probe
+from runners.paths import WT
 
-SB = "/home/pragya/claspr-wt/sb/results/SB"
+SB = WT + "/sb/results/SB"
 CELLS = ["20mph_person", "30mph_person", "40mph_car"]
 
 

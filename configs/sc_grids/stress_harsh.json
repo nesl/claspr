@@ -61,7 +61,7 @@
   "gap_kg": 0.6,
   "speed_cap": 15.0,
   "tracker": "sort",
-  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt",
+  "detector_weights": "$CLASPR_MODELS/yolov8x.pt",
   "controller": "pid",
   "scenario": "SC_harsh",
   "recall_window_s": 4.0,
@@ -80,7 +80,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -106,7 +106,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {
@@ -143,7 +143,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -169,7 +169,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {
@@ -206,7 +206,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -232,7 +232,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {
@@ -269,7 +269,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -295,7 +295,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {
@@ -332,7 +332,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -358,7 +358,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {
@@ -395,7 +395,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -421,7 +421,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {
@@ -458,7 +458,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -484,7 +484,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {
@@ -521,7 +521,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -547,7 +547,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {
@@ -584,7 +584,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10510
   },
   {
@@ -610,7 +610,7 @@
    ],
    "perception": "device",
    "control": "device",
-   "orin_host": "172.17.13.100",
+   "orin_host": "$ORIN_HOST",
    "orin_port": 10512
   },
   {

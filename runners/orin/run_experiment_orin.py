@@ -13,10 +13,10 @@ import sys
 import time
 
 import yaml
+from runners.paths import ORIN_HOST, ORIN_SSH
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ORIN = os.environ.get("ORIN_SSH", "nesl@172.17.13.100")
-ORIN_HOST = ORIN.split("@")[-1]
+ORIN = ORIN_SSH
 
 
 def git_info():

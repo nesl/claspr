@@ -21,8 +21,8 @@ stress:
   max_sim_s: 42
   recall_window_s: 4.0          # detection recall is measured from the start of the hardbrake phase for this long
   rungs:                        # remote detectors (control and tracking stay on flash): label -> where it runs
-    yolo11m_trt_orin: {host: 172.17.13.100, port: 10510, locks: [orin]}
-    yoloworld_orin:   {host: 172.17.13.100, port: 10512, locks: [orin]}
+    yolo11m_trt_orin: {host: $ORIN_HOST, port: 10510, locks: [orin]}
+    yoloworld_orin:   {host: $ORIN_HOST, port: 10512, locks: [orin]}
     yoloworld_edge:   {host: 127.0.0.1,     port: 10520, locks: [a6000]}
     gdino_tiny_edge:  {host: 127.0.0.1,     port: 10521, locks: [a6000]}
     yolov8x_cloud:    {perception: cloud, locks: [a6000]}      # reference: the v3 cloud perception (YOLOv8x on the A6000)

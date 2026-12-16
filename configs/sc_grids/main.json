@@ -5,7 +5,7 @@
   "cloud_port": 10201,
   "tracker": "sort",
   "controller": "pid",
-  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt",
+  "detector_weights": "$CLASPR_MODELS/yolov8x.pt",
   "gpu": "1",
   "timeout_s": 600,
   "stop_for_vehicles": true
@@ -19,10 +19,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_sort_pid_yolov8x_r0",
@@ -34,7 +34,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_sort_pid_yolov8x_r0",
@@ -44,10 +44,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_sort_pid_yolov8x_r0",
@@ -59,7 +59,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_dd_sort_pid_yolov8x_r1",
@@ -69,10 +69,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_sort_pid_yolov8x_r1",
@@ -84,7 +84,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_sort_pid_yolov8x_r1",
@@ -94,10 +94,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_sort_pid_yolov8x_r1",
@@ -109,7 +109,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_dd_sort_pid_yolov8x_r2",
@@ -119,10 +119,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_sort_pid_yolov8x_r2",
@@ -134,7 +134,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_sort_pid_yolov8x_r2",
@@ -144,10 +144,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_sort_pid_yolov8x_r2",
@@ -159,7 +159,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_sort_mpc_yolov8x_r0",
@@ -169,10 +169,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_sort_mpc_yolov8x_r0",
@@ -184,7 +184,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_sort_mpc_yolov8x_r1",
@@ -194,10 +194,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_sort_mpc_yolov8x_r1",
@@ -209,7 +209,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_sort_mpc_yolov8x_r2",
@@ -219,10 +219,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_sort_mpc_yolov8x_r2",
@@ -234,7 +234,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_deepsort_pid_yolov8x_r0",
@@ -244,10 +244,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_deepsort_pid_yolov8x_r0",
@@ -259,7 +259,7 @@
    "control": "cloud",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_deepsort_pid_yolov8x_r1",
@@ -269,10 +269,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_deepsort_pid_yolov8x_r1",
@@ -284,7 +284,7 @@
    "control": "cloud",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_deepsort_pid_yolov8x_r2",
@@ -294,10 +294,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_cc_deepsort_pid_yolov8x_r2",
@@ -309,7 +309,7 @@
    "control": "cloud",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "static_dd_sort_pid_yolov8s_r0",
@@ -319,10 +319,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "static_cc_sort_pid_yolov8s_r0",
@@ -334,7 +334,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "static_dd_sort_pid_yolov8s_r1",
@@ -344,10 +344,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "static_cc_sort_pid_yolov8s_r1",
@@ -359,7 +359,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "static_dd_sort_pid_yolov8s_r2",
@@ -369,10 +369,10 @@
    "max_sim_s": 45,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "static_cc_sort_pid_yolov8s_r2",
@@ -384,7 +384,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "moving_dd_sort_mpc_yolov8x_r0",
@@ -394,10 +394,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_sort_mpc_yolov8x_r0",
@@ -409,7 +409,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_dd_sort_mpc_yolov8x_r1",
@@ -419,10 +419,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_sort_mpc_yolov8x_r1",
@@ -434,7 +434,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_dd_sort_mpc_yolov8x_r2",
@@ -444,10 +444,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_sort_mpc_yolov8x_r2",
@@ -459,7 +459,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "mpc",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_dd_deepsort_pid_yolov8x_r0",
@@ -469,10 +469,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_deepsort_pid_yolov8x_r0",
@@ -484,7 +484,7 @@
    "control": "cloud",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_dd_deepsort_pid_yolov8x_r1",
@@ -494,10 +494,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_deepsort_pid_yolov8x_r1",
@@ -509,7 +509,7 @@
    "control": "cloud",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_dd_deepsort_pid_yolov8x_r2",
@@ -519,10 +519,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_cc_deepsort_pid_yolov8x_r2",
@@ -534,7 +534,7 @@
    "control": "cloud",
    "tracker": "deep_sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
   },
   {
    "run_id": "moving_dd_sort_pid_yolov8s_r0",
@@ -544,10 +544,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "moving_cc_sort_pid_yolov8s_r0",
@@ -559,7 +559,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "moving_dd_sort_pid_yolov8s_r1",
@@ -569,10 +569,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "moving_cc_sort_pid_yolov8s_r1",
@@ -584,7 +584,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "moving_dd_sort_pid_yolov8s_r2",
@@ -594,10 +594,10 @@
    "max_sim_s": 60,
    "perception": "device",
    "control": "device",
-   "pad_file": "/home/pragya/claspr-wt/t3/configs/latency/orin_yolo11m_server_time_ms.txt",
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   },
   {
    "run_id": "moving_cc_sort_pid_yolov8s_r2",
@@ -609,7 +609,7 @@
    "control": "cloud",
    "tracker": "sort",
    "controller": "pid",
-   "detector_weights": "/home/pragya/claspr_models/yolov8s.pt"
+   "detector_weights": "$CLASPR_MODELS/yolov8s.pt"
   }
  ]
 }

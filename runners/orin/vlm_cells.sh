@@ -5,7 +5,7 @@
 #   qwen_cells.sh OUT_ROOT LABEL TRIGGER REPS cell...    cell = speed:obstacle:network   e.g. 40:car:none 60:car:none 20:person:none
 set -u
 W=$(cd "$(dirname "$0")/../.." && pwd); OUT=$1; LABEL=$2; TRIG=$3; REPS=$4; shift 4
-O=nesl@172.17.13.100; PY=~/miniconda3/envs/claspr-core/bin/python; PORT=10520; B=${BACKEND:-qwen3b_decision}; S=/home/nesl/claspr/state/$B
+. "$W/runners/localenv.sh"; O=$ORIN_SSH; PY=~/miniconda3/envs/claspr-core/bin/python; PORT=10520; B=${BACKEND:-qwen3b_decision}; S=claspr/state/$B
 cd $W; export PYTHONPATH=$W PYTHONNOUSERSITE=1; mkdir -p $OUT
 cat > $OUT/_one.sh <<EOS
 #!/bin/bash
@@ -15,7 +15,7 @@ bash runners/launch_carla.sh 2500 0 >/dev/null
 for i in \$(seq 60); do $PY -c "import carla;c=carla.Client('127.0.0.1',2500);c.set_timeout(5);c.get_world().get_map()" 2>/dev/null && break; sleep 3; done
 timeout 900 $PY -m runners.run_experiment --tier device_orin_real --model $B --network \$4 --speed-mph \$2 --obstacle \$3 --rep \$1 --seed \$((1000+\$1)) \\
   --label $LABEL --send-policy latest_only --camera-fps 10 --warmup 10 --vehicle audi.tt --carla-port 2500 --timeout-s 150 --save-frames --framing jpeg --trigger $TRIG \\
-  --remote-server --server-host 172.17.13.100 --server-port $PORT --remote-logs $O:$S --out-root $OUT > $OUT/log_\$5.txt 2>&1
+  --remote-server --server-host $ORIN_HOST --server-port $PORT --remote-logs $O:$S --out-root $OUT > $OUT/log_\$5.txt 2>&1
 docker rm -f claspr-carla-2500 >/dev/null 2>&1
 EOS
 fetch() { ssh $O "ls /dev/shm/claspr/hf/hub/models--Qwen--Qwen2.5-VL-3B-Instruct/snapshots/*/config.json >/dev/null 2>&1 || bash ~/claspr/repo/runners/orin/fetch_models.sh >/dev/null 2>&1"; }

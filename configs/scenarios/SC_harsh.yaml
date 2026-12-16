@@ -27,8 +27,8 @@ harsh:
   gap_h: 0.5
   param_overrides: {vehicle_max_distance: 9.0}   # planner vehicle-stop zone (Ch3 15 m): speed cap = 15*d/(1.75*zone) held the ego at ~18 m regardless of the headway law; 9 m lets the law act
   rungs:
-    yolo11m_trt_orin: {host: 172.17.13.100, port: 10510, locks: [orin]}
-    yoloworld_orin:   {host: 172.17.13.100, port: 10512, locks: [orin]}
+    yolo11m_trt_orin: {host: $ORIN_HOST, port: 10510, locks: [orin]}
+    yoloworld_orin:   {host: $ORIN_HOST, port: 10512, locks: [orin]}
     yoloworld_edge:   {host: 127.0.0.1,     port: 10520, locks: [a6000]}
     gdino_tiny_edge:  {host: 127.0.0.1,     port: 10521, locks: [a6000]}
     yolov8x_cloud:    {perception: cloud, locks: [a6000]}

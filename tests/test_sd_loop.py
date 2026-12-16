@@ -6,8 +6,9 @@ import pytest
 from runners.sd.build import build_arbiter, load_cfg
 from runners.sd.driver import KinEnv
 from runners.sd.loop import run_loop
+from runners.paths import RESULTS
 
-RES = os.environ.get("CLASPR_RESULTS", "/home/pragya/claspr/results") + "/summaries"
+RES = RESULTS + "/summaries"
 
 
 @pytest.mark.skipif(not os.path.exists(RES + "/profiling_rungs.csv"), reason="no profiling csv")

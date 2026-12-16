@@ -18,11 +18,11 @@ import os
 import subprocess
 import sys
 import time
+from runners.paths import LOG, ORIN_HOST, ORIN_SSH
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(REPO, "results", "VLA")
-ORIN = "nesl@172.17.13.100"
-ORIN_HOST = "172.17.13.100"
+ORIN = ORIN_SSH
 PORT = 10650
 CARLA_PORT = 2400
 PLACEMENTS = {"edge": ("a6000", "edge", "none"), "cloud_wifi": ("a6000", "cloud", "wifi"), "cloud_5g": ("a6000", "cloud", "5g"),
@@ -31,7 +31,7 @@ PY = sys.executable
 
 
 def log(msg):
-    with open("/home/pragya/claspr/docs/internal/overnight_log.md", "a") as f:
+    with open(LOG, "a") as f:
         f.write("%s  [vla]  %s\n" % (datetime.datetime.now().strftime("%H:%M"), msg))
 
 

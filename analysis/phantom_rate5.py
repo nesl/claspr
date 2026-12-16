@@ -7,6 +7,7 @@ import os
 import sys
 
 from analysis import phantom
+from runners.paths import WT
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNGS = ("yoloworld", "gdino_tiny")
@@ -52,4 +53,4 @@ def main(src):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "/home/pragya/claspr-wt/sb/results/SB")
+    main(sys.argv[1] if len(sys.argv) > 1 else WT + "/sb/results/SB")

@@ -6,7 +6,7 @@ import pandas as pd
 
 R = "results"
 orin = pd.read_csv(f"{R}/orin_an/profiling_rungs.csv")
-fl_main = pd.read_csv("/home/pragya/claspr/results/summaries/profiling_rungs.csv")
+fl_main = pd.read_csv(RESULTS + "/summaries/profiling_rungs.csv")
 fl_new = pd.read_csv(f"{R}/flash_an/profiling_rungs.csv")
 flash_map = {"yolo11n": (fl_new, "yolo11n_pt32"), "yolo11m": (fl_main, "yolo11m"), "yoloworld": (fl_main, "yoloworld"),
              "gdino": (fl_main, "gdino_tiny"), "qd": (fl_main, "qwen3b_decision"), "qg": (fl_main, "qwen3b_grounding")}

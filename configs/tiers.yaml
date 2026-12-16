@@ -5,7 +5,7 @@
 carla_gpu: 0            # RTX 3090 Ti (nvidia-smi index)
 tiers:
   device_orin:
-    host: 172.17.13.100  # Jetson AGX Orin. Not used until multi-host runs.
+    host: $ORIN_HOST  # Jetson AGX Orin. Not used until multi-host runs.
     port: 10000
     gpu: null
     engine_format: tensorrt
@@ -27,7 +27,7 @@ tiers:
     enabled: false
   # VLA track (SimLingo end-to-end agent, runners/simlingo): model server `runners.simlingo.server`, ports 10650-10659 (Orin), 10609 (Thor service)
   device_orin_simlingo:  # real Orin, torch 2.11 venv, merged LoRA + sdpa, no torch.compile (151 ms measured, orin_profiling.md)
-    host: 172.17.13.100
+    host: $ORIN_HOST
     port: 10650
     gpu: null
     engine_format: pt_bf16_merged_sdpa

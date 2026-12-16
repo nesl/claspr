@@ -4,8 +4,8 @@ Summary CSVs are looked up in several worktrees; the newest copy of a file wins.
 Override with env MR_DIRS (colon separated list of summary directories)."""
 import csv
 import os
+from runners.paths import RESULTS, WT
 
-WT = "/home/pragya/claspr-wt"
 NYET = "not run yet"
 NARR = "<!-- NARRATIVE -->"
 _OVERRIDE = None
@@ -23,7 +23,7 @@ def summary_dirs():
     if os.environ.get("MR_DIRS"):
         return os.environ["MR_DIRS"].split(":")
     names = ["rep", "orin", "sb", "sd", "sbl", "cc", "sl", "sa"]
-    return [os.path.join(WT, n, "results", "summaries") for n in names] + ["/home/pragya/claspr/results/summaries"]
+    return [os.path.join(WT, n, "results", "summaries") for n in names] + [RESULTS + "/summaries"]
 
 
 def find(name):

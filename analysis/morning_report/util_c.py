@@ -4,10 +4,8 @@ import glob
 import os
 import re
 import subprocess
+from runners.paths import LOG, ROOT, WT  # noqa: F401
 
-ROOT = "/home/pragya/claspr"
-WT = "/home/pragya/claspr-wt"
-LOG = os.path.join(ROOT, "docs/internal/overnight_log.md")
 NARR = "<!-- NARRATIVE -->"
 
 

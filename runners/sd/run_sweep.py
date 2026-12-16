@@ -18,6 +18,7 @@ from runners.sd import conditions
 from runners.sd.build import ROOT, load_cfg
 from runners.sd.policies import uses_orin as _uses_orin  # noqa: F401
 from runners.sd.run_batch import a6000_lock, load_trace, run_episode, start_edge_servers
+from runners.paths import ORIN_HOST
 
 FINAL_POLICIES = ["arbiter", "arbiter_v0", "always_edge", "always_device", "static_phase", "best_single_static", "oracle", "rule_filled"]
 POLICIES = ["arbiter", "arbiter_v0", "always_edge", "always_device", "static_phase"]
@@ -75,7 +76,7 @@ def main(argv=None):
     ap.add_argument("--port-offset", type=int, default=0, help="add to the edge server ports (10711-13...) so a second sweep can keep its own servers resident")
     ap.add_argument("--carla-host", default="127.0.0.1")
     ap.add_argument("--carla-port", type=int, default=2600)
-    ap.add_argument("--orin-host", default="172.17.13.100")
+    ap.add_argument("--orin-host", default=ORIN_HOST)
     ap.add_argument("--framing", default="jpeg")
     ap.add_argument("--trigger", default="time_window_rate")
     ap.add_argument("--yield-s", type=float, default=0.0, help="optional yield between episodes (0: the scheduler orders access)")

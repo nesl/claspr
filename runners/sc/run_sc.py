@@ -24,6 +24,7 @@ import zlib
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
+from runners.paths import expand  # noqa: E402
 
 PERC_MAP = {"device": "local", "cloud": "cloud"}
 
@@ -612,7 +613,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
     a = ap.parse_args()
-    cfg = json.load(open(a.config))
+    cfg = expand(json.load(open(a.config)))
     run = Run(cfg)
     run.execute()
     if run.error:

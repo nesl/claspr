@@ -3,15 +3,16 @@
 # Usage: run_route.sh <route_xml> <out_dir> [port=2400] [tm_port=8400]
 # Caller must hold the GPU lock: flock -x /tmp/claspr_a6000.lock run_route.sh ...
 set -euo pipefail
+. "$(dirname "$0")/../localenv.sh"
 ROUTE=$(readlink -f "$1"); OUT=$(readlink -f "${2}"); PORT="${3:-2400}"; TM="${4:-8400}"
-SL="${SIMLINGO_DIR:-/home/pragya/claspr/third_party/simlingo}"
+SL="${SIMLINGO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)/third_party/simlingo}"
 PY=~/miniconda3/envs/claspr-simlingo/bin/python
-CKPT="${SIMLINGO_CKPT:-/home/pragya/claspr_models/simlingo_hf/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt}"
+CKPT="${SIMLINGO_CKPT:-$CLASPR_MODELS/simlingo_hf/simlingo/checkpoints/epoch=013.ckpt/pytorch_model.pt}"
 $PY "$(dirname "$0")/patch_evaluator.py" "$SL"; $PY "$(dirname "$0")/patch_variants.py" "$SL"; $PY "$(dirname "$0")/patch_sl2.py" "$SL"; $PY "$(dirname "$0")/patch_sl3.py" "$SL"; $PY "$(dirname "$0")/patch_sl4.py" "$SL"; $PY "$(dirname "$0")/patch_sl5.py" "$SL"; $PY "$(dirname "$0")/patch_sl6.py" "$SL"; $PY "$(dirname "$0")/patch_sl7.py" "$SL"; $PY "$(dirname "$0")/patch_sl8.py" "$SL"; $PY "$(dirname "$0")/patch_sl9.py" "$SL"
 mkdir -p "$OUT"
-export HF_HOME=/home/pragya/claspr_hf CLASPR_EXTERNAL_CARLA=1 CARLA_ROOT=/nonexistent
+export CLASPR_EXTERNAL_CARLA=1 CARLA_ROOT=/nonexistent
 export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="${GPU:-1}"
-export PYTHONPATH="$(dirname "$(readlink -f "$0")"):/home/pragya/claspr_models/carla_pyapi:$SL:$SL/team_code:$SL/Bench2Drive/leaderboard:$SL/Bench2Drive/scenario_runner"
+export PYTHONPATH="$(dirname "$(readlink -f "$0")"):$CLASPR_MODELS/carla_pyapi:$SL:$SL/team_code:$SL/Bench2Drive/leaderboard:$SL/Bench2Drive/scenario_runner"
 export SCENARIO_RUNNER_ROOT="$SL/Bench2Drive/scenario_runner" WORK_DIR="$SL"
 export ROUTES="$ROUTE" SAVE_PATH="$OUT/viz/" IS_BENCH2DRIVE=True
 cd "$SL"

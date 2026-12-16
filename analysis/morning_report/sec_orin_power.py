@@ -2,9 +2,10 @@
 import glob
 import os
 from . import common as C
+from runners.paths import RESULTS
 
 SD_POWER_GLOBS = [os.path.join(C.WT, "sd", "results", "SD", "orin_tegra", "orin_power.csv"),
-                  "/home/pragya/claspr/results/SD/orin_tegra/orin_power.csv"]
+                  RESULTS + "/SD/orin_tegra/orin_power.csv"]
 
 
 def idle_sum_w():

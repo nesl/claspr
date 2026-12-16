@@ -25,7 +25,7 @@
   "gap_kg": 0.6,
   "speed_cap": 15.0,
   "tracker": "sort",
-  "detector_weights": "/home/pragya/claspr_models/yolov8x.pt"
+  "detector_weights": "$CLASPR_MODELS/yolov8x.pt"
  },
  "runs": [
   {
@@ -45,7 +45,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_none_sort_r0",
@@ -64,7 +64,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cc_wifi_sort_r0",
@@ -83,7 +83,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_wifi_sort_r0",
@@ -111,7 +111,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_5g_sort_r0",
@@ -139,7 +139,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_none_sort_r1",
@@ -158,7 +158,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cc_wifi_sort_r1",
@@ -177,7 +177,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_wifi_sort_r1",
@@ -205,7 +205,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_5g_sort_r1",
@@ -233,7 +233,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_none_sort_r2",
@@ -252,7 +252,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cc_wifi_sort_r2",
@@ -271,7 +271,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_wifi_sort_r2",
@@ -299,7 +299,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_cd_5g_sort_r2",
@@ -327,7 +327,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_none_sort_r0",
@@ -346,7 +346,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cc_wifi_sort_r0",
@@ -365,7 +365,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_wifi_sort_r0",
@@ -393,7 +393,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_5g_sort_r0",
@@ -421,7 +421,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_none_sort_r1",
@@ -440,7 +440,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cc_wifi_sort_r1",
@@ -459,7 +459,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_wifi_sort_r1",
@@ -487,7 +487,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_5g_sort_r1",
@@ -515,7 +515,7 @@
    "control": "cloud",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_none_sort_r2",
@@ -534,7 +534,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cc_wifi_sort_r2",
@@ -553,7 +553,7 @@
    "control": "cloud",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_wifi_sort_r2",
@@ -581,7 +581,7 @@
    "control": "cloud",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_cd_5g_sort_r2",
@@ -609,7 +609,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_ch3_parity_mpc_cc_none_sort_r0",
@@ -628,7 +628,7 @@
    "control": "device",
    "network": "none",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_dd_wifi_sort_r0",
@@ -638,7 +638,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_dd_5g_sort_r0",
@@ -648,7 +648,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_dd_wifi_sort_r1",
@@ -658,7 +658,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_dd_5g_sort_r1",
@@ -668,7 +668,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_dd_wifi_sort_r2",
@@ -678,7 +678,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_pid_dd_5g_sort_r2",
@@ -688,7 +688,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_dd_wifi_sort_r0",
@@ -698,7 +698,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_dd_5g_sort_r0",
@@ -708,7 +708,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_dd_wifi_sort_r1",
@@ -718,7 +718,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_dd_5g_sort_r1",
@@ -728,7 +728,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_dd_wifi_sort_r2",
@@ -738,7 +738,7 @@
    "control": "device",
    "network": "wifi",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   },
   {
    "run_id": "v2_mpc_dd_5g_sort_r2",
@@ -748,7 +748,7 @@
    "control": "device",
    "network": "5g",
    "tracker": "sort",
-   "pad_file": "/home/pragya/claspr-wt/cc/configs/latency/orin_yolo11m_server_time_ms.txt"
+   "pad_file": "configs/latency/orin_yolo11m_server_time_ms.txt"
   }
  ]
 }

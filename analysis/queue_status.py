@@ -1,7 +1,7 @@
 """One-page queue status: per matrix runs done/total, ETA, lock holders, containers. Writes results/summaries/queue_status.md."""
 import glob, os, subprocess, time, json, sys
 
-W = "/home/pragya/claspr-wt"
+W = WT
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "results", "summaries", "queue_status.md")
 
 

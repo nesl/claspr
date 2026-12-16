@@ -12,8 +12,9 @@ from runners.sd.build import ROOT, build_arbiter, load_cfg
 from runners.sd.driver import KinEnv
 from runners.sd.loop import run_loop
 from runners.sd.network import NetworkState
+from runners.paths import RESULTS
 
-RES = os.environ.get("CLASPR_RESULTS", "/home/pragya/claspr/results") + "/summaries"
+RES = RESULTS + "/summaries"
 
 
 def test_names_and_base_net():

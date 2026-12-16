@@ -12,14 +12,14 @@ import os
 import subprocess
 import sys
 import time
+from runners.paths import LOG, ORIN_HOST, ORIN_SSH
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-O = "nesl@172.17.13.100"
+O = ORIN_SSH
 PY = os.path.expanduser("~/miniconda3/envs/claspr-core/bin/python")
 RUNGS = {"qwen3vl2b_decision_roi": ("Qwen--Qwen3-VL-2B-Instruct", 10640), "florence2_base_roi": ("florence-community--Florence-2-base", 10641)}
 CELLS = [(40, "car"), (20, "person")]
 HUB = "/mnt/ssd/claspr/claspr_hf/hub"
-LOG = "/home/pragya/claspr/docs/internal/overnight_log.md"
 
 
 def log(m):
@@ -63,11 +63,11 @@ def run_one(rung, port, speed, obst, rep, out, carla_port):
     rid = "SB_device_orin_real_%s_%dmph_%s_none_rep%d_vlm" % (rung, speed, obst, rep)
     if os.path.exists("%s/SB/%s/summary.json" % (out, rid)):
         return True
-    st = "/home/nesl/claspr_vlm/state/%s" % rung
+    st = "claspr_vlm/state/%s" % rung
     client = ("cd %s && export PYTHONPATH=%s PYTHONNOUSERSITE=1 && timeout 600 %s -m runners.run_experiment --scenario SB --tier device_orin_real "
               "--model %s --network none --speed-mph %d --obstacle %s --rep %d --seed %d --label vlm --send-policy latest_only --camera-fps 10 "
-              "--vehicle audi.tt --carla-port %d --server-host 172.17.13.100 --server-port %d --remote-server --remote-logs %s:%s --framing jpeg "
-              "--out-root %s %s" % (ROOT, ROOT, PY, rung, speed, obst, rep, 1000 + rep, carla_port, port, O, st, out, "--save-frames" if rep == 1 else ""))
+              "--vehicle audi.tt --carla-port %d --server-host %s --server-port %d --remote-server --remote-logs %s:%s --framing jpeg "
+              "--out-root %s %s" % (ROOT, ROOT, PY, rung, speed, obst, rep, 1000 + rep, carla_port, ORIN_HOST, port, O, st, out, "--save-frames" if rep == 1 else ""))
     full = "ssh -o BatchMode=yes %s '%s' && %s" % (O, service_cmd(rung, port).replace("'", "'\\''"), client)
     r = subprocess.run(["bash", os.path.join(ROOT, "runners/orinlock.sh"), "bash", "-c", full], capture_output=True, text=True, timeout=1500)
     ok = os.path.exists("%s/SB/%s/summary.json" % (out, rid))

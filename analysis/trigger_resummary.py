@@ -1,6 +1,6 @@
 """Offline re-summary of finished SB runs under other brake-trigger rules (k, W).
 
-    python -m analysis.trigger_resummary --root /home/pragya/claspr/results/SB --label screen2 --out-prefix results/summaries/trigger_k_resummary
+    python -m analysis.trigger_resummary --root $CLASPR_RESULTS/SB --label screen2 --out-prefix results/summaries/trigger_k_resummary
 
 Exact part: frames processed up to the logged trigger frame do not depend on the trigger rule (send policy and acks do not),
 so replaying the per-frame hit flags and capture times through a looser rule (k' <= k, W' >= W of the logged run) gives the
@@ -21,6 +21,7 @@ import numpy as np
 
 from analysis import phantom as PH
 from runners.trigger import Trigger
+from runners.paths import RESULTS
 
 RULES = [(3, 0.3), (3, 0.5), (2, 0.3), (2, 0.5), (1, 0.5)]   # (k, W); (3, 0.3) is the rule the screen2 runs used
 
@@ -140,7 +141,7 @@ def live_section(root, res):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default="/home/pragya/claspr/results/SB")
+    ap.add_argument("--root", default=RESULTS + "/SB")
     ap.add_argument("--label", default="screen2")
     ap.add_argument("--live-root", default="results/SB")
     ap.add_argument("--out-prefix", default="results/summaries/trigger_k_resummary")

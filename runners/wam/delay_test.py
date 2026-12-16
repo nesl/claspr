@@ -19,8 +19,9 @@ import numpy as np
 
 from runners.wam import carla_seq as cs
 from runners.wam.epona_plan import EponaPlanner, COND_FRAMES
+from runners.paths import RESULTS
 
-FRAMES = "/home/pragya/claspr/results/frames"
+FRAMES = RESULTS + "/frames"
 DEFAULT_RUNS = [
     "SB_cloud_a6000_yolo11x_40mph_car_none_rep1_screen1",
     "SB_cloud_a6000_yolo11x_40mph_car_none_rep1_screen2",

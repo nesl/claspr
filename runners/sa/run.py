@@ -14,6 +14,7 @@ import time
 
 import numpy as np
 import yaml
+from runners.paths import ORIN_HOST
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -38,7 +39,7 @@ def main():
     ap.add_argument("--server-port", type=int, default=10100)
     ap.add_argument("--model-gpu", type=int, default=1)
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
-    ap.add_argument("--orin-host", default="172.17.13.100")
+    ap.add_argument("--orin-host", default=ORIN_HOST)
     ap.add_argument("--orin-port", type=int, default=10530)
     ap.add_argument("--device-model", default=None)   # device tier detector name for the run id/meta (default: SA.yaml tiers.device.model)
     ap.add_argument("--label", default="run")

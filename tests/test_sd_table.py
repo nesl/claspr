@@ -7,8 +7,9 @@ import yaml
 from runners.sd.network import NetworkState
 from runners.sd.profile import ProfileSource
 from runners.sd.table import DecisionTable
+from runners.paths import RESULTS
 
-RES = os.environ.get("CLASPR_RESULTS", "/home/pragya/claspr/results") + "/summaries"
+RES = RESULTS + "/summaries"
 SD_YAML = os.path.join(os.path.dirname(__file__), "..", "configs", "scenarios", "SD.yaml")
 
 CSV = """rung,total_p50_ms,total_p95_ms,gpu_mem_torch_peak_mb,det_rate_visible,mean_iou_visible

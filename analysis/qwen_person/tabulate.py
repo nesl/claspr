@@ -3,8 +3,9 @@ Writes results/qwen7b_person_frames.csv (and, if the offline probe csv exists, m
 import os
 import numpy as np
 import pandas as pd
+from runners.paths import WT
 
-SB = "/home/pragya/claspr-wt/sb/results/SB"
+SB = WT + "/sb/results/SB"
 F = 800 / (2 * np.tan(np.radians(30)))      # fx = fy, 800 px wide, fov 60
 H = {"person": 1.8, "car": 1.45}            # nominal heights (m): walker.pedestrian.0001, tesla model3
 CAM_AHEAD = 0.5                              # camera 2.5 m ahead of ego origin, approx 2.0 m to bumper
