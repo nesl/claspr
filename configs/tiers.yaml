@@ -25,6 +25,21 @@ tiers:
     engine_format: tensorrt
     latency_file: results/summaries/thor_profiling.csv
     enabled: false
+  # VLA track (SimLingo end-to-end agent, runners/simlingo): model server `runners.simlingo.server`, ports 10650-10659 (Orin), 10609 (Thor service)
+  device_orin_simlingo:  # real Orin, torch 2.11 venv, merged LoRA + sdpa, no torch.compile (151 ms measured, orin_profiling.md)
+    host: 172.17.13.100
+    port: 10650
+    gpu: null
+    engine_format: pt_bf16_merged_sdpa
+    latency_file: results/summaries/orin_profiling/simlingo_merge_sdpa/load_summary.json
+    enabled: true        # timed runs only under runners/orinlock.sh, short blocks
+  device_thor_simlingo:  # placeholder: filled in when a Thor is reachable (deploy/thor, docs/thor_setup.md)
+    host: null
+    port: 10609
+    gpu: null
+    engine_format: pt_bf16_merged_sdpa
+    latency_file: results/summaries/thor_profiling.csv
+    enabled: false
   edge_a6000:
     host: 127.0.0.1
     port: 10000
