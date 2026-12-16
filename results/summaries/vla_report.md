@@ -83,6 +83,20 @@ Clean runs (no take-over artefact), edge 36/40 mph, 4 runs: SimLingo's first sus
 | Orin | 3 | 48.4 | 3.0 | 1 | 14.2 | 0.7 | 301 |
 | edge raw-stale (1 rep) | 1 | 93.6 | 13.1 | 0 | 3.91 | 2.0 | 100 |
 
+## Clean hand-over variant (SB_long, SimLingo drives from rest at its own speed, no speed force, no take-over transient)
+9 runs, 00:16 to 00:34 PST, 0 failed. `--own-drive`: SimLingo actuates from the first plan (brake held until then), accelerates to about 17 m/s in about 5 s and drives about 25 s on the straight road before the obstacle. Brakes at the very start are ignored for the first-brake metric (counted once the ego exceeded 5 m/s).
+
+| placement | n | stop gap m (per rep) | first-brake gap m (per rep) | collided obstacle | collided other | plan age p50 / p90 ms |
+|---|---|---|---|---|---|---|
+| edge | 3 | 0.4 / passed the obstacle / -0.4 | 9.9 / 5.9 / 6.8 | 1 (1.9 m/s), 1 passed without stopping | 0 | 115 / 124 |
+| cloud wifi | 3 | 3.7 / -0.4 / (lane loss) | 3.7 / 22.0 / (lane loss) | 1 (2.4 m/s) | 1 (lane loss, never reached the obstacle) | 149 / 164 |
+| Orin | 3 | never reached the obstacle in any rep | - | 0 | 1 (others ended as lane departure / spin) | 317 / 373 |
+
+Reading (SimLingo behaviour, no hand-over artefact in these runs; `takeover_artefact` False everywhere):
+* With ~100-150 ms plan age SimLingo drives the straight road stably at its own speed (steer within +-0.06) and reacts to the stationary broadside car late: first sustained brake 4 to 22 m before it (median 7 m at 16 to 17 m/s, i.e. about 0.4 s), which gives a stop 0 to 4 m from it in 2 of 6 edge/cloud runs, a low-speed hit (1.9 and 2.4 m/s) in 2 of 6, one pass without stopping and one lane loss. It does not brake for the obstacle at a useful distance.
+* With the real Orin (server 180 ms, plan age p50 about 320 ms) it cannot hold the lane even from a standing start: steer saturates at +-1 at about 10 m/s in the acceleration phase and all three reps end in a lane departure or spin within seconds, without reaching the obstacle. This is a latency effect (compensation on), not a forced-speed transient.
+* So the earlier SB_long 36/40 mph edge cells (flagged runs excluded) and this clean variant agree on the edge: braking 7-15 m before the car; the cloud wifi result sits at the same order with one lane loss; Orin fails earlier than any obstacle response can be seen.
+
 ## What is SimLingo behaviour and what is a harness effect
 SimLingo behaviour (holds for any harness that gives it a camera, speed and route):
 * It stops at the open Town05 junction at y of about 25 even with green lights and a stable controller (SB edge: 3/3 at both speeds), 120-150 m before the obstacle; the SB rows therefore say nothing about obstacle braking.
@@ -99,5 +113,5 @@ Harness effects (do not read as obstacle-response results):
 
 ## Not done / open
 * No arbiter (SD) rung was added (profile row only, not in scope). Thor tier is a placeholder.
-* The clean-hand-over question is open for cloud and Orin: a variant that starts the ego at SimLingo's own speed with a real warm-up (several seconds under SimLingo control before the obstacle zone) would separate latency effects from the forced-speed transient; SB_long edge 36 mph is the only such cell, n = 3.
+* Clean hand-over for 5g cloud was not run (edge, cloud wifi and Orin only, as requested).
 * Rep counts are 3 per cell (1 for rawstale); no confidence intervals.
