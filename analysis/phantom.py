@@ -75,9 +75,12 @@ def _rd(p):
     return list(csv.DictReader(open(p))) if os.path.exists(p) else []
 
 
-def _obstacle_bbox(d, meta):
+def _obstacle_bbox(d, meta, bbox="logged"):
+    """bbox="logged" (default): the box logged in client_events.json when present, else configs/obstacle_bbox.json.
+    bbox="config": always configs/obstacle_bbox.json (CARLA logs walker location z=0 = actor origin at the feet, which puts the
+    projected GT box 0.93 m too low; the config holds the validated box centre z = extent z)."""
     p = os.path.join(d, "client_events.json")
-    if os.path.exists(p):
+    if bbox == "logged" and os.path.exists(p):
         ob = json.load(open(p)).get("obstacle")
         if ob and ob.get("bb_loc") and ob.get("bb_ext"):
             return tuple(ob["bb_loc"]), tuple(ob["bb_ext"])
@@ -85,13 +88,13 @@ def _obstacle_bbox(d, meta):
     return tuple(bb["location"]), tuple(bb["extent"])
 
 
-def run_frames(d, scn=None):
+def run_frames(d, scn=None, bbox="logged"):
     """Per processed frame: dict(frame_id, dist, gt, dets, true_hit, iou, n_q, fp, hit, fire, gt_area, decision).
     dist = along-route distance to the obstacle at capture; fire = firing-set frame ids on the trigger frame else None;
     fp = target-class boxes (conf > thr) with IoU < 0.1 to the GT box (None for decision-mode rungs)."""
     meta = json.load(open(os.path.join(d, "run_meta.json")))
     scn = scn or meta["scenario_config"]
-    bb_loc, bb_ext = _obstacle_bbox(d, meta)
+    bb_loc, bb_ext = _obstacle_bbox(d, meta, bbox)
     s = scn["obstacle"]["spawn"]
     ob_m = geo.tf_matrix(s["x"], s["y"], s["z"], yaw=s["yaw"])
     cam = scn["camera"]
@@ -127,9 +130,9 @@ def firing_set(fr):
     return fire
 
 
-def run_phantom(d):
+def run_phantom(d, bbox="logged"):
     """Rule-A phantom metric for the logged trigger of a run: (meta, frames, result or None if no brake / decision mode)."""
-    meta, fr = run_frames(d)
+    meta, fr = run_frames(d, bbox=bbox)
     fire = firing_set(fr)
     if not fire or (fr and fr[0]["decision"]):
         return meta, fr, None
