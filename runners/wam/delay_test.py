@@ -52,7 +52,7 @@ def stale_row(run, act_row, d_ms):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["bench", "delay"], required=True)
+    ap.add_argument("--mode", choices=["bench", "delay", "ablate"], required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--runs", nargs="*", default=DEFAULT_RUNS)
     ap.add_argument("--frames-root", default=FRAMES)
@@ -115,6 +115,29 @@ def main():
             w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
         json.dump(meta, open(os.path.join(a.out, "bench_summary.json"), "w"), indent=1)
         print(json.dumps(summ, indent=1))
+        return
+
+    if a.mode == "ablate":
+        out = []
+        for run in runs[:2]:
+            for last in range(18, run.n - 31, 8):
+                w, rel, ryaw = run.epona_inputs(last)
+                imgs = [run.image(i) for i in w]
+                black = [np.zeros_like(imgs[0]) for _ in w]
+                t = run.t[last]
+                truth = [abs(float(np.interp(t + tt, run.t, run.y) - run.y[last])) for tt in (1.0, 2.0, 3.0)]
+                row = {"run": run.name, "last": last, "true_x1": truth[0], "true_x2": truth[1], "true_x3": truth[2],
+                       "hist_step_m": float(rel[-1, 0])}
+                for tag, (im, rp) in {"real": (imgs, rel), "pose_zero": (imgs, rel * 0), "pose_x2": (imgs, rel * 2),
+                                      "black": (black, rel), "black_pose_zero": (black, rel * 0)}.items():
+                    r = pl.plan(im, rp, ryaw if tag != "pose_zero" else ryaw * 0, crop_mode=a.crop_mode)
+                    for j, k in ((4, 1), (9, 2), (14, 3)):
+                        row[f"{tag}_x{k}"] = float(r.traj[j, 0])
+                    row[f"{tag}_y3"] = float(r.traj[14, 1])
+                out.append(row)
+        with open(os.path.join(a.out, "ablate.csv"), "w", newline="") as f:
+            w_ = csv.DictWriter(f, fieldnames=list(out[0])); w_.writeheader(); w_.writerows(out)
+        print("ablate done", len(out))
         return
 
     # ---- delay test
