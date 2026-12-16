@@ -1,4 +1,4 @@
-# Queue status (2026-12-16 06:15 PST)
+# Queue status (2026-12-16 07:16 PST)
 
 | priority / matrix | done / total | min per run | ETA (h, own pace) |
 |---|---|---|---|
@@ -11,5 +11,5 @@ A6000 lock holder: none
 Orin lock holder: none
 Scheduler queue: 
 CARLA containers: none
-GPU: 0, 0 %, 208 MiB;1, 0 %, 21049 MiB;
+GPU: 0, 2 %, 208 MiB;1, 0 %, 4522 MiB;
 Disk free: 60G
