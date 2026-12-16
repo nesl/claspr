@@ -77,7 +77,23 @@ def own_cells(reps, text=False):
     return cells
 
 
-def build_cells(reps, only=None, placements=None, text=False, ablation=True, own=False):
+def own_ext_cells(reps, text=False):
+    """Day 3: own-drive, cloud 5g (the missing cell) x reps, then own-drive edge with raw-stale plans (no compensation) x reps."""
+    cells = []
+    for rep in range(1, reps + 1):
+        r, plc, net = PLACEMENTS["cloud_5g"]
+        cells.append({"scenario": "SB_long", "mph": 0, "own": True, "pname": "cloud_5g", "placement": plc, "net": net, "resource": r, "rep": rep,
+                      "seed": 1000 + rep, "text": text, "save_frames": rep == 1, "label": "run", "extra": ["--own-drive"]})
+    for rep in range(1, reps + 1):
+        r, plc, net = PLACEMENTS["edge"]
+        cells.append({"scenario": "SB_long", "mph": 0, "own": True, "pname": "edge", "placement": plc, "net": net, "resource": r, "rep": rep,
+                      "seed": 1000 + rep, "text": text, "save_frames": False, "label": "rawstale", "extra": ["--own-drive", "--no-plan-compensate"]})
+    return cells
+
+
+def build_cells(reps, only=None, placements=None, text=False, ablation=True, own=False, own_ext=False):
+    if own_ext:
+        return own_ext_cells(reps, text)
     if own:
         return own_cells(reps, text)
     cells = []
@@ -241,6 +257,7 @@ def main():
     ap.add_argument("--stop-at", default="2026-12-16 06:30", help="no new block starts after this time (PST)")
     ap.add_argument("--yield-s", type=float, default=60.0)
     ap.add_argument("--own", action="store_true", help="only the clean hand-over variant (SB_long own-speed drive: edge, cloud wifi, Orin)")
+    ap.add_argument("--own-ext", action="store_true", help="Day 3: own-drive cloud 5g x reps, then own-drive edge raw-stale x reps")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--exec-one", default=None)
@@ -248,7 +265,7 @@ def main():
     if a.exec_one:
         exec_block(json.load(open(a.exec_one)))
         return
-    cells = build_cells(a.reps, a.only, a.placements.split(",") if a.placements else None, a.text, own=a.own)
+    cells = build_cells(a.reps, a.only, a.placements.split(",") if a.placements else None, a.text, own=a.own, own_ext=a.own_ext)
     todo = [c for c in cells if a.overwrite or not os.path.exists(os.path.join(cell_dir(c), "summary.json"))]
     blocks = blocks_of(todo)
     if a.list:
