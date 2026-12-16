@@ -57,6 +57,7 @@ def main(argv=None):
     ap.add_argument("--compile", default="vit+layers", choices=["vit+layers", "none"])
     ap.add_argument("--framing", default="jpeg", choices=["pickle", "jpeg"])
     ap.add_argument("--target-dist", type=float, nargs=2, default=[30.0, 40.0])
+    ap.add_argument("--no-plan-compensate", action="store_true", help="use the stale plan as computed (default: it is re-expressed in the current ego frame with the ego odometry)")
     ap.add_argument("--save-frames", action="store_true")
     ap.add_argument("--timeout-s", type=float, default=60)
     ap.add_argument("--timeout-ready", type=float, default=300)
@@ -116,7 +117,7 @@ def main(argv=None):
     from runners.simlingo import client_vla
     cargs = argparse.Namespace(speed_mph=a.speed_mph, vehicle=a.vehicle, obstacle=a.obstacle, carla_host=a.carla_host, carla_port=a.carla_port,
                                server_host=a.server_host, server_port=a.server_port, framing=a.framing, send_policy=a.send_policy,
-                               camera_fps=a.camera_fps, timeout_s=a.timeout_s)
+                               camera_fps=a.camera_fps, timeout_s=a.timeout_s, plan_compensate=not a.no_plan_compensate)
     frames_dir = os.path.join(a.out_root, "frames", run_id) if a.save_frames else None
     CL = client_vla.VLASBClient if a.scenario == "SB" else client_vla.VLASCClient
     cl = CL(scn, cargs, out, delay_trace=trace, frames_dir=frames_dir, d1=a.target_dist[0], d2=a.target_dist[1])
@@ -148,7 +149,7 @@ def main(argv=None):
             "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph if a.scenario == "SB" else None, "vehicle": a.vehicle,
             "text": a.text, "build": srv_meta.get("build"), "server": "runners.simlingo.server", "server_host": a.server_host,
             "server_port": a.server_port, "framing": a.framing, "send_policy": "latest_only", "camera_fps": 20,
-            "camera": "simlingo 1024x512 fov110 at (-1.5,0,2.0)", "target_dist_m": a.target_dist, "trace": trace_path,
+            "camera": "simlingo 1024x512 fov110 at (-1.5,0,2.0)", "target_dist_m": a.target_dist, "plan_compensate": not a.no_plan_compensate, "trace": trace_path,
             "trace_start_index": trace.start, "trigger": "none (SimLingo brakes by itself)", "end_reason": reason,
             "tier_config": tiers["tiers"].get({"edge": "edge_a6000", "cloud": "edge_a6000", "orin": "device_orin_simlingo",
                                                 "thor": "device_thor_simlingo"}[a.placement]),
@@ -161,6 +162,11 @@ def main(argv=None):
         summ = postprocess(out, scn, video_every=5)
         summ.update(ev.get("vla") or {})
         summ["braked_by_itself"] = "brake_received" in ev
+        summ["first_brake_distance_m"] = summ.get("brake_received_distance_m")       # alias: along-route distance to the obstacle at the first sustained brake
+        gap_b = summ.get("bumper_gap_at_brake_m")
+        summ["first_brake_gap_m"] = gap_b
+        summ["stop_far_from_obstacle"] = (summ.get("stop_bumper_gap_m") or 0) > 50.0      # stopped, but nowhere near the obstacle: not an obstacle response
+        summ["brake_far_from_obstacle"] = (gap_b or 0) > 50.0
         json.dump(summ, open(os.path.join(out, "summary.json"), "w"), indent=1)
     else:
         sp = os.path.join(out, "summary.json")

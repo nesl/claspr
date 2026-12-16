@@ -241,3 +241,11 @@ def camera_extrinsics():
     e[:3, :3] = np.eye(3)
     e[:3, 3] = [CAMERA["x"], CAMERA["y"], CAMERA["z"]]
     return e
+
+
+def reproject(wps, xy_cap, yaw_cap, xy_now, yaw_now):
+    """Express ego-frame waypoints of a plan computed at the capture pose in the CURRENT ego frame (optional plan compensation)."""
+    wps = np.asarray(wps, dtype=np.float64)
+    rot = np.array([[np.cos(yaw_cap), -np.sin(yaw_cap)], [np.sin(yaw_cap), np.cos(yaw_cap)]])
+    world = wps @ rot.T + np.asarray(xy_cap, dtype=np.float64)
+    return np.array([inverse_conversion_2d(p, xy_now, yaw_now) for p in world])

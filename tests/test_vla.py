@@ -136,3 +136,11 @@ def test_link_with_fake_server_persistent_threads(tmp_path):
     L.write_logs()
     L.close_link()
     assert (tmp_path / "frames.csv").exists()
+
+
+def test_reproject_identity_and_shift():
+    w = np.array([[5.0, 0.0], [10.0, 1.0]])
+    assert np.allclose(vc.reproject(w, (0, 0), 0.3, (0, 0), 0.3), w)
+    # ego moved 2 m forward along its heading: points come 2 m closer
+    r = vc.reproject(w, (0.0, 0.0), 0.0, (2.0, 0.0), 0.0)
+    assert np.allclose(r, [[3.0, 0.0], [8.0, 1.0]])

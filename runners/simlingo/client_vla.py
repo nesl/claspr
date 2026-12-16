@@ -247,6 +247,7 @@ class VLASBClient(VLALink, SBClient):
         self.d12 = (d1, d2)
         self.ctrl = vla_core.Controller()
         self.tick_rows = []
+        self.compensate = bool(getattr(args, "plan_compensate", False))
 
     def _targets(self, xy, yaw):
         return self.route_targets.ego_points(xy, yaw)
@@ -254,8 +255,20 @@ class VLASBClient(VLALink, SBClient):
     def setup_scene(self):
         SBClient.setup_scene(self)
         carla = self._carla
-        loc = self.ego.get_location()
-        route = _lane_route(self.world.get_map(), loc, carla)
+        # SimLingo obeys traffic lights (SB's other agents never see them): hold every light green so that a red light is not
+        # mistaken for obstacle behaviour. Logged in client_events.json (vla.traffic_lights).
+        n_tl = 0
+        for tl in self.world.get_actors().filter("traffic.traffic_light"):
+            tl.set_state(carla.TrafficLightState.Green)
+            tl.freeze(True)
+            n_tl += 1
+        self.events["traffic_lights_frozen_green"] = n_tl
+        # SB route = the scenario's own straight line: the Ch3 ego drives along its spawn heading (yaw -90, steering 0) THROUGH the junctions
+        # to the static car, which is not on a lane-following route (the lane turns at the T-junction at y ~ 0).
+        tf = self.ego.get_transform()
+        yaw = math.radians(tf.rotation.yaw)
+        d = np.arange(0.0, 500.0, 1.0)
+        route = np.stack([tf.location.x + d * math.cos(yaw), tf.location.y + d * math.sin(yaw)], 1)
         self.route_targets = vla_core.RouteTargets(route, *self.d12)
         self.route_xy = route
 
@@ -322,7 +335,11 @@ class VLASBClient(VLALink, SBClient):
             if self.speed_forced:
                 plan = self.current_plan()
                 if plan is not None and plan["cap_wall"] >= force_wall:
-                    steer, throttle, brake, desired = self.ctrl.step(plan["route"], speed, plan["speed_wps"])
+                    route_w = plan["route"]
+                    if self.compensate:
+                        xc, yc = self._cap_pose[plan["fid"]]
+                        route_w = vla_core.reproject(route_w, xc, yc, (loc.x, loc.y), math.radians(tf0.rotation.yaw))
+                    steer, throttle, brake, desired = self.ctrl.step(route_w, speed, plan["speed_wps"])
                     age = self.use_plan(plan, now)
                     plan_fid, src = plan["fid"], "simlingo"
                     brake_hist.append((rel, brake))
@@ -443,6 +460,9 @@ class VLASCClient(VLALink):
         for _ in range(5):
             w.tick()
         self.world = w
+        for tl in w.get_actors().filter("traffic.traffic_light"):      # SimLingo obeys lights: hold green (as in SB)
+            tl.set_state(carla.TrafficLightState.Green)
+            tl.freeze(True)
         self.prof = ProfileLeader(self.client, w, st["leader_profile"], dt=0.05)
         self.ego, self.leader = self.prof.ego, self.prof.leader
         route = _lane_route(w.get_map(), self.ego.get_location(), carla)
