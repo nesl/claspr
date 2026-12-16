@@ -29,6 +29,7 @@ def main():
         send_msg(s, pack({"frame_id": i, "timestamp": t, "rgb_frame": rgb, "speed": a.speed,
                           "target_points": np.array([[30.0, 0.0], [40.0, 0.0]], np.float32)}, framing="jpeg"))
         r = unpack(recv_msg(s))
+        r["route"], r["speed_wps"] = np.asarray(r["route"]), np.asarray(r["speed_wps"])
         print(i, "rtt %.0f ms" % ((time.time() - t) * 1000), "route", r["route"].shape, "speed_wps", r["speed_wps"].shape,
               "server %.0f ms" % (r["server_processing_time"] * 1000), r["timings"], "route[0..2]", np.round(r["route"][:3].ravel(), 2),
               "speed_wps[0..2]", np.round(r["speed_wps"][:3].ravel(), 2))

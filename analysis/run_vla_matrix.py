@@ -131,6 +131,14 @@ def run_cell(c, server_host, state_dir):
         except subprocess.TimeoutExpired:
             rc = -9
         ok = rc == 0 and os.path.exists(os.path.join(od, "summary.json"))
+        if ok:                                   # gate: a run without a single plan from the server is a failed run, not a result
+            try:
+                n_plans = json.load(open(os.path.join(od, "client_events.json"))).get("vla", {}).get("plans_received", 0)
+            except Exception:
+                n_plans = 0
+            if not n_plans:
+                ok = False
+                os.rename(os.path.join(od, "summary.json"), os.path.join(od, "summary_noplans.json"))
         log("%s %s attempt %d rc=%s %.0fs" % ("done" if ok else "FAILED", os.path.basename(od), attempt, rc, time.time() - t0))
         if ok:
             return True

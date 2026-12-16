@@ -244,7 +244,8 @@ def serve(pred, a):
                 out = pred.predict(msg["rgb_frame"], msg["speed"], msg["target_points"])
                 t_done = time.time()
                 total = (t_done - t_recv) * 1000.0
-                rep = {"ack": fid, "frame_id": fid, "route": out["route"], "speed_wps": out["speed_wps"], "language": out["language"],
+                rep = {"ack": fid, "frame_id": fid, "route": out["route"].tolist(), "speed_wps": out["speed_wps"].tolist(),   # lists: numpy 1.x client cannot unpickle numpy 2.x arrays (Orin)
+                        "language": out["language"],
                        "server_processing_time": total / 1000.0,
                        "timings": {k: out[k] for k in ("prep_ms", "model_ms", "embed_ms", "head_ms")}}
                 t_reply = time.time()
