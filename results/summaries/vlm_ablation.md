@@ -1,6 +1,6 @@
 # VLM efficiency ablation (offline profiling, batch 1)
 
-Tiers: `orin` = real Jetson AGX Orin (MAXN, unchanged; run 2026-12-15/16 night in lock-bounded blocks of at most 3 min); `a6000_edge` = same cells on the A6000, prepared (`analysis/vlm_ablation/run_a6000.sh`, priority 7) and NOT run yet. Raw per-frame results are kept outside git (`/mnt/ssd/claspr/vlm_raw/orin`); the full table is `vlm_ablation.csv` (one row per tier x model x mode x pixels x roi x precision), plots in `vlm_ablation_figs/`.
+Tiers: `orin` = real Jetson AGX Orin (MAXN, unchanged; run 2026-12-15/16 night in lock-bounded blocks of at most 3 min); `a6000_edge` = the same cells on the A6000 (`analysis/vlm_ablation/run_a6000.sh`, priority 7, vLLM 0.8.5 enforce_eager, gpu_memory_utilization 0.45 (3B) / 0.70 (7B)), run 2026-12-16 05:45 to 06:47 and stopped at 06:30 (no new cell started after): 20 of the 63 queued cells finished, see the end of this file. Raw per-frame results are kept outside git (`/mnt/ssd/claspr/vlm_raw/orin`); the full table is `vlm_ablation.csv` (one row per tier x model x mode x pixels x roi x precision), plots in `vlm_ablation_figs/`.
 
 ## Protocol
 
@@ -39,6 +39,50 @@ Compact grounding prompt v1 contained "Output [] if there is none"; Qwen answere
 ## Results per mode (key columns; all columns in vlm_ablation.csv)
 
 Latencies in ms (Orin, batch 1): total p50/p90/p95/p99, pre = crop/resize/processor, prefill = TTFT, decode = rest; pixels = max pixels after the crop; `n` = frames scored (partial cells stopped early are marked in status).
+
+### sb_decision, tier a6000_edge
+
+| model | precision | pixels | roi | status | n | total_p50_ms | total_p90_ms | total_p95_ms | total_p99_ms | pre_p50_ms | prefill_p50_ms | decode_p50_ms | out_tokens_mean | parse_fail_rate | ram_delta_mb | det_rate | recall_60_100m | recall_100_140m | recall_140_180m | recall_180_225m | first_det_dist_m |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen25vl_3b | awq | 120000 | none | complete | 248 | 63.92 | 64.36 | 64.67 | 66.63 | 5.13 | 45.53 | 13.22 | 2.00 | 0.00 | 1808 | 0.06 | 0.26 | 0.00 | 0.00 | 0.00 | 74/77 |
+| qwen25vl_3b | awq | 240000 | none | complete | 248 | 95.44 | 96.69 | 97.71 | 98.38 | 6.29 | 75.84 | 13.26 | 2.00 | 0.00 | 2266 | 0.03 | 0.15 | 0.00 | 0.00 | 0.00 | 74/75 |
+| qwen25vl_3b | awq | 480000 | none | complete | 248 | 159 | 160 | 161 | 161 | 8.86 | 137 | 13.23 | 2.00 | 0.00 | 2288 | 0.04 | 0.17 | 0.00 | 0.00 | 0.00 | 76/85 |
+| qwen25vl_3b | awq | 480000 | road | complete | 248 | 53.84 | 54.43 | 54.65 | 57.08 | 3.28 | 37.35 | 13.16 | 2.00 | 0.00 | 1897 | 0.06 | 0.23 | 0.04 | 0.02 | 0.00 | 147/100 |
+| qwen25vl_3b | bf16 | 480000 | none | complete | 248 | 153 | 154 | 155 | 155 | 9.27 | 131 | 13.00 | 2.00 | 0.00 | 2106 | 0.02 | 0.11 | 0.00 | 0.00 | 0.00 | 77/85 |
+| qwen25vl_7b | awq | 480000 | none | complete | 248 | 213 | 215 | 216 | 216 | 8.73 | 193 | 11.73 | 2.00 | 0.00 | 2013 | 0.19 | 0.87 | 0.00 | 0.00 | 0.00 | 96/95 |
+| qwen25vl_7b | bf16 | 480000 | none | complete | 248 | 209 | 211 | 212 | 213 | 9.05 | 175 | 24.66 | 2.00 | 0.00 | 1788 | 0.20 | 0.89 | 0.04 | 0.00 | 0.00 | 121/95 |
+
+
+### sc_perception, tier a6000_edge
+
+| model | precision | pixels | roi | status | n | total_p50_ms | total_p90_ms | total_p95_ms | total_p99_ms | pre_p50_ms | prefill_p50_ms | decode_p50_ms | out_tokens_mean | parse_fail_rate | ram_delta_mb | mae_m | bias_m | p90_abs_err_m | within20pct | mae_0_10m | mae_10_25m | mae_25_50m | mae_50_100m |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen25vl_7b | bf16 | 480000 | none | complete | 262 | 291 | 311 | 312 | 314 | 9.11 | 179 | 97.92 | 5.49 | 0.00 | 1945 | 30.52 | 26.93 | 94.64 | 0.14 | 22.44 | 80.19 | 67.38 | 29.40 |
+
+
+### grounding_compact, tier a6000_edge
+
+| model | precision | pixels | roi | status | n | total_p50_ms | total_p90_ms | total_p95_ms | total_p99_ms | pre_p50_ms | prefill_p50_ms | decode_p50_ms | out_tokens_mean | parse_fail_rate | ram_delta_mb | det_rate | mean_iou | fp_per_frame | first_det_dist_m | recall_60_100m | recall_140_180m | recall_180_225m |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen25vl_3b | awq | 120000 | none | complete | 248 | 255 | 345 | 347 | 349 | 5.08 | 44.27 | 206 | 17.79 | 0.00 | 1872 | 0.24 | 0.14 | 0.74 | 111/110 | 0.91 | 0.00 | 0.00 |
+| qwen25vl_3b | awq | 240000 | none | complete | 248 | 297 | 374 | 375 | 376 | 6.01 | 74.41 | 216 | 18.67 | 0.00 | 2126 | 0.38 | 0.26 | 0.62 | 167/169 | 1.00 | 0.16 | 0.00 |
+| qwen25vl_3b | awq | 480000 | none | complete | 248 | 361 | 437 | 438 | 440 | 8.33 | 138 | 215 | 19.46 | 0.00 | 1828 | 0.59 | 0.36 | 0.41 | 221/221 | 0.98 | 0.84 | 0.08 |
+| qwen25vl_3b | awq | 480000 | road | complete | 248 | 334 | 337 | 338 | 340 | 3.25 | 36.83 | 294 | 21.86 | 0.00 | 1977 | 0.57 | 0.34 | 0.40 | 221/221 | 0.68 | 0.76 | 0.27 |
+| qwen25vl_3b | awq | 480000 | road2x | complete | 248 | 335 | 412 | 414 | 420 | 5.94 | 92.57 | 235 | 20.87 | 0.00 | 1975 | 0.83 | 0.61 | 0.17 | 221/221 | 0.66 | 0.98 | 0.79 |
+| qwen25vl_3b | bf16 | 120000 | none | complete | 248 | 237 | 259 | 261 | 333 | 5.09 | 45.59 | 186 | 16.73 | 0.00 | 2167 | 0.27 | 0.16 | 0.73 | 111/110 | 1.00 | 0.00 | 0.00 |
+| qwen25vl_3b | bf16 | 240000 | none | complete | 248 | 290 | 328 | 364 | 368 | 6.34 | 73.00 | 211 | 18.10 | 0.00 | 1807 | 0.39 | 0.27 | 0.61 | 167/171 | 1.00 | 0.24 | 0.00 |
+| qwen25vl_3b | bf16 | 480000 | none | complete | 248 | 352 | 423 | 426 | 427 | 8.84 | 132 | 212 | 18.38 | 0.00 | 1937 | 0.61 | 0.38 | 0.39 | 221/188 | 1.00 | 0.88 | 0.08 |
+| qwen25vl_3b | bf16 | 480000 | road | complete | 248 | 242 | 330 | 332 | 333 | 3.20 | 38.50 | 200 | 18.89 | 0.00 | 2045 | 0.69 | 0.44 | 0.29 | 221/221 | 1.00 | 0.90 | 0.33 |
+| qwen25vl_3b | bf16 | 480000 | road2x | complete | 248 | 308 | 310 | 311 | 312 | 5.91 | 91.93 | 210 | 17.96 | 0.00 | 1560 | 0.94 | 0.69 | 0.06 | 221/221 | 1.00 | 1.00 | 0.86 |
+| qwen25vl_7b | awq | 480000 | none | complete | 248 | 393 | 459 | 460 | 461 | 8.36 | 195 | 189 | 17.91 | 0.19 | 2215 | 0.37 | 0.24 | 0.42 | 170/215 | 0.58 | 0.46 | 0.02 |
+
+
+### grounding_long, tier a6000_edge
+
+| model | precision | pixels | roi | status | n | total_p50_ms | total_p90_ms | total_p95_ms | total_p99_ms | pre_p50_ms | prefill_p50_ms | decode_p50_ms | out_tokens_mean | parse_fail_rate | ram_delta_mb | det_rate | mean_iou | fp_per_frame | first_det_dist_m | recall_60_100m | recall_140_180m | recall_180_225m |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| qwen25vl_7b | bf16 | 480000 | none | complete | 248 | 6268 | 6274 | 6282 | 6319 | 8.24 | 179 | 6081 | 211 | 0.00 | 1808 | 0.67 | 0.45 | 3.65 | 221/221 | 0.98 | 0.82 | 0.37 |
+
 
 ### sb_decision, tier orin
 
@@ -180,6 +224,7 @@ Not proposed: AWQ for boxes (no latency gain, accuracy loss), any numeric-distan
 ## What ran where / what is left
 
 * Orin (real, tier `orin`): see the status column; cells with `N/A` are listed with the reason (7B bf16: weights do not fit; Florence/Moondream: no free-text answer head for the choice/number modes). Everything else listed in `queue_orin*.txt` ran; `qwen25vl_3b` AWQ and `qwen3vl_2b` long grounding are partial (66 / 57 frames, 16 to 25 s per frame).
-* Left for the A6000 (not run, prepared): `bash analysis/vlm_ablation/run_a6000.sh` (queue `queue_a6000.txt`: all Orin cells plus 7B bf16, Moondream2, SmolVLM2-256M, 7B/3B bf16 ROI/pixel sweeps, Qwen3-VL and SmolVLM/InternVL long grounding; one cell per `python3 -m runners.a6000_sched --prio 7 --` hold, resumable, results in `results/vlm_ablation_raw/a6000_edge`); then `python -m analysis.vlm_ablation.report --raw-orin ... --raw-a6000 results/vlm_ablation_raw/a6000_edge --out results/summaries`. The A6000 path uses the claspr-vlm env (vLLM 0.8.5 guided decoding, transformers 4.57) and has not been executed: expect small API fixes. Frame dirs for it: `/mnt/ssd/claspr/vlm_root/frames`.
+* A6000 tier (`a6000_edge`): the runner was started at 05:45 on the idle A6000 and stopped starting cells at 06:30: **20 of 63 queued cells finished** (queue order: 3B/7B decision + compact cells, then 7B bf16, then the rest); 0 skipped by the 3-fail rule (first attempts failed for 3B bf16 and 7B bf16 only because of too small `gpu_memory_utilization` next to 4.5 GB held by another process, and for AWQ with compiled graphs (illegal memory access) so `QWEN_EAGER=1` was used; fixed in the script). Finished: 3B AWQ sb_decision (120k/240k/480k pixels, road), 3B bf16 sb_decision, 7B AWQ/bf16 sb_decision, 7B bf16 sc_perception, compact grounding 3B bf16 and AWQ at 120k/240k/480k/road/road2x, 7B AWQ compact, 7B bf16 grounding_long (complete, 248 frames). A6000 numbers: 3B decision 160 ms (AWQ) / 153 ms (bf16) p50, compact box on `road2x` 308 ms p50 (bf16, det 0.94, FP 0.06) / 335 ms (AWQ, 0.83), full-frame compact 352 ms (0.61); 7B bf16 sb_decision 209 ms (yes-rate 0.20), 7B bf16 distance MAE 30.5 m (within-20 % 0.14), 7B bf16 long grounding 6.3 s/frame, det 0.67, FP 3.65/frame. Detection rates are identical to the Orin ones (same weights, same frames); the Orin/A6000 latency ratio is 3 to 4x, as in the earlier rung profiling. Note: A6000 3B AWQ is not faster than bf16 either (compact 361 vs 352 ms).
+* Left for the A6000 (43 cells, not run): everything else in `queue_a6000.txt` (sc_decision, sa_perception, sc_perception for the other models, Qwen3-VL-2B, SmolVLM/SmolVLM2, InternVL, Florence-2, Moondream2, remaining 7B bf16 sweeps, 3B bf16 long grounding). Resume with `bash analysis/vlm_ablation/run_a6000.sh` (finished cells are skipped; `STOP_HHMM` env var sets the stop time); then `python -m analysis.vlm_ablation.report --raw-orin /mnt/ssd/claspr/vlm_raw/orin --raw-a6000 results/vlm_ablation_raw/a6000_edge --out results/summaries`. Frame dirs: `/mnt/ssd/claspr/vlm_root/frames`.
 * Limitations: no negative frames in the sb set; SC action labels are brake-dominated; SA frames partly carry the YOLO overlay; ROI tuned on the evaluation scenario; vLLM `ram_delta` reflects the KV-cache reservation; latency from a single pass (200 evenly spaced calls); Orin shared with other agents (CPU/GPU contention outside the lock was not measured, tegrastats not logged per block); no AI-controller closed-loop check.
 * TODO (not now): Alpamayo with reasoning on/off as a flag of the backend (`reasoning=True/False`), same modes and table.
