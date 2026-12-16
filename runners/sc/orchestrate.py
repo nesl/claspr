@@ -78,6 +78,7 @@ def main():
     grid = json.load(open(a.grid))
     base = grid["base"]
     stop_h, stop_m = [int(x) for x in a.stop_after.split(":")]
+    pending = []
     for spec in grid["runs"]:
         cfg = dict(base)
         cfg.update(spec)
@@ -85,13 +86,34 @@ def main():
         if os.path.exists(os.path.join(cfg["out_dir"], "run_meta.json")) and not cfg.get("overwrite"):
             print("skip existing", cfg["run_id"])
             continue
+        pending.append(cfg)
+
+    def a6000_blocked():
+        """A higher-priority A6000 driver (the SD sweep) is alive: A6000 cells would only wait, so run Orin-only cells first."""
+        try:
+            from runners.a6000_sched import higher_alive
+            return higher_alive(2) is not None
+        except Exception:
+            return False
+
+    while pending:
         now = datetime.datetime.now()
         stop = now.replace(hour=stop_h, minute=stop_m, second=0, microsecond=0)
         if a.stop_at:
             stop = datetime.datetime.strptime(a.stop_at, "%Y-%m-%d %H:%M")
         if now > stop:
-            log("past stop time, not starting %s" % cfg["run_id"])
+            log("past stop time, not starting %s" % pending[0]["run_id"])
             break
+        pick = None
+        for c in pending:
+            if "a6000" not in c.get("locks", ["a6000"]) or not a6000_blocked():
+                pick = c
+                break
+        if pick is None:                      # only A6000 cells left and a higher-priority driver is alive: wait
+            time.sleep(30)
+            continue
+        pending.remove(pick)
+        cfg = pick
         ok = False
         for attempt in range(1, 4):
             os.makedirs(cfg["out_dir"], exist_ok=True)
@@ -100,8 +122,8 @@ def main():
             t0 = time.time()
             try:
                 lockcmd = []
-                for lk in cfg.get("locks", ["a6000"]):      # Orin lock first, then A6000 (night rules)
-                    lockcmd += ["flock", "-x", {"a6000": LOCK, "orin": "/tmp/claspr_orin.lock"}[lk]]
+                for lk in cfg.get("locks", ["a6000"]):      # Orin lock first, then the A6000 scheduler (priority 2); no yields (night rules, one scheduler)
+                    lockcmd += ["flock", "-x", "/tmp/claspr_orin.lock"] if lk == "orin" else [sys.executable, "-m", "runners.a6000_sched", "--prio", "2", "--"]
                 r = subprocess.run(lockcmd + [sys.executable, "-m", "runners.sc.orchestrate", "--exec-one", cp],
                                    cwd=REPO, timeout=cfg.get("timeout_s", 600) + 7200)
                 rc = r.returncode
@@ -110,7 +132,6 @@ def main():
             ev = os.path.join(cfg["out_dir"], "events.json")
             ok = rc == 0 and os.path.exists(os.path.join(cfg["out_dir"], "run_meta.json"))
             log("%s attempt %d rc=%s ok=%s wall=%.0fs" % (cfg["run_id"], attempt, rc, ok, time.time() - t0))
-            time.sleep(cfg.get("yield_s", 60))        # night rules: yield the lock(s) >= 60 s between runs
             if ok:
                 break
             cfg["force_restart"] = True
