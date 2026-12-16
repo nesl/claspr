@@ -1,0 +1,19 @@
+# Python packages for the Thor env (torch/torchvision and vllm are installed separately by setup.sh, see docs/thor_setup.md).
+# ultralytics is pinned to the version used on flash and the Orin so that preprocessing and NMS agree.
+ultralytics==8.3.253
+opencv-python-headless
+numpy<2.3
+scipy
+pandas
+pyyaml
+tabulate
+matplotlib
+pillow
+huggingface_hub
+hf_transfer
+transformers>=4.57
+accelerate
+onnx
+onnxslim
+timm
+psutil

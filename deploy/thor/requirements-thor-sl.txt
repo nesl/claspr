@@ -1,0 +1,8 @@
+# SimLingo extras, installed with pip --target into $THOR_HOME/pylibs_sl (kept apart: SimLingo needs the old transformers)
+transformers==4.46.3
+peft
+timm
+hydra-core
+omegaconf
+lightning
+einops
