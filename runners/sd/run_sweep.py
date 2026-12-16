@@ -46,7 +46,10 @@ def carla_up(port):
 def restart_carla(port):
     subprocess.call(["docker", "rm", "-f", "claspr-carla-%d" % port], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.call([os.path.join(ROOT, "runners", "launch_carla.sh"), str(port), "0"])
-    time.sleep(40)
+    t0 = time.time()
+    time.sleep(30)
+    while time.time() - t0 < 240 and not carla_up(port):      # wait until the simulator really answers
+        time.sleep(5)
 
 
 def main(argv=None):
