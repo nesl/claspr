@@ -36,28 +36,43 @@ def log(msg):
 
 
 def cell_id(c):
-    spd = ("%dmph_" % c["mph"]) if c["scenario"] == "SB" else ""
+    spd = ("%dmph_" % c["mph"]) if c["scenario"].startswith("SB") else ""
     model = "simlingo_text" if c.get("text") else "simlingo_action"
-    return "VLA_%s_%s_%s_%s%s_rep%d_run" % (c["scenario"], c["placement"], model, spd, c["net"], c["rep"])
+    return "VLA_%s_%s_%s_%s%s_rep%d_%s" % (c["scenario"], c["placement"], model, spd, c["net"], c["rep"], c.get("label", "run"))
 
 
 def cell_dir(c):
     return os.path.join(OUT, c["scenario"], cell_id(c))
 
 
-def build_cells(reps, only=None, placements=None, text=False):
-    cells = []
-    for rep in range(1, reps + 1):
-        for scn in ("SB", "SC_stress"):
-            if only and scn != only:
+MPH_SB = {"SB": (40, 60), "SB_long": (36, 40, 60), "SC_stress": (None,)}      # 36 mph = 16 m/s = SimLingo's own cruise speed (SB_long only)
+# phases, in order (lead: straight-road SB_long edge first, then SC_stress, then the rest, then the raw-stale ablation)
+PHASES = [("SB_long", ["edge"]), ("SC_stress", None), ("SB_long", ["cloud_wifi", "cloud_5g", "orin"]), ("SB", None)]
+
+
+def _cells(rep, scn, names, text, label="run", extra=None, save=None):
+    out = []
+    for res in ("a6000", "orin"):
+        for name, (r, plc, net) in PLACEMENTS.items():
+            if r != res or (names and name not in names):
                 continue
-            for res in ("a6000", "orin"):
-                for name, (r, plc, net) in PLACEMENTS.items():
-                    if r != res or (placements and name not in placements):
-                        continue
-                    for mph in ((40, 60) if scn == "SB" else (None,)):
-                        cells.append({"scenario": scn, "mph": mph, "pname": name, "placement": plc, "net": net, "resource": r,
-                                      "rep": rep, "seed": 1000 + rep, "text": text, "save_frames": rep == 1})
+            for mph in MPH_SB[scn]:
+                out.append({"scenario": scn, "mph": mph, "pname": name, "placement": plc, "net": net, "resource": r, "rep": rep,
+                            "seed": 1000 + rep, "text": text, "save_frames": (rep == 1) if save is None else save, "label": label,
+                            "extra": extra or []})
+    return out
+
+
+def build_cells(reps, only=None, placements=None, text=False, ablation=True):
+    cells = []
+    for scn, names in PHASES:
+        if only and scn != only:
+            continue
+        for rep in range(1, reps + 1):
+            cells += _cells(rep, scn, [n for n in (names or PLACEMENTS) if not placements or n in placements], text)
+    if ablation and not only:       # raw-stale plans (no ego-motion compensation), edge, 1 rep: same cells as the main edge cells
+        for scn in ("SB_long", "SB", "SC_stress"):
+            cells += _cells(1, scn, ["edge"], text, label="rawstale", extra=["--no-plan-compensate"], save=False)
     return cells
 
 
@@ -117,7 +132,7 @@ def run_cell(c, server_host, state_dir):
     os.makedirs(od, exist_ok=True)
     cmd = [PY, "-m", "runners.simlingo.run_vla", "--scenario", c["scenario"], "--placement", c["placement"], "--network", c["net"],
            "--rep", str(c["rep"]), "--seed", str(c["seed"]), "--carla-port", str(CARLA_PORT), "--server-host", server_host,
-           "--server-port", str(PORT), "--no-spawn", "--remote-logs", state_dir, "--timeout-s", "70" if c["scenario"] == "SB" else "180"]
+           "--server-port", str(PORT), "--no-spawn", "--remote-logs", state_dir, "--timeout-s", {"SB": "70", "SB_long": "100"}.get(c["scenario"], "180"), "--label", c.get("label", "run")] + c.get("extra", [])
     if c["mph"]:
         cmd += ["--speed-mph", str(c["mph"])]
     if c.get("text"):

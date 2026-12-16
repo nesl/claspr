@@ -38,7 +38,7 @@ def wait_port(host, port, timeout):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scenario", default="SB", choices=["SB", "SC_stress"])
+    ap.add_argument("--scenario", default="SB", choices=["SB", "SB_long", "SC_stress"])
     ap.add_argument("--placement", default="edge", choices=["edge", "cloud", "orin", "thor"])
     ap.add_argument("--network", default="none")
     ap.add_argument("--speed-mph", type=float, default=40)
@@ -59,7 +59,7 @@ def main(argv=None):
     ap.add_argument("--target-dist", type=float, nargs=2, default=[30.0, 40.0])
     ap.add_argument("--no-plan-compensate", action="store_true", help="use the stale plan as computed (default: it is re-expressed in the current ego frame with the ego odometry)")
     ap.add_argument("--save-frames", action="store_true")
-    ap.add_argument("--timeout-s", type=float, default=60)
+    ap.add_argument("--timeout-s", type=float, default=90)
     ap.add_argument("--timeout-ready", type=float, default=300)
     ap.add_argument("--label", default="")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results", "VLA"))
@@ -67,12 +67,13 @@ def main(argv=None):
     ap.add_argument("--camera-fps", type=float, default=20)
     a = ap.parse_args(argv)
 
-    scn_name = "SB" if a.scenario == "SB" else "SC_stress"
+    scn_name = a.scenario
+    is_sb = a.scenario.startswith("SB")
     scn = yaml.safe_load(open(os.path.join(ROOT, "configs/scenarios/%s.yaml" % scn_name)))
     net_cfg = yaml.safe_load(open(os.path.join(ROOT, "configs/network.yaml")))
     tiers = yaml.safe_load(open(os.path.join(ROOT, "configs/tiers.yaml")))
     model = "simlingo_text" if a.text else "simlingo_action"
-    spd = ("%dmph_" % a.speed_mph) if a.scenario == "SB" else ""
+    spd = ("%dmph_" % a.speed_mph) if is_sb else ""
     net = a.network if a.placement == "cloud" else "none"
     run_id = "VLA_%s_%s_%s_%s%s_rep%d_%s" % (a.scenario, a.placement, model, spd, net, a.rep, a.label or "run")
     out = os.path.join(a.out_root, a.scenario, run_id)
@@ -118,7 +119,7 @@ def main(argv=None):
                                server_host=a.server_host, server_port=a.server_port, framing=a.framing, send_policy=a.send_policy,
                                camera_fps=a.camera_fps, timeout_s=a.timeout_s, plan_compensate=not a.no_plan_compensate)
     frames_dir = os.path.join(a.out_root, "frames", run_id) if a.save_frames else None
-    CL = client_vla.VLASBClient if a.scenario == "SB" else client_vla.VLASCClient
+    CL = client_vla.VLASBClient if is_sb else client_vla.VLASCClient
     cl = CL(scn, cargs, out, delay_trace=trace, frames_dir=frames_dir, d1=a.target_dist[0], d2=a.target_dist[1])
     reason = "error"
     try:
@@ -145,7 +146,7 @@ def main(argv=None):
         pass
     ev = json.load(open(os.path.join(out, "client_events.json")))
     meta = {"run_id": run_id, "scenario": a.scenario, "track": "vla", "placement": a.placement, "network": net, "model": model,
-            "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph if a.scenario == "SB" else None, "vehicle": a.vehicle,
+            "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph if is_sb else None, "vehicle": a.vehicle,
             "text": a.text, "build": srv_meta.get("build"), "server": "runners.simlingo.server", "server_host": a.server_host,
             "server_port": a.server_port, "framing": a.framing, "send_policy": "latest_only", "camera_fps": 20,
             "camera": "simlingo 1024x512 fov110 at (-1.5,0,2.0)", "target_dist_m": a.target_dist, "plan_compensate": not a.no_plan_compensate, "trace": trace_path,
@@ -156,7 +157,7 @@ def main(argv=None):
             "carla": {"port": a.carla_port, "image": os.environ.get("CARLA_IMAGE", "carlasim/carla:0.9.15")},
             "server_meta": srv_meta, "plan_age_summary": ev.get("vla")}
     json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1, default=str)
-    if a.scenario == "SB":
+    if is_sb:
         from analysis.postprocess import postprocess
         summ = postprocess(out, scn, video_every=5)
         summ.update(ev.get("vla") or {})
@@ -166,6 +167,9 @@ def main(argv=None):
         summ["first_brake_gap_m"] = gap_b
         summ["stop_far_from_obstacle"] = (summ.get("stop_bumper_gap_m") or 0) > 50.0      # stopped, but nowhere near the obstacle: not an obstacle response
         summ["brake_far_from_obstacle"] = (gap_b or 0) > 50.0
+        import csv as _csv
+        from runners.simlingo import vla_core
+        summ.update(vla_core.takeover_flags(ev, list(_csv.DictReader(open(os.path.join(out, "ticks_raw.csv"))))))
         json.dump(summ, open(os.path.join(out, "summary.json"), "w"), indent=1)
     else:
         sp = os.path.join(out, "summary.json")

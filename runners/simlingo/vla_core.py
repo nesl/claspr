@@ -249,3 +249,24 @@ def reproject(wps, xy_cap, yaw_cap, xy_now, yaw_now):
     rot = np.array([[np.cos(yaw_cap), -np.sin(yaw_cap)], [np.sin(yaw_cap), np.cos(yaw_cap)]])
     world = wps @ rot.T + np.asarray(xy_cap, dtype=np.float64)
     return np.array([inverse_conversion_2d(p, xy_now, yaw_now) for p in world])
+
+
+def takeover_flags(ev, rows):
+    """SB: flags for the hand-over transient (ego forced to the scenario speed, then SimLingo takes over). ev = client_events.json dict,
+    rows = ticks_raw.csv rows. takeover_artefact: a collision with anything but the obstacle within 8 s of the speed force, or a yaw
+    excursion above 25 deg in the first 3 s after it. Flagged, never dropped."""
+    sf = ev.get("speed_forced") or {}
+    others = [c for c in ev.get("collisions", []) if not c.get("with_obstacle")]
+    t_oth = min([c["wall_time"] for c in others]) if others else None
+    out = {"takeover_collision_other_s": (t_oth - sf["wall_time"]) if (t_oth and sf) else None, "takeover_yaw_excursion_deg": None}
+    w0 = sf.get("wall_time")
+    if w0 and rows:
+        try:
+            y0 = float(next(r["ego_yaw"] for r in rows if float(r["wall_time"]) >= w0))
+            ys = [float(r["ego_yaw"]) for r in rows if 0 <= float(r["wall_time"]) - w0 <= 3.0]
+            out["takeover_yaw_excursion_deg"] = max(abs(((y - y0) + 180) % 360 - 180) for y in ys)
+        except Exception:
+            pass
+    c, y = out["takeover_collision_other_s"], out["takeover_yaw_excursion_deg"]
+    out["takeover_artefact"] = bool((c is not None and c < 8.0) or (y is not None and y > 25.0))
+    return out
