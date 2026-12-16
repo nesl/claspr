@@ -32,6 +32,7 @@ class Placement:
     extras_scale: float = 1.0      # latency multiplier for rungs given in YAML extras (Orin emulation)
     port: Optional[int] = None
     rung_map: Optional[dict] = None   # profile-file rung name -> arbiter rung name (None value = ignore)
+    rtt_p90_ms: Optional[float] = None   # fixed link RTT p90 for this placement (cloud: public_cloud trace), overrides the episode network
 
 
 @dataclass
@@ -105,7 +106,7 @@ class DecisionTable:
         pl = self.placements[placement]
         if p is None or not pl.enabled:
             return None
-        rtt = net.rtt_p90_ms if pl.link == "remote" else 0.0
+        rtt = (pl.rtt_p90_ms if pl.rtt_p90_ms is not None else net.rtt_p90_ms) if pl.link == "remote" else 0.0
         return p.lat_p90_ms * self.d["safety"] + rtt + self.d["overhead_ms"]
 
     def accuracy(self, rung, placement, phase):
