@@ -1,4 +1,8 @@
-"""Plan delta: experiment blocks of docs/plan.md versus the stored snapshot (changed rows only)."""
+"""Plan delta: experiment blocks of docs/plan.md versus the stored snapshot (changed rows only).
+
+Baseline = plan_snapshot_2026-12-15.md (status column as seeded on Dec 15 night). After the 2026-12-16 report the snapshot must be refreshed to the then-current plan:
+copy the `| E` rows of docs/plan.md into a new plan_snapshot_<date>.md, keep the 'Last decision ID before this report: D-0xx' line (set to the newest ID), and point SNAP here and in sec_new_decisions.py at it.
+"""
 import os
 
 from . import util_c as U
