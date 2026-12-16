@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--crop-mode", default="crop")
     ap.add_argument("--crop-top", type=int, default=None)
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--stream", action="store_true",
+                    help="bench: consecutive 5 Hz plans with latent cache (1 new frame encoded per plan)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     runs = [cs.Run(os.path.join(a.frames_root, r)) for r in a.runs]
@@ -81,7 +83,8 @@ def main():
         w, rel, ryaw = run.epona_inputs(last)
         imgs = [run.image(i) for i in w]
         t_load = time.perf_counter()
-        r = pl.plan(imgs, rel, ryaw, crop_mode=a.crop_mode, crop_top=a.crop_top)
+        keys = [(run.name, int(i)) for i in w] if (a.stream and a.mode == "bench") else None
+        r = pl.plan(imgs, rel, ryaw, crop_mode=a.crop_mode, crop_top=a.crop_top, frame_keys=keys)
         r.timings_ms["plan_call_incl_prep"] = (time.perf_counter() - t_load) * 1e3
         return r
 
@@ -89,7 +92,10 @@ def main():
         rows = []
         first = True
         for run in runs:
-            lasts = list(range(18, run.n, max(1, (run.n - 18) // a.bench_n)))[: a.bench_n]
+            if a.stream:
+                lasts = list(range(18, run.n, cs.STRIDE))[: a.bench_n]
+            else:
+                lasts = list(range(18, run.n, max(1, (run.n - 18) // a.bench_n)))[: a.bench_n]
             for last in lasts:
                 t_img = time.perf_counter()
                 r = do_plan(run, last)
@@ -100,6 +106,7 @@ def main():
         meta["nvidia_smi_apps_mib"] = gpu_mem_mib()
         warm = [r for r in rows if not r["first_call"]]
         summ = {"n_calls": len(rows), "n_warm": len(warm), "first_call_total_ms": rows[0]["total"]}
+        summ["streaming"] = a.stream
         for k in ("preprocess", "encode", "stt", "traj_dit", "total"):
             v = [r[k] for r in warm]
             summ[k] = {"p50": pct(v, 50), "p90": pct(v, 90), "mean": float(np.mean(v))}

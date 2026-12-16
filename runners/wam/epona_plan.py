@@ -201,7 +201,7 @@ class EponaPlanner:
         return str(self.device)
 
     def plan(self, frames, rel_pose, rel_yaw, preprocess=True, seed=0,
-             crop_mode="crop", crop_top=None):
+             crop_mode="crop", crop_top=None, frame_keys=None):
         """frames: list of COND_FRAMES uint8 RGB images (oldest first), the
         last one is "now". rel_pose (10,2) / rel_yaw (10,1): per-frame motion
         from carla_to_epona_rel over the same 10 frames (row 0 zero).
@@ -212,10 +212,29 @@ class EponaPlanner:
         assert len(frames) == COND_FRAMES, f"need {COND_FRAMES} frames"
         T = {}
         self._sync(); t0 = time.perf_counter()
-        x = np.stack([prep_frame(f, crop_mode, crop_top) if preprocess else f for f in frames])
+        # optional latent cache (streaming use): frames whose key was encoded
+        # before are not re-encoded; only new frames are preprocessed+encoded
+        cache = getattr(self, "_lat_cache", {})
+        keys = list(frame_keys) if frame_keys is not None else [None] * len(frames)
+        new = [i for i, k in enumerate(keys) if k is None or k not in cache]
+        x = np.stack([prep_frame(frames[i], crop_mode, crop_top) if preprocess else frames[i] for i in new])
         t1 = time.perf_counter(); T["preprocess"] = (t1 - t0) * 1e3
         with torch.no_grad():
-            lat = self.encode(x)
+            enc = self.encode(x)[0]                                  # (n_new, L, C)
+            lat_list = [None] * len(frames)
+            for j, i in enumerate(new):
+                lat_list[i] = enc[j]
+                if keys[i] is not None:
+                    cache[keys[i]] = enc[j]
+            for i, k in enumerate(keys):
+                if lat_list[i] is None:
+                    lat_list[i] = cache[k]
+            lat = torch.stack(lat_list)[None]
+            if frame_keys is not None:
+                for k in [k for k in cache if k not in set(keys)]:
+                    del cache[k]
+                self._lat_cache = cache
+            T["n_encoded"] = len(new)
             self._sync(); t2 = time.perf_counter(); T["encode"] = (t2 - t1) * 1e3
             pose = torch.as_tensor(rel_pose, dtype=torch.float32, device=self.device)[None]
             yaw = torch.as_tensor(rel_yaw, dtype=torch.float32, device=self.device)[None]
