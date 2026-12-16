@@ -1,0 +1,13 @@
+# Friday final sweep: ONE command, resumable.  python -m runners.sd.run_sweep --live --preset configs/sd_final_friday.yaml [--resume DIR] [--reps 5]
+# Keys are run_sweep option names (without --). Command-line flags override the preset.
+label: friday
+scene: classic                 # classic = the reveal-gap scene of the gap list below; conflict_v1 = phase-conflict scene (see docs/sd_final_sweep.md section 6)
+gaps: "48,50,52,55"
+nets: "wifi,5g,dynamic"
+policies: "arbiter_emp,arbiter,always_edge,always_device,best_single_static"
+reps: 10
+framing: jpeg
+trigger: time_window_rate
+prio: 1
+no_reuse: true                 # every cell is new (the earlier sweep used gaps 45/50/55/60), no reuse of the near-critical batches
+extra_infra: true              # best_single_static selection may pick a choice that needs the extra placements

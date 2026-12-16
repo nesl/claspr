@@ -80,7 +80,17 @@ def main(argv=None):
     ap.add_argument("--stop-at", default=None, help="no new episode after this local time, 'YYYY-MM-DD HH:MM'")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--max-episodes", type=int, default=10 ** 6)
+    ap.add_argument("--preset", default=None, help="YAML file of option defaults (configs/sd_final_friday.yaml); command-line flags override it")
     a = ap.parse_args(argv)
+    if a.preset:
+        import yaml
+        pre = yaml.safe_load(open(a.preset if os.path.isabs(a.preset) else os.path.join(ROOT, a.preset)))
+        known = {d.dest for d in ap._actions}
+        bad = [k for k in pre if k not in known]
+        if bad:
+            raise SystemExit("preset %s: unknown keys %s" % (a.preset, bad))
+        ap.set_defaults(**pre)
+        a = ap.parse_args(argv)
     assert a.live != a.fake
     if a.screen:
         sc = load_cfg(scene=a.scene, extra_infra=True)["screen"]
@@ -89,7 +99,7 @@ def main(argv=None):
         a.nets, a.gaps, a.reps, a.no_reuse = ",".join(sc["nets"]), str(sc["reveal_gap_m"]), sc["reps"], True
         a.extra_infra = True
     if "best_single_static" in a.policies and not a.screen:
-        sj = os.path.join(ROOT, cfg0["screen"]["json"])
+        sj = os.path.join(ROOT, load_cfg()["screen"]["json"])
         if not os.path.exists(sj):
             raise SystemExit("best_single_static needs the screen selection %s (run the screen first: python -m runners.sd.screen --live ...)" % sj)
     stop = time.mktime(time.strptime(a.stop_at, "%Y-%m-%d %H:%M")) if a.stop_at else None

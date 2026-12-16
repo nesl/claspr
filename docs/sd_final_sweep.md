@@ -80,3 +80,24 @@ All from the repo root with `PY=~/miniconda3/envs/claspr-core/bin/python`; live 
 ETA: tonight's realised pace was 1.3 to 1.7 min per episode with the scheduler (about 100 s including the Orin service start/stop and the CARLA reset). Screen 21 x 1.5 = about 0.5 h (about 0.75 h with the optional choices); smoke 6 x 1.7 = about 10 min plus the CARLA start; final sweep 360 x 1.5 min = about 9 h (10 h at 1.7 min); the dynamic condition adds nothing per episode. To fit a shorter window drop reveal gaps or reps (`--gaps 50,60 --reps 3` = 108 episodes = 2.7 h).
 
 Not verified until the smoke test: bicycle spawn and detection ranges in CARLA, the tegra fetch path (`current_run` file on the Orin), the cloud placement port reuse, the gdino_tiny edge server environment, and the real effect of the follow-perception staleness on the FOLLOW score.
+
+## 6. Friday sweep (named preset, one command)
+
+`configs/sd_final_friday.yaml` holds the options (keys = run_sweep flag names; flags on the command line override it):
+
+    PY=~/miniconda3/envs/claspr-core/bin/python
+    # screen first (best_single_static needs results/SD/screen_best_single.json), on the same scene as the sweep:
+    $PY -u -m runners.sd.screen --live --scene classic --label screen --framing jpeg --trigger time_window_rate --prio 1
+    # stage 1, 5 reps (300 episodes):
+    $PY -u -m runners.sd.run_sweep --live --preset configs/sd_final_friday.yaml --reps 5 --stop-at "YYYY-MM-DD HH:MM"
+    # stage 2: the SAME command with --resume results/SD/friday_<time> --reps 10 adds reps 6 to 10 (rep-major order, finished episodes are skipped)
+
+Design: reveal gaps 48/50/52/55 m x networks wifi/5g/dynamic x policies arbiter_emp, arbiter, always_edge, always_device, best_single_static x 10 reps = 4 x 3 x 5 x 10 = 600 episodes (300 per 5-rep stage). Nothing is reused from earlier batches (`no_reuse`; the earlier sweep used 45/50/55/60 and the 50 m cells were different seeds). Each rep is a seeded shuffle of the 60 cells, so any prefix is balanced.
+
+ETA at the measured pace (SD sweep 1.8 min per episode including the Orin service start/stop, CARLA resets and scheduler waits; the dynamic network adds no per-episode cost, only the lagged observer): 600 x 1.8 = 18 h; stage 1 (300) = 9 h; the 5 reps of stage 2 another 9 h. arbiter_emp, arbiter and always_device take the Orin lock and service per episode (the slowest path); always_edge and best_single_static (if it picks an edge choice) are faster, so 1.6 min per episode is a fair lower bound (16 h). With `--stop-at` the last stage ends cleanly; the report (`sweep_report`) is valid at any prefix.
+
+Recommendation: run stage 1 (5 reps, about 9 h) and read it before committing the second half. At 5 reps per cell the Wilson interval on a 0 to 1 collision rate is about 0.2 wide at best, so only large policy differences are resolvable; 10 reps halve that.
+
+Scene decision (`scene` in the preset; `--scene classic|conflict_v1`): the gap list is defined on the classic reveal-gap scene (leader, static obstacle revealed at the gap, SURVEIL target), where 48 to 55 m is the near-critical range measured tonight (always_edge 0 of 15 collisions at 50 m versus arbiter 50 to 60 percent). conflict_v1 changes the FOLLOW and SURVEIL phase (follow-perception, bicycle target) and is not calibrated to these gaps, nor validated on CARLA (not verified in the smoke). Recommendation: classic for the gap sweep so Friday is comparable with tonight and the arbiter_emp table (an EMERGENCY-only table) is tested where it was designed; run conflict_v1 only as a separate, smaller stage (for example 1 gap x 3 nets x 5 policies x 5 reps = 75 episodes, 2.3 h) if the phase-conflict claim is wanted. The preset selects classic.
+
+arbiter_emp: EMERGENCY from results/summaries/sd_empirical_table.csv (built by `python -m runners.sd.build_empirical` from SB, SB_long and Orin screens, no SD episodes; documented in results/summaries/sd_empirical.md); SURVEIL and FOLLOW as arbiter_v0. At SD speed and 48 to 55 m the stop is barely feasible (t_crit 0 to 0.2 s), so the table's choice there is the lowest-lag rung; the table has no yolo11m@edge cell, so the Orin yolo11m is chosen only when its measured lag wins. Check the first 20 episodes of stage 1 for the chosen choice (arbiter_ticks.csv, `choice_source` = emp) before letting it run unattended.
