@@ -248,6 +248,7 @@ class VLASBClient(VLALink, SBClient):
         self.ctrl = vla_core.Controller()
         self.tick_rows = []
         self.compensate = bool(getattr(args, "plan_compensate", False))
+        self.own_drive = bool(getattr(args, "own_drive", False))      # clean hand-over: SimLingo drives from rest, no PID launch, no speed force
 
     def _targets(self, xy, yaw):
         return self.route_targets.ego_points(xy, yaw)
@@ -301,6 +302,10 @@ class VLASBClient(VLALink, SBClient):
         sustained = None
         end_collision_wall = None
         next_t = time.time()
+        vmax = 0.0
+        if self.own_drive:
+            self.speed_forced, force_wall = True, self.t0       # plans are used from the first one; no speed_forced event is logged
+            self.events["own_drive"] = True
         while time.time() - self.t0 < timeout_s:
             next_t += period
             now = time.time()
@@ -322,6 +327,7 @@ class VLASBClient(VLALink, SBClient):
             gap_now = self.bumper_gap(tf0)
             if self.min_gap is None or gap_now < self.min_gap:
                 self.min_gap = gap_now
+            vmax = max(vmax, speed)
             src, plan_fid, age, desired = "pid_launch", "", "", ""
             if not self.speed_forced:
                 if speed_force_due(self.scn, loc.x, loc.y):
@@ -342,7 +348,8 @@ class VLASBClient(VLALink, SBClient):
                     steer, throttle, brake, desired = self.ctrl.step(route_w, speed, plan["speed_wps"])
                     age = self.use_plan(plan, now)
                     plan_fid, src = plan["fid"], "simlingo"
-                    brake_hist.append((rel, brake))
+                    if not self.own_drive or vmax > 5.0:          # own drive: ignore the standing start, count brakes only once driving
+                        brake_hist.append((rel, brake))
                     if sustained is None:
                         t_s = vla_core.first_sustained_brake([t for t, _ in brake_hist], [b for _, b in brake_hist], 0.3)
                         if t_s is not None:
@@ -354,11 +361,13 @@ class VLASBClient(VLALink, SBClient):
                                 "sim_time": self.world.get_snapshot().timestamp.elapsed_seconds,
                                 "x": bl.x, "y": bl.y, "z": bl.z, "server_processing_time": plan["server_s"],
                                 "t_server_reply_recv": plan["recv_wall"], "onset_rel_time": t_s, "kind": "simlingo_sustained_brake_0.3s"}
+                elif self.own_drive:
+                    src, throttle, brake, steer = "brake_wait", 0.0, 1.0, 0.0
                 else:
                     src = "hold_pid"
                     throttle, brake = self.pid_throttle(speed, self.speed_mps), 0.0
             if self.speed_forced and self.stopped_time is None and speed < self.scn["stop_speed_mps"] and rel - (force_wall - self.t0) > 1.0 \
-                    and (sustained is not None or self.geo_hit):
+                    and (sustained is not None or self.geo_hit) and (not self.own_drive or vmax > 5.0):
                 self.stopped_time = rel
                 sl = self.ego.get_location()
                 self.stop_gap = gap_now

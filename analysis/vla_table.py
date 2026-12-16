@@ -27,6 +27,8 @@ def main(root="results/VLA"):
         except Exception:
             continue
         label = os.path.basename(d).rsplit("_rep", 1)[1].split("_", 1)[1]
+        if m.get("own_drive"):
+            label = "own-drive" + ("" if label == "run" else "-" + label)
         key = (m["scenario"], m.get("speed_mph"), m["placement"], m["network"], label)
         cells[key].append(s)
     print("# VLA track per-cell table (medians over reps; gaps are bumper gaps in m)\n")
@@ -35,7 +37,7 @@ def main(root="results/VLA"):
           "Plan age is measured before compensation.\n")
     print("| scenario | mph | placement | net | variant | n | stop gap | first-brake gap | stops far | brakes far | collided obst. | collided other | takeover artefact | plan age p50 | plan age p90 | server ms p50 |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-    for k in sorted(cells, key=lambda k: (k[0] == "SC_stress", k[0], k[4] != "run", k[1] or 0, k[2], k[3])):
+    for k in sorted(cells, key=lambda k: (k[0] == "SC_stress", k[0], k[4] != "run", str(k[1]), k[2], k[3])):
         v = cells[k]
         n = len(v)
         if k[0] == "SC_stress":

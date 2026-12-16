@@ -36,7 +36,7 @@ def log(msg):
 
 
 def cell_id(c):
-    spd = ("%dmph_" % c["mph"]) if c["scenario"].startswith("SB") else ""
+    spd = ("own_" if c.get("own") else "%dmph_" % c["mph"]) if c["scenario"].startswith("SB") else ""
     model = "simlingo_text" if c.get("text") else "simlingo_action"
     return "VLA_%s_%s_%s_%s%s_rep%d_%s" % (c["scenario"], c["placement"], model, spd, c["net"], c["rep"], c.get("label", "run"))
 
@@ -63,7 +63,23 @@ def _cells(rep, scn, names, text, label="run", extra=None, save=None):
     return out
 
 
-def build_cells(reps, only=None, placements=None, text=False, ablation=True):
+def own_cells(reps, text=False):
+    """Clean hand-over variant: SB_long, SimLingo drives from rest at its own speed (no force). edge, cloud wifi, Orin."""
+    cells = []
+    for rep in range(1, reps + 1):
+        for res in ("a6000", "orin"):
+            for name in ("edge", "cloud_wifi", "orin"):
+                r, plc, net = PLACEMENTS[name]
+                if r != res:
+                    continue
+                cells.append({"scenario": "SB_long", "mph": 0, "own": True, "pname": name, "placement": plc, "net": net, "resource": r, "rep": rep,
+                              "seed": 1000 + rep, "text": text, "save_frames": rep == 1, "label": "run", "extra": ["--own-drive"]})
+    return cells
+
+
+def build_cells(reps, only=None, placements=None, text=False, ablation=True, own=False):
+    if own:
+        return own_cells(reps, text)
     cells = []
     for scn, names in PHASES:
         if only and scn != only:
@@ -224,6 +240,7 @@ def main():
     ap.add_argument("--prio", type=int, default=5)
     ap.add_argument("--stop-at", default="2026-12-16 06:30", help="no new block starts after this time (PST)")
     ap.add_argument("--yield-s", type=float, default=60.0)
+    ap.add_argument("--own", action="store_true", help="only the clean hand-over variant (SB_long own-speed drive: edge, cloud wifi, Orin)")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--exec-one", default=None)
@@ -231,7 +248,7 @@ def main():
     if a.exec_one:
         exec_block(json.load(open(a.exec_one)))
         return
-    cells = build_cells(a.reps, a.only, a.placements.split(",") if a.placements else None, a.text)
+    cells = build_cells(a.reps, a.only, a.placements.split(",") if a.placements else None, a.text, own=a.own)
     todo = [c for c in cells if a.overwrite or not os.path.exists(os.path.join(cell_dir(c), "summary.json"))]
     blocks = blocks_of(todo)
     if a.list:
