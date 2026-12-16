@@ -97,6 +97,14 @@ Reading (SimLingo behaviour, no hand-over artefact in these runs; `takeover_arte
 * With the real Orin (server 180 ms, plan age p50 about 320 ms) it cannot hold the lane even from a standing start: steer saturates at +-1 at about 10 m/s in the acceleration phase and all three reps end in a lane departure or spin within seconds, without reaching the obstacle. This is a latency effect (compensation on), not a forced-speed transient.
 * So the earlier SB_long 36/40 mph edge cells (flagged runs excluded) and this clean variant agree on the edge: braking 7-15 m before the car; the cloud wifi result sits at the same order with one lane loss; Orin fails earlier than any obstacle response can be seen.
 
+### Day 3 additions (own-drive, A6000 only; no Orin runs)
+| cell | n | per rep | plan age p50 / p90 ms |
+|---|---|---|---|
+| cloud 5g own-drive | 3 | rep1: no brake, stopped in unsafe zone; rep2: first brake 81 m before the car (a far, overspeed-type brake); rep3: first brake 68 m past the obstacle (never stopped in time) | 192 / 451 |
+| edge own-drive, raw-stale plans (no compensation) | 2 of 3 so far | rep1: first brake 4.7 m before the car, TTC 0.8 s; rep2: no brake, unsafe stop | 104-336 / 149-545 |
+
+Reading: on 5g the three reps disagree (192 ms p50, p90 450 ms, max about 1 s), so no single median is meaningful; the delay jitter, not only its mean, matters. Raw-stale on the edge is not better than compensated (edge compensated: first brake 5.9-9.9 m, all 3 reps reached the car), but with n=2 it is not a significant difference; third rep still queued behind higher-priority jobs. Orin compile test (`--compile vit+layers`): model 142 ms vs 146 ms, server 170 ms vs 177 ms, i.e. no server-side speed-up (Dynamo recompile limit in the Qwen cache loop); plan age ~320 ms on the Orin is mostly 170 ms server time plus link/capture delay. Orin own-drive repeat not run (Orin freeze ordered by the lead).
+
 ## What is SimLingo behaviour and what is a harness effect
 SimLingo behaviour (holds for any harness that gives it a camera, speed and route):
 * It stops at the open Town05 junction at y of about 25 even with green lights and a stable controller (SB edge: 3/3 at both speeds), 120-150 m before the obstacle; the SB rows therefore say nothing about obstacle braking.

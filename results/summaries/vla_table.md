@@ -29,7 +29,9 @@ SB/SB_long: stop gap = bumper gap at standstill, first-brake gap = bumper gap at
 | SB_long | 36.0 | edge | none | rawstale | 1 | - | - | 0 | 0 | 1 | 1 | 0 | 114.1 | 118.1 | 46.5 |
 | SB_long | 40.0 | edge | none | rawstale | 1 | 2.3 | 8.8 | 0 | 0 | 0 | 0 | 0 | 110.9 | 114.7 | 46.7 |
 | SB_long | 60.0 | edge | none | rawstale | 1 | 88.6 | 374.9 | 1 | 1 | 0 | 1 | 0 | 95.5 | 145.0 | 46.8 |
+| SB_long | own | cloud | 5g | own-drive | 3 | 6.3 | 6.3 | 1 | 1 | 0 | 3 | 0 | 192.0 | 450.9 | 49.5 |
 | SB_long | own | cloud | wifi | own-drive | 3 | -0.4 | 3.7 | 0 | 0 | 1 | 1 | 0 | 148.5 | 163.5 | 46.7 |
+| SB_long | own | edge | none | own-drive-rawstale | 2 | - | 4.7 | 0 | 0 | 0 | 0 | 0 | 220.2 | 347.2 | 49.6 |
 | SB_long | own | edge | none | own-drive | 3 | 0.0 | 6.8 | 0 | 0 | 1 | 0 | 0 | 115.3 | 123.6 | 46.2 |
 | SB_long | own | orin | none | own-drive | 3 | -213.2 | -310.6 | 0 | 0 | 0 | 1 | 0 | 317.1 | 373.4 | 177.2 |
 
