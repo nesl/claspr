@@ -1,0 +1,56 @@
+{
+ "mode": "bench",
+ "steps": 10,
+ "load_s": 12.839592020958662,
+ "mem_after_load_mib": 6101.0986328125,
+ "device": "cuda",
+ "gpu_name": "NVIDIA RTX A6000",
+ "crop_mode": "crop",
+ "crop_top": null,
+ "runs": [
+  "SB_cloud_a6000_yolo11x_40mph_car_none_rep1_screen1",
+  "SB_cloud_a6000_yolo11x_40mph_car_none_rep1_screen2",
+  "SB_cloud_a6000_yolo11x_40mph_car_5g_rep1_screen1",
+  "SB_cloud_a6000_yolo11x_40mph_car_5g_rep1_screen2",
+  "SB_device_emul_yolo11m_40mph_car_none_rep1_screen2"
+ ],
+ "cuda_visible_devices": "1",
+ "mem_peak_alloc_mib": 10026.798828125,
+ "mem_peak_reserved_mib": 11364.0,
+ "nvidia_smi_apps_mib": {
+  "2332197": 2868,
+  "2334731": 1626,
+  "2568751": 11698
+ },
+ "summary": {
+  "n_calls": 100,
+  "n_warm": 99,
+  "first_call_total_ms": 1043.9289761707187,
+  "streaming": true,
+  "preprocess": {
+   "p50": 6.9090863689780235,
+   "p90": 7.364354841411115,
+   "mean": 10.054400962109517
+  },
+  "encode": {
+   "p50": 66.20810087770224,
+   "p90": 66.71215910464525,
+   "mean": 89.63280528633281
+  },
+  "stt": {
+   "p50": 193.97851079702377,
+   "p90": 194.31820809841156,
+   "mean": 193.9529405737465
+  },
+  "traj_dit": {
+   "p50": 18.729987554252148,
+   "p90": 18.84139534085989,
+   "mean": 18.742059178725636
+  },
+  "total": {
+   "p50": 285.91881040483713,
+   "p90": 286.57213747501373,
+   "mean": 312.3822060009145
+  }
+ }
+}

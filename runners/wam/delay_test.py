@@ -60,7 +60,7 @@ def main():
     ap.add_argument("--delays", type=int, nargs="*", default=[0, 100, 250, 500, 1000])
     ap.add_argument("--act-step", type=int, default=5, help="rows between actuation times")
     ap.add_argument("--bench-n", type=int, default=20, help="plans per run in bench")
-    ap.add_argument("--crop-mode", default="crop")
+    ap.add_argument("--crop-mode", default="squash")
     ap.add_argument("--crop-top", type=int, default=None)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--stream", action="store_true",

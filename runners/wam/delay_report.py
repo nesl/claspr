@@ -31,3 +31,26 @@ def main(d):
 
 if __name__ == "__main__":
     main(sys.argv[1])
+
+
+def paired(d):
+    """Median paired increase of fde1/ade1 relative to d=0 on the same (run, actuation) sample."""
+    rows = list(csv.DictReader(open(f"{d}/metrics.csv")))
+    base = {(r["run"], r["act_row"]): r for r in rows if int(r["d_ms"]) == 0}
+    print("| d ms | who | median paired delta ADE1 (m) | median paired delta FDE1 (m) | n |\n|---|---|---|---|---|")
+    for dd in sorted({int(r["d_ms"]) for r in rows} - {0}):
+        for who in ("epona", "cv"):
+            a1, f1 = [], []
+            for r in rows:
+                if int(r["d_ms"]) != dd:
+                    continue
+                b = base.get((r["run"], r["act_row"]))
+                x, y = float(r[f"{who}_ade1"]), float(b[f"{who}_ade1"])
+                u, v = float(r[f"{who}_fde1"]), float(b[f"{who}_fde1"])
+                if not (np.isnan(x) or np.isnan(u)):
+                    a1.append(x - y); f1.append(u - v)
+            print(f"| {dd} | {who} | {np.median(a1):.2f} | {np.median(f1):.2f} | {len(a1)} |")
+
+
+if __name__ == "__main__" and len(sys.argv) > 2:
+    paired(sys.argv[1])

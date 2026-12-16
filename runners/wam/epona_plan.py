@@ -73,7 +73,7 @@ def world_to_ego(points_xy, x0, y0, yaw0_deg):
 
 
 # ----------------------------------------------------------------- images
-def prep_frame(img, mode="crop", crop_top=None):
+def prep_frame(img, mode="squash", crop_top=None):
     """uint8 RGB HxWx3 (e.g. CARLA 600x800) -> float32 3x512x1024 in [-1,1].
 
     mode "crop": centre-crop to 2:1 (800x600 -> rows crop_top..crop_top+400,
@@ -201,7 +201,7 @@ class EponaPlanner:
         return str(self.device)
 
     def plan(self, frames, rel_pose, rel_yaw, preprocess=True, seed=0,
-             crop_mode="crop", crop_top=None, frame_keys=None):
+             crop_mode="squash", crop_top=None, frame_keys=None):
         """frames: list of COND_FRAMES uint8 RGB images (oldest first), the
         last one is "now". rel_pose (10,2) / rel_yaw (10,1): per-frame motion
         from carla_to_epona_rel over the same 10 frames (row 0 zero).
