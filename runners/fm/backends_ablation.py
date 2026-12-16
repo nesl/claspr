@@ -269,14 +269,17 @@ def _hf_prefix_fn(tok, c, prompt_len_ref):
     okt = [i for t, i in vocab.items() if re.fullmatch(r"[0-9.]+", tok.convert_tokens_to_string([t]).strip() or "x")]
     digits = [i for i in okt if re.search(r"\d", tok.decode([i]))]
 
+    pref = re.compile(r"^\d{1,3}(\.\d?)?$")
+    full = re.compile(NUM_REGEX)
+    strs = {i: tok.decode([i]).strip() for i in okt}
+
     def fn(b, ids):
         gen = ids[prompt_len_ref[0]:].tolist()
-        if not gen:
-            return digits
-        txt = tok.decode(gen)
-        if len(gen) >= 5:
-            return [eos]
-        return okt + [eos]
+        txt = tok.decode(gen).strip() if gen else ""
+        ok = [i for i in okt if pref.match(txt + strs[i])]
+        if gen and full.match(txt):
+            ok.append(eos)
+        return ok or [eos]
     return fn
 
 

@@ -84,6 +84,7 @@ def main():
                 break
             try:
                 stage(cell)
+                sh("rsync -a --exclude __pycache__ %s/runners %s/analysis %s:claspr_vlm/repo/" % (REPO, REPO, O))
                 r, dt = block(cell, a.budget)
             except Exception as e:
                 r, dt = None, 0
