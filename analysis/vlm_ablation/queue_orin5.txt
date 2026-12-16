@@ -1,0 +1,9 @@
+# compact-grounding cells re-run with prompt v2 (no "output [] if none" clause)
+qwen25vl_3b|compact|480000|none|awq
+qwen25vl_3b|compact|480000|road|awq
+qwen25vl_3b|compact|480000|road2x|awq
+qwen25vl_3b|compact|480000|none|bf16
+qwen3vl_2b|compact|480000|none|bf16
+smolvlm_256m|compact|480000|none|bf16
+smolvlm_500m|compact|480000|none|bf16
+internvl|compact|480000|none|bf16
