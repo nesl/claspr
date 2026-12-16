@@ -41,9 +41,9 @@ def main():
         ("1 SD reveal-gap sweep", done(sd_files, 176)),
         ("2 SC_stress", done(glob.glob(f"{W}/cc/results/SC/st_*/events.json"), 45)),
         ("3 Qwen7B decision", done(glob.glob(f"{W}/sb/results/SB/*qwen7b_dec*/summary.json"), 60)),
-        ("4 rate5", done([f for f in glob.glob(f"{W}/sb/results/SB/*_rate/summary.json") if "_ph_" not in f], 120)),
+        ("6 rate5", done([f for f in glob.glob(f"{W}/sb/results/SB/*_rate/summary.json") if "_ph_" not in f], 120)),
     ]
-    tot = {"1 SD reveal-gap sweep": 176, "2 SC_stress": 45, "3 Qwen7B decision": 60, "4 rate5": 120}
+    tot = {"1 SD reveal-gap sweep": 176, "2 SC_stress": 45, "3 Qwen7B decision": 60, "6 rate5": 120}
     lines = [f"# Queue status ({time.strftime('%Y-%m-%d %H:%M')} PST)", "",
              "| priority / matrix | done / total | min per run | ETA (h, own pace) |", "|---|---|---|---|"]
     for name, (n, r, e) in rows:

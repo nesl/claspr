@@ -6,7 +6,7 @@ waiter of priority N only starts while no driver of a HIGHER priority (smaller n
 waiters of equal priority are FIFO. No yields needed: the order is the scheduler's.
 
 Tonight's table (2026-12-15/16, lead): 1 SD reveal-gap sweep, 2 SC_stress, 3 Qwen7B decision matrix,
-4 rate5 matrix, 5 everything else. A priority is "alive" while a process whose command line matches
+4 Epona blocks, 5 VLA SimLingo matrix, 6 rate5 matrix, 7 everything else (vlm ablation). A priority is "alive" while a process whose command line matches
 its pattern exists (the driver itself, not the single run).
 """
 import argparse, fcntl, os, subprocess, sys, time
@@ -18,7 +18,9 @@ DRIVERS = {
     1: [["runners.sd.run_sweep"]],
     2: [["runners.sc.orchestrate", "stress"]],
     3: [["analysis.run_screen", "--matrix", "qwen7b"]],
-    4: [["analysis.run_screen", "--matrix", "rate5"]],
+    4: [["runners.wam"]],                                   # Epona planning-latency / delay-test blocks
+    5: [["run_vla_matrix"]],                                # SimLingo VLA matrix (SB first, then SC_stress)
+    6: [["analysis.run_screen", "--matrix", "rate5"]],      # rate5, paper-core cells first
 }
 
 
@@ -57,7 +59,7 @@ def _alive(pid):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prio", type=int, default=5)
+    ap.add_argument("--prio", type=int, default=7)
     ap.add_argument("--poll", type=float, default=1.0)
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()

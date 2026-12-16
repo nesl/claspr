@@ -273,7 +273,7 @@ def main():
             spec = {"run": r, "port": a.port, "out_root": a.out_root, "timeout": 1500 if r.get("timeout_s") else a.timeout,
                     "restart_every": a.restart_every, "force_restart": attempt > 1}
             t0 = time.time()
-            prio = {"qwen7b": 3, "rate5": 4}.get(a.matrix, 5)   # runners/a6000_sched.py: strict priority, same exclusion as flock
+            prio = {"qwen7b": 3, "rate5": 6}.get(a.matrix, 7)   # runners/a6000_sched.py: strict priority, same exclusion as flock
             rc = subprocess.call([py, "-m", "runners.a6000_sched", "--prio", str(prio), "--", py, "-m", "analysis.run_screen", "--exec-one",
                                   json.dumps(spec), "--state", a.state], cwd=ROOT)
             good = rc == 0 and os.path.exists(os.path.join(sb, rid, "summary.json"))
