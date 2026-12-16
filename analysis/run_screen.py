@@ -202,9 +202,10 @@ def exec_one(spec_json, state_path):
     spec = json.loads(spec_json)
     r, port, out_root = spec["run"], spec["port"], spec["out_root"]
     st = json.load(open(state_path)) if os.path.exists(state_path) else {"since_restart": 0}
-    force = spec["force_restart"] or st["since_restart"] >= spec["restart_every"]
+    force = True        # CARLA is started per scheduler grant and removed right after the run (it renders flat out when idle)
     if not ensure_carla(port, force):
         print("CARLA_NOT_READY", flush=True)
+        subprocess.run(["docker", "rm", "-f", "claspr-carla-%d" % port], capture_output=True)
         return 3
     if force:
         st["since_restart"] = 0
@@ -217,6 +218,8 @@ def exec_one(spec_json, state_path):
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)
         return 124
+    finally:
+        subprocess.run(["docker", "rm", "-f", "claspr-carla-%d" % port], capture_output=True)
 
 
 def main():
