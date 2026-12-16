@@ -1,4 +1,4 @@
-# Queue status (2026-12-16 09:16 PST)
+# Queue status (2026-12-16 10:16 PST)
 
 | priority / matrix | done / total | min per run | ETA (h, own pace) |
 |---|---|---|---|
@@ -9,7 +9,7 @@
 
 A6000 lock holder: none
 Orin lock holder: none
-Scheduler queue: 2-0001797441117360-2893781 5-0001797441156232-2894176 7-0001797438453720-2848511
-CARLA containers: claspr-carla-2600 claspr-carla-2750
-GPU: 0, 97 %, 9829 MiB;1, 6 %, 9936 MiB;
-Disk free: 60G
+Scheduler queue: 2-0001797444712009-2940692 5-0001797441156232-2894176 7-0001797438453720-2848511
+CARLA containers: claspr-carla-2600
+GPU: 0, 93 %, 4724 MiB;1, 6 %, 9936 MiB;
+Disk free: 59G
