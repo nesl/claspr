@@ -46,3 +46,7 @@ For VLM rungs the value is the whole request (prefill + decode). SimLingo files 
 `orin_yolo11m_server_time_ms.txt` (Ch3 samples, 72 ms) is unchanged. The real TensorRT FP16 number is far
 lower (p50 about 12 ms without the sleep), so Ch3 Orin runs were either not TensorRT or ran a different
 pipeline; do not mix the two files.
+
+## Thor measurements (not yet available)
+
+`thor_<rung>_ms.txt` (same format and meaning as `orin_<rung>_ms.txt`) are written by `deploy/thor/profile.sh` / `deploy/thor/make_summary.py` on a Jetson AGX Thor; none exist until the device is available. Engines are built on the Thor; the sidecar `.meta.json` records the TensorRT version. See `docs/thor_setup.md`.
