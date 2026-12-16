@@ -11,7 +11,6 @@ import os
 import re
 import time
 
-import numpy as np
 
 import runners.orin.profile_orin as po   # noqa: F401  (patches make_backend with the Orin variants; we wrap it below)
 from runners.fm import backends as B

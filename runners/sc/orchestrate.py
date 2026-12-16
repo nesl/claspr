@@ -141,7 +141,7 @@ def main():
             except subprocess.TimeoutExpired:
                 rc = -9
             drop_carla(cfg.get("carla_port", 2300))
-            ev = os.path.join(cfg["out_dir"], "events.json")
+            os.path.join(cfg["out_dir"], "events.json")
             ok = rc == 0 and os.path.exists(os.path.join(cfg["out_dir"], "run_meta.json"))
             log("%s attempt %d rc=%s ok=%s wall=%.0fs" % (cfg["run_id"], attempt, rc, ok, time.time() - t0))
             if ok:

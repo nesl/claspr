@@ -1,6 +1,6 @@
 """Offline jerk / chatter / gap-offset diagnosis on logged ticks.csv (CPU only).
 python -m analysis.sc2_jerk_diag results/SC <glob-substring>"""
-import glob, os, sys, math
+import glob, os, sys
 import numpy as np
 from scipy.signal import butter, filtfilt
 from analysis.sc2_postprocess import read_csv, fnum
@@ -16,7 +16,7 @@ def diag(rd):
     a_f = filtfilt(b, a, a_api); j_f = np.gradient(a_f, dt)
     a_fdf = filtfilt(b, a, a_fd); j_ff = np.gradient(a_fdf, dt)
     m = lambda x: (np.nanmean(np.abs(x)), np.nanmax(np.abs(x)))
-    thr, br, steer = col(rows, "throttle"), col(rows, "brake"), col(rows, "steer")
+    thr, br = col(rows, "throttle"), col(rows, "brake")
     u = np.nan_to_num(thr) - np.nan_to_num(br)
     sc = np.sum(np.diff(np.sign(u[np.abs(u) > 0.02])) != 0) / (t[-1] - t[0])
     alt = np.mean((np.nan_to_num(thr) > 0.02) & (np.nan_to_num(br) > 0.02))

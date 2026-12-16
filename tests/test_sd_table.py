@@ -5,7 +5,6 @@ import pytest
 import yaml
 
 from runners.sd.network import NetworkState
-from runners.sd.profile import ProfileSource
 from runners.sd.table import DecisionTable
 from runners.paths import RESULTS
 

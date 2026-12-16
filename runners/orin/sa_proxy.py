@@ -40,7 +40,7 @@ def main():
     a = ap.parse_args()
 
     scn = yaml.safe_load(open(a.scenario))
-    det_cfg, sp = scn["detector"], scn["speed"]
+    sp = scn["speed"]
     cam = Camera.from_cfg(scn["camera"])
     os.makedirs(a.out_dir, exist_ok=True)
     det_dir = os.path.join(a.out_dir, "server_detections")

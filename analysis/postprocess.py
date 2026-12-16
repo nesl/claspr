@@ -158,7 +158,6 @@ def postprocess(out, scn, video_every=5):
     for i in range(1, len(ticks)):
         dt = wall[i] - wall[i - 1]
         legacy[i] = abs(ctrl[i] - ctrl[i - 1]) / dt if dt > 0 else np.nan
-    brk = [i for i, r in enumerate(ticks) if _f(r["brake"], 0.0) > 0]
     seg = [j for j in range(len(ticks)) if not np.isnan(jerk[j])]
     if seg:
         summary["jerk_mean_abs_m_s3"] = float(np.nanmean(np.abs(jerk[seg])))

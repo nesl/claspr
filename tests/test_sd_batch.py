@@ -7,7 +7,6 @@ import pytest
 
 from runners.framing import pack, recv_msg, send_msg, unpack
 from runners.sd.backends import TcpBackend
-from runners.sd.policies import FixedPolicy, StaticPhasePolicy
 from runners.sd.run_batch import episode_order, main as batch_main
 from runners.paths import RESULTS
 

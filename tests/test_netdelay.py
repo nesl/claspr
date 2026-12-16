@@ -1,4 +1,4 @@
-import os, tempfile, time
+import tempfile, time
 from runners.netdelay import DelayTrace, DelayLog, DelayedPipe
 
 

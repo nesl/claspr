@@ -10,7 +10,7 @@ def nv():
         pynvml.nvmlInit(); h = pynvml.nvmlDeviceGetHandleByIndex(1)
         return (pynvml.nvmlDeviceGetClockInfo(h, pynvml.NVML_CLOCK_SM), pynvml.nvmlDeviceGetPowerUsage(h) // 1000,
                 pynvml.nvmlDeviceGetPerformanceState(h))
-    except Exception as e:
+    except Exception:
         return (-1, -1, -1)
 
 class BG(threading.Thread):
@@ -88,7 +88,7 @@ def run(agent, mi):
     base_aff = os.sched_getaffinity(0)
     def timed(n=40, gap=0.0, label=""):
         ts, em, hd = [], [], []
-        c0 = nv()
+        nv()
         for i in range(n + 5):
             torch.cuda.synchronize(); t = time.perf_counter()
             with torch.no_grad(): m(mi)
@@ -134,7 +134,6 @@ def run(agent, mi):
             time.sleep(0.02)
         s = sorted(ts); print("BENCH %-34s mean %6.1f p50 %6.1f p90 %6.1f p99 %6.1f" % (label, st.mean(ts), s[len(s)//2], s[int(.9*len(s))], s[-1]), flush=True)
     fresh(label="fresh thread per call")
-    th_ = []
     def persistent():
         ts = []
         for i in range(33):

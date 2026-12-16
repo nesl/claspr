@@ -9,12 +9,9 @@ obstacle y at capture) in which at least half of all frames of that model and ob
 import argparse
 import csv
 import glob
-import json
 import os
-import re
 from collections import defaultdict
 
-import numpy as np
 
 from analysis import phantom as P
 from runners.paths import RESULTS, WT

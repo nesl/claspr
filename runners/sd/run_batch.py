@@ -19,7 +19,7 @@ import time
 
 import numpy as np
 
-from runners.sd.backends import FakeBackend, TcpBackend
+from runners.sd.backends import TcpBackend
 from runners.sd.build import ROOT, build_arbiter, fake_factory, load_cfg
 from runners.sd.driver import KinEnv, bumper_gap
 from runners.sd.loop import run_loop
@@ -239,8 +239,6 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
     box = {}
     cond = None
     if conditions.is_condition(net):
-        base_ms = None
-
         def base_ms(rung, pl):                  # nominal server processing time of the rung (profile table), set below
             p_ = box["table"].profiles.get(rung, pl) if "table" in box else None
             return p_.lat_p50_ms if p_ else None

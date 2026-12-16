@@ -21,7 +21,6 @@ import json
 import os
 
 import numpy as np
-import yaml
 
 from runners import geometry as geo
 from runners.route import along_dist

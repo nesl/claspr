@@ -17,7 +17,6 @@ import random
 import socket
 import time
 from dataclasses import dataclass, field
-from typing import Optional
 
 from runners.framing import pack, recv_msg, send_msg, unpack
 
@@ -34,111 +33,6 @@ class Backend:
     name = "backend"
     load_ms = 0.0
     cold_start_ms = 0.0
-
-    def begin_load(self, now):
-        raise NotImplementedError
-
-    def poll(self, now):
-        raise NotImplementedError
-
-    def infer(self, frame, frame_id, now, meta=None):
-        raise NotImplementedError
-
-    def unload(self):
-        pass
-
-
-class FakeBackend(Backend):
-    """Deterministic backend: latency = base_ms + jitter, first inference adds cold_ms.
-
-    load_ms is the simulated weights-load time (poll() turns True after load_ms on the manager clock).
-    If `realtime` the call really sleeps for the latency (dry runs); tests keep it False.
-    """
-
-    def __init__(self, name, load_ms=1000.0, cold_ms=0.0, base_ms=10.0, jitter_ms=0.0, seed=0,
-                 realtime=False, fail_after=None, detect_fn=None):
-        self.name = name
-        self.load_ms = load_ms
-        self.cold_start_ms = cold_ms
-        self.base_ms, self.jitter_ms = base_ms, jitter_ms
-        self.rng = random.Random(seed)
-        self.realtime = realtime
-        self.fail_after = fail_after
-        self.detect_fn = detect_fn      # optional (frame, meta) -> detections list (tests / fake perception)
-        self.t_load0 = None
-        self.n_infer = 0
-        self.loaded = False
-
-    def begin_load(self, now):
-        self.t_load0 = now
-        self.loaded = False
-
-    def poll(self, now):
-        if self.t_load0 is None:
-            return False
-        if now - self.t_load0 >= self.load_ms / 1000.0:
-            self.loaded = True
-        return self.loaded
-
-    def infer(self, frame, frame_id, now, meta=None):
-        if not self.loaded:
-            return InferResult(False, 0.0, error="not loaded")
-        if self.fail_after is not None and self.n_infer >= self.fail_after:
-            return InferResult(False, 0.0, error="fail_after")
-        lat = self.base_ms + (self.rng.uniform(-1, 1) * self.jitter_ms if self.jitter_ms else 0.0)
-        if self.n_infer == 0:
-            lat += self.cold_start_ms
-        self.n_infer += 1
-        if self.realtime:
-            time.sleep(lat / 1000.0)
-        rep = {"ack": frame_id, "server_processing_time": lat / 1000.0, "fake": self.name}
-        if self.detect_fn is not None:
-            rep["detections"] = self.detect_fn(frame, meta)
-        return InferResult(True, lat, rep)
-
-    def unload(self):
-        self.loaded = False
-        self.t_load0 = None
-        self.n_infer = 0
-
-
-class TcpBackend(Backend):
-    """Client side of runners/model_server.py / runners/fm/server.py / runners/sd/server.py / runners/orin/service.py.
-
-    framing: "pickle" (zlib(pickle(frame)), wire format of runners/framing.py) or "jpeg" (frame as JPEG q90 inside the same
-    envelope, runners.framing.pack(msg, framing="jpeg"); the server must be started after that change to decode it).
-    min_load_ms: emulated weights-load cost of a cold slot (measured load_s from the profile). The server process is already
-    resident, so the connection itself is fast; poll() stays False until t_load0 + min_load_ms on the manager clock.
-    delay_trace: optional list of RTT samples (ms); each call sleeps RTT/2 up and RTT/2 down (emulated network). The
-    measured latency then includes it (`includes_net`).
-    """
-
-    def __init__(self, name, host="127.0.0.1", port=10000, warmup_frames=None, connect_timeout=30.0,
-                 io_timeout=60.0, framing="pickle", min_load_ms=0.0, delay_trace=None, seed=0, delay_source=None):
-        self.name, self.host, self.port = name, host, port
-        self.warmup_frames = warmup_frames or []   # list of rgb arrays sent at load time (cold start measured)
-        self.connect_timeout, self.io_timeout = connect_timeout, io_timeout
-        self.sock = None
-        self.ready = False
-        self.framing = framing
-        self.framing_used = "pickle"
-        self.min_load_ms = min_load_ms
-        self.t_load0 = None
-        self.trace = list(delay_trace) if delay_trace else None
-        self.delay_source = delay_source     # optional object with .sample() -> RTT ms (dynamic network, runners/sd/netsched.py)
-        self.includes_net = bool(self.trace) or delay_source is not None
-        # resource accounting of infer() calls only (warmup/reconnect excluded): bytes of the framed request, server-side busy time
-        self.res = {"n_req": 0, "bytes_up": 0, "bytes_down": 0, "server_ms": 0.0}
-        self._i = random.Random(seed).randrange(len(self.trace)) if self.trace else 0
-        self._reconnect = False     # servers with a brake trigger (SB model_server, orin service) close after a brake reply
-        self.reconnects = 0
-
-    def _pack(self, msg):
-        self.framing_used = self.framing
-        return pack(msg, framing=self.framing)
-
-    def _unpack(self, data):
-        return unpack(data)
 
     def begin_load(self, now):
         raise NotImplementedError

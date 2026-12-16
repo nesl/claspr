@@ -1,8 +1,5 @@
 import csv
-import os
 
-import pytest
-import yaml
 
 from runners.sd.arbiter import Arbiter
 from runners.sd.arbiter_log import ArbiterLogger, SWITCH_FIELDS, TICK_FIELDS

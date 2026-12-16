@@ -1,17 +1,12 @@
 """Backend smoke tests on synthetic frames (CPU). Run with the claspr-det env:
    CUDA_VISIBLE_DEVICES= claspr-det/bin/python -m pytest -q tests/test_fm_backends.py
 Skipped automatically when the detector libraries are not installed (claspr-core)."""
-import json
-import socket
-import threading
-import time
 
 import numpy as np
 import pytest
 
 from runners.fm.backends import parse_boxes, make_backend
 from runners.fm.server import is_hit
-from runners.framing import pack, recv_msg, send_msg, unpack
 
 
 def test_parse_boxes_variants():

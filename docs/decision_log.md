@@ -8,13 +8,13 @@ Row rules: the lead (flash) may add rows only as PROPOSED, H, M or Q. Only the u
 
 1. Async world by design: sensors and actuators run on their own clocks; results are never re-timed to a synchronous world (Class C uses the thread-ticked world of D-006 only for the control loop).
 2. One network mechanism: NetWaggle delay line with COVEX traces (wifi raw, 5g normalized, public_cloud = 5g raw), seeded start index, applied delay logged in every run.
-3. Timed runs are exclusive on the A6000 (scheduler `runners/a6000_sched.py`); functional dry runs may share.
+3. Timed runs are exclusive on the resource being timed: a GPU-timed run has the GPU alone (A6000 via scheduler `runners/a6000_sched.py`), a CPU-timed run has the CPU alone. Functional dry runs may share the A6000 only while no timed run is active.
 4. Every result is traceable to a commit plus its `run_meta` (and the tier/trigger/framing it records).
 5. Ch3 numbers are never cited unless rerun in CLASPR.
 6. Deletion rules (user, 2026-12-16, verbatim):
    - On any machine you may delete ONLY: (1) model weights/checkpoints/engines/HF or vLLM model caches that can be re-downloaded from an external source or rebuilt, (2) datasets that can be re-downloaded from an external source OR have a verified sha256 copy on flash or the H100, (3) the items explicitly listed in step 3 below.
    - NEVER delete results, code, git repos, reports, logs of experiments, or anything you are unsure about without my explicit approval of an itemized list. Never widen a scope I give. Write "user-authorised" only when quoting my words.
-   - Before each deletion, record path, size, category, and copy location/re-download source in docs/internal/orin_cleanup_log.md.
+   - Before each deletion, record path, size, category, and copy location/re-download source in the device housekeeping log on /mnt/ssd/claspr/archive/ (never in the repo).
 
 ## 2. Decisions
 
@@ -56,6 +56,7 @@ Row rules: the lead (flash) may add rows only as PROPOSED, H, M or Q. Only the u
 | D-036 | 2026-12-16 | SD conditions `edge_contention` and `fog` are `--nets` values on the wifi base profile. edge_contention: seeded A6000 fp32 matmul load (6144x6144 bursts, 90% duty) from stage cruise to stage wait, spawned and killed inside the episode's A6000 lock; the arbiter sees it only through the lagged observed edge excess (server time minus profile lat_p50, added to RTT). fog: fog_density 0 to 60 over 4 s from stage cruise, invisible to the arbiter. | PROPOSED by flash, awaiting user (from the sd4 agent). Closes the missing-conditions part of Q1. Evidence: docs/sd_final_sweep.md section 7, branch w-sd4. |
 | D-037 | 2026-12-16 | The two new conditions run as a separate add-on preset configs/sd_final_friday_cond.yaml (label friday_cond, 40 cells per rep, 200 episodes at 5 reps), not inside configs/sd_final_friday.yaml. | PROPOSED by flash, awaiting user (from the sd4 agent). Putting them in the main preset would grow it from 600 to 1000 episodes. Conditional on Q5, Q6. |
 | D-038 | 2026-12-16 | SC_harsh scenario (separate from SC_stress, runs `sh_*`): leader start gap 11.5 m (stress 30), leader hard brake 10 to 0 m/s at -10 m/s^2 (stress -6), AND a changed ego control law: headway d0 6 m + 0.5 s*v (stress 15 m + 1.5 s*v) and planner vehicle-stop zone 9 m (Ch3 15 m). Same rungs, networks, 3 reps (45 runs), priority 2. | PROPOSED by flash, awaiting user (from the sch agent). Deviates from "closer leader, harder brake": the ego controller was also retuned because with the Ch3 planner zone the ego held about 18 m whatever the headway law said, so a closer leader alone gave min gap 6.5-7 m for every rung. Not comparable with st_* runs on the same gap-RMS axis. Smokes expect near-misses (min gap 4.3-5.9 m, TTC 0.8-1.1 s), collisions possible only in the slowest cells. Evidence: configs/scenarios/SC_harsh.yaml, branch w-sch. |
+| D-039 | 2026-12-16 | SOP adopted (docs/internal/SOP.md, replaces docs/internal/agent_rules*.md for every agent): commit and check rules, raw media on SSD only with per-run text data committable (tarred when large), exclusive timed resource, team model (one lead per device, coordinator manages leads), device housekeeping logs on SSD. Squash rule on trial. Pushes restricted only during CPU-timed runs and later while the arbiter/policy runs live. | User decision 2026-12-16 (approved 1:20 PM PT, with amendments). Amends standing rule 3. Refines D-022, D-023, D-027. Evidence: docs/internal/SOP.md. |
 
 D-029 moved to H1; D-031 moved to M7 (numbers kept, no row deleted silently).
 

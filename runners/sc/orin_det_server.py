@@ -7,7 +7,6 @@ Wire format: 4-byte big-endian length + pickle (protocol 2; the Orin runs Python
 Self-contained on purpose: only numpy, cv2 and ultralytics are needed on the Orin.
 """
 import argparse
-import os
 import pickle
 import socket
 import struct

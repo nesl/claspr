@@ -18,7 +18,7 @@ import time
 import numpy as np
 
 from runners.wam import carla_seq as cs
-from runners.wam.epona_plan import EponaPlanner, COND_FRAMES
+from runners.wam.epona_plan import EponaPlanner
 from runners.paths import RESULTS
 
 FRAMES = RESULTS + "/frames"
@@ -98,7 +98,6 @@ def main():
             else:
                 lasts = list(range(18, run.n, max(1, (run.n - 18) // a.bench_n)))[: a.bench_n]
             for last in lasts:
-                t_img = time.perf_counter()
                 r = do_plan(run, last)
                 rows.append({"run": run.name, "last": last, "first_call": first, **r.timings_ms})
                 first = False

@@ -25,7 +25,7 @@ import os
 
 import yaml
 
-from runners.sd.conflict_check import R50_PERSON_M, predicted_table
+from runners.sd.conflict_check import predicted_table
 from runners.sd.network import NetworkState
 from runners.sd.policies import ArbiterV0Policy
 from runners.sd.scoring import PHASE_SCORE, best_per_phase

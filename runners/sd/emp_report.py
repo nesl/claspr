@@ -3,11 +3,9 @@
 import csv
 import os
 
-import yaml
 
 from runners.sd import empirical as E
-from runners.sd.build import ROOT, load_cfg
-from runners.sd.network import NetworkState
+from runners.sd.build import ROOT
 
 OUT = os.path.join(ROOT, "results", "summaries")
 CANDS = [("yolo11m", "device_orin"), ("yolo11x", "edge_a6000"), ("yoloworld", "edge_a6000"), ("gdino_tiny", "edge_a6000"), ("yolo11m", "edge_a6000")]

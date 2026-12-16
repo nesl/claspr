@@ -1,5 +1,4 @@
 """SD empirical analysis: sd_empirical.md, sd_hitrate.md/png, Friday sweep config (newest copy in main or any worktree)."""
-import os
 
 from . import util_c as U
 

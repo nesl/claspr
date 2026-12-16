@@ -42,7 +42,6 @@ def main():
     det_dir = os.path.join(a.out_dir, "server_detections")
     os.makedirs(det_dir, exist_ok=True)
     model = YOLO(a.weights, task="detect")
-    names = model.names
     kw = dict(verbose=False, conf=0.001, classes=[det_cfg["car_class_id"]], imgsz=det_cfg["imgsz"])
     # low NMS-stage conf keeps all candidates in the log; the 0.3 threshold is applied below
     if a.weights.endswith(".engine"):

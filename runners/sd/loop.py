@@ -38,7 +38,6 @@ def run_loop(cfg, env, arbiter, out_dir, dt=0.1, realtime=False, max_steps=10000
     net0 = arbiter.net
     perc_leader = None
     lead_hist = collections.deque()
-    det_any_last = False
     w.writeheader()
     obs = env.obs()
     thr = brk = 0.0

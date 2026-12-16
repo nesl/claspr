@@ -16,13 +16,11 @@ Axes of one backend (AblSpec):
            upscaled x2 before the model)
   quant    bf16 | awq (Qwen2.5-VL only, vLLM)
 """
-import json
 import os
 import re
 import time
 from dataclasses import dataclass
 
-import numpy as np
 
 from runners.fm.backends import (Backend, DECISION_PROMPT, GROUNDING_PROMPT, SB_CLASSES, parse_boxes)
 
@@ -268,7 +266,6 @@ def _hf_prefix_fn(tok, c, prompt_len_ref):
         return fn
     vocab = tok.get_vocab()
     okt = [i for t, i in vocab.items() if re.fullmatch(r"[0-9.]+", tok.convert_tokens_to_string([t]).strip() or "x")]
-    digits = [i for i in okt if re.search(r"\d", tok.decode([i]))]
 
     pref = re.compile(r"^\d{1,3}(\.\d?)?$")
     full = re.compile(NUM_REGEX)
@@ -326,7 +323,6 @@ class QwenVLLM(AblationBackend):
         eng = self.llm.llm_engine
         self._rid = getattr(self, "_rid", 0) + 1
         rid = "r%d" % self._rid
-        t0 = time.perf_counter()
         eng.add_request(rid, {"prompt": self.text, "multi_modal_data": {"image": img}}, self.sp)
         t1 = time.perf_counter()
         t_first, final = None, None
@@ -370,7 +366,6 @@ class HFVLM(AblationBackend):
 
     def load(self):
         import torch
-        from transformers import AutoProcessor
         self.torch = torch
         self.tg = _TimedGen(torch)
         self._load()
@@ -541,7 +536,6 @@ class Florence2(AblationBackend):
         return self
 
     def detect(self, frame):
-        torch = self.torch
         tp = time.perf_counter()
         img, ox, oy, sx, sy = prep_image(frame, self.spec.pixels, self.spec.roi, mult=1)
         if self.spec.fmt == "full":
@@ -560,7 +554,7 @@ class Florence2(AblationBackend):
                "decode_ms": (t1 - tf) * 1000, "out_tokens": ntok, "prompt_tokens": int(n_in),
                "img_wh": [img.size[0], img.size[1]]}
         self.last_out_tokens = ntok
-        dets, ok = [], True
+        dets = []
         try:
             r = self.processor.post_process_generation(text, task=task, image_size=img.size)
             r = r.get(task, r)
@@ -577,7 +571,6 @@ class Florence2(AblationBackend):
             if self.spec.fmt == "compact":
                 dets = dets[:1]
         except Exception:
-            ok = False
             self.parse_failures += 1
             tim["parse_fail"] = 1
         return self._finish(frame, dets, (ox, oy, sx, sy), text, tim, t3)

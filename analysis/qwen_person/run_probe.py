@@ -5,7 +5,6 @@
      ~/miniconda3/envs/claspr-vlm/bin/python -m analysis.qwen_person.run_probe --out results/qwen7b_person_probe.csv
 """
 import argparse
-import glob
 import os
 import sys
 

@@ -145,7 +145,6 @@ class SDDriver:
             if triggered or (not coupled and (phase == "EMERGENCY" or (gap is not None and gap < 10.0))):
                 self._go("brake", t)
         elif s.stage == "brake":
-            b = ph["obstacle"]["brake"]
             s.brake = min(s.brake + 0.5, 1.0)      # full brake within 2 steps
             brk = s.brake
             if v < 0.1:

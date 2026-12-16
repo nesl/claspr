@@ -50,8 +50,6 @@ def main():
     df = pd.DataFrame(rows)
     os.makedirs(a.out, exist_ok=True)
     df.to_csv(os.path.join(a.out, "orin_sb_device.csv"), index=False, float_format="%.3f")
-    show = ["speed_mph", "obstacle", "network_cell", "config", "n_runs", "first_det_m", "brake_rx_m", "stop_m", "e2e_p50_ms", "e2e_p90_ms", "queue_p90_ms", "frames_sent", "frames_dropped", "collided", "unsafe_stop", "min_gap_m"]
-    out = df[[c for c in show if c in df.columns] + [c for c in df.columns if c.endswith("_mean") and c[:-5] in show and c not in show]]
     # compact: mean (sd)
     lines = ["| speed | obstacle | cell net | config | n | first det (m) | brake rx (m) | stop (m) | e2e p50 (ms) | e2e p90 (ms) | queue p90 (ms) | sent | dropped | collision rate | unsafe stop rate | min gap (m) |", "|" + "---|" * 16]
     f = lambda r, c, nd=1: ("-" if pd.isna(r.get(c + "_mean")) else "%.*f (%.*f)" % (nd, r[c + "_mean"], nd, r[c + "_sd"]))

@@ -9,7 +9,6 @@ model-predicted waypoints exactly like the original harness does:
 
 The model has NO target-speed input; it chooses the speed itself (speed waypoints).
 """
-import math
 from collections import deque
 
 import numpy as np

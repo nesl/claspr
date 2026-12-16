@@ -25,7 +25,6 @@ def episode_metrics(out_dir):
     sw = list(csv.DictReader(open(os.path.join(out_dir, "arbiter_switches.csv"))))
     ev = json.load(open(os.path.join(out_dir, "events.json")))
     gaps = [_f(r["gap_obstacle_m"]) for r in ticks if _f(r["gap_obstacle_m"]) is not None]
-    spd = {r["sim_time"]: _f(r["ego_speed"]) for r in ticks}
     m = {"steps": len(ticks), "min_gap_obstacle_m": min(gaps) if gaps else None,
          "collided": int(bool(gaps) and min(gaps) <= 0.0)}
     ttc = []

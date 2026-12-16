@@ -510,7 +510,6 @@ class VLASCClient(VLALink):
         t_ref = None
         next_t = time.time()
         n = 0
-        prev_leader = None
         reason = "max_sim_s"
         throttle = steer = 0.0
         brake = 1.0

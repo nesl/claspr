@@ -5,7 +5,6 @@ loop (does not exit after a connection). Accepts and ignores the model-server fl
   python -m deploy.h100.echo_server --host 0.0.0.0 --port 12090
 """
 import argparse
-import os
 import socket
 import time
 

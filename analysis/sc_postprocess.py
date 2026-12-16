@@ -60,7 +60,6 @@ def summarize(run_dir):
          "error": ev.get("error")}
     if n < 5:
         return s
-    t = [fnum(r["t_rel"]) for r in ticks]
     bg = [fnum(r["bumper_gap"]) for r in ticks]
     cc = [fnum(r["actual_distance"]) for r in ticks]
     k = max(1, n // 4)

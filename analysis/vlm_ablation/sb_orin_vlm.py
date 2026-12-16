@@ -10,7 +10,6 @@ import argparse
 import datetime
 import os
 import subprocess
-import sys
 import time
 from runners.paths import LOG, ORIN_HOST, ORIN_SSH
 

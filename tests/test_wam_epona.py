@@ -1,4 +1,3 @@
-import math
 import numpy as np
 
 from runners.wam import epona_plan as ep

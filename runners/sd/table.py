@@ -12,7 +12,7 @@ Explicit rows (YAML `rows:`) are matched first-to-last on phase, network, deadli
 is accepted only if its choice is feasible when `validate_rows` is on, otherwise the computed choice is used
 (source = "computed_fallback"). With no matching row the computed choice is used (source = "computed").
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 import yaml

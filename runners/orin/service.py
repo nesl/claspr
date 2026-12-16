@@ -15,18 +15,15 @@ import argparse
 import csv
 import json
 import os
-import random
 import signal
 import socket
 import subprocess
 import time
 import traceback
 
-import numpy as np
 
-import runners.orin.profile_orin as po  # patches make_backend with the Orin variants
 from runners.fm import backends as B
-from runners.fm.server import EXTRA, is_hit, load_samples
+from runners.fm.server import EXTRA, is_hit
 from runners.framing import pack, recv_msg, send_msg, unpack
 from runners.trigger import Trigger
 

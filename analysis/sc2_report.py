@@ -10,7 +10,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from analysis.sc2_postprocess import GROUP, aggregate, fnum, read_csv
+from analysis.sc2_postprocess import aggregate, fnum, read_csv
 
 root = sys.argv[1] if len(sys.argv) > 1 else "results/SC"
 out = "results/summaries"

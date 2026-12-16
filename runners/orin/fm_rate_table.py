@@ -17,7 +17,7 @@ for cond, root in (("fixed W=0.5 s", sys.argv[1]), ("rate-aware", sys.argv[2])):
             continue
         try:
             _, _, ph = run_phantom(d)
-        except Exception as e:
+        except Exception:
             ph = None
         phd = None
         if ph is not None and m["model"] == "qwen3b_decision":   # synthetic full-frame box: IoU rule is meaningless, use GT visibility

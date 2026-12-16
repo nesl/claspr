@@ -181,7 +181,6 @@ def postprocess(out, scn, video_every=5):
 
     # ---- ground-truth speed enforcement (client ticks) ----------------------------------------------
     cmd = scn["target"]["speed_mps"]
-    sv = [_f(t["target_speed_gt"]) for t in ticks]
     # ticks repeat a snapshot until the next one arrives; deduplicate by snapshot frame
     seen, gt_speeds = set(), []
     for t in ticks:

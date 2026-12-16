@@ -2,7 +2,7 @@
 Same predict settings as runners/sa/server.py (car class only, conf 0.001 NMS floor, imgsz from SA.yaml, half for .engine); the 0.3
 threshold is applied here. Depth, back-projection and the speed window stay on flash (runners/orin/sa_proxy.py).
   python -m runners.orin.sa_det_server --weights ~/claspr/models/yolo11n_fp16_orin_640.engine --port 10530 --state ~/claspr/state/sa_device"""
-import argparse, json, os, socket, time
+import argparse, os, socket, time
 import numpy as np
 import yaml
 from runners.framing import pack, recv_msg, send_msg, unpack

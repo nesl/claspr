@@ -20,7 +20,6 @@ import subprocess
 import sys
 import threading
 import time
-import zlib
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
@@ -252,7 +251,6 @@ class Run:
         w = csv.DictWriter(f, fieldnames=TICK_FIELDS)
         w.writeheader()
         vw = None
-        carla = self.carla
         t_ref = None
         prev = {"sim": None, "acc": None, "speed": None, "accfd": None}
         last_ctrl_frame = 0
@@ -296,7 +294,7 @@ class Run:
                 if self.cfg.get("leader_mode") == "profile":
                     self.t_ref_prof = sim_time
                     self.scn.tick(ts, time.time(), 0.0)
-            alive = self.scn.leader_alive() and self.scn.running
+            self.scn.leader_alive() and self.scn.running
             try:
                 el, ll = self.ego.get_location(), self.leader.get_location()
                 actual = el.distance(ll)
@@ -376,7 +374,6 @@ class Run:
                         self.frame_rows_done.append(row)
             miss = int(phase == "run" and late_ms > 5.0)
             n_miss += miss
-            dets_json = ""
             row_t = {"tick": tick, "phase": phase, "sim_time": "%.3f" % sim_time, "t_rel": "%.3f" % (sim_time - t_ref),
                      "wall_time": "%.4f" % time.time(), "frame_id": frame_id, "tick_dur_ms": "%.1f" % ((t_end - t_start) * 1000), "cam_wait_ms": "%.1f" % cam_wait_ms, "cam_arrival_ms": "%.1f" % cam_arr_ms, "cam_conv_ms": "%.1f" % cam_conv_ms,
                      "iter_ms": "%.1f" % ((time.time() - t_start) * 1000),

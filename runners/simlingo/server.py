@@ -145,7 +145,6 @@ class Predictor:
         self.DrivingInput, self.LanguageLabel = DrivingInput, LanguageLabel
 
     def _prompt(self, speed, tp):
-        torch = self.torch
         prompt = vla_core.prompt_text(speed, use_cot=self.text)
         conv = [{"role": "user", "content": prompt}, {"role": "assistant", "content": "Waypoints:"}]
         tmpl = self.conv.get_conv_template("internlm2-chat")
@@ -176,7 +175,7 @@ class Predictor:
         bgr = cv2.imdecode(enc, cv2.IMREAD_UNCHANGED)
         img = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         img = img[:int(img.shape[0] - (img.shape[0] * 4.8) // 16), :, :]
-        H, W = pv_hw = 448, 448         # the agent's H, W at this point are those of the 448x448 tiles (verified against the dumps)
+        H, W = 448, 448         # the agent's H, W at this point are those of the 448x448 tiles (verified against the dumps)
         tiles = self._dyn(Image.fromarray(img), image_size=448, use_thumbnail=self.cfg.model.vision_model.use_global_img, max_num=2)
         pv = torch.stack([self._build_transform(t) for t in tiles]).unsqueeze(0).unsqueeze(0)    # (1,1,P,3,448,448)
         lang, ntok = self._prompt(speed, tp)

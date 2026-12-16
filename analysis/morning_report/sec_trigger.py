@@ -22,7 +22,6 @@ def parse_md_table(path, first_col):
 
 def kw_headline():
     rs = C.load("trigger_k_resummary.csv")
-    out = []
     if not rs:
         return C.md([], []), []
     by = {}

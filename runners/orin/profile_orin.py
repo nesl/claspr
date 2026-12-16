@@ -5,7 +5,6 @@ Backend names: yolo11n_trt, yolo11m_trt (engine built on this Orin, FP16, 640 st
 yolo11n_pt16, yolo11m_pt16 (PyTorch fp16), yolo11n_pt32, yolo11m_pt32; others fall through to runners.fm.backends.
 """
 import os
-import sys
 
 from runners.fm import backends as B
 

@@ -16,7 +16,6 @@ Samples become visible after `lag_s` (default 0.5 s: the measurement is delivere
 last `window_s` (default 3 s); with no samples yet the nominal profile at start is used. The reported profile NAME is the nearest known profile
 by p50 (only used by explicit table rows; the EMERGENCY rule reads the percentiles).
 """
-import bisect
 import os
 from collections import deque
 

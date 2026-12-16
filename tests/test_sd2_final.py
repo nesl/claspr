@@ -1,7 +1,5 @@
-import json
 import os
 
-import numpy as np
 import pytest
 
 from runners.sd import scoring
@@ -100,7 +98,6 @@ def test_dynamic_loop_fake(tmp_path):
     a = SimpleNamespace(live=False, fake=True, framing="jpeg", summaries=None, no_device=False, no_timed=True, lock_per_episode=False,
                         orin_lock=False, orin_service=False, sched_prio=None, trigger="time_window_rate", carla_host="", carla_port=0,
                         orin_host="", net="dynamic")
-    sel = {"choice": {"dynamic": {"rung": "yolo11x", "placement": "edge_a6000"}}}
     m, rid = run_batch.run_episode(cfg, a, None, str(tmp_path), 0, "arbiter", 1, net="dynamic")
     import csv
     ticks = list(csv.DictReader(open(os.path.join(str(tmp_path), rid, "ticks.csv"))))

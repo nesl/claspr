@@ -15,7 +15,6 @@ import threading
 import time
 import zlib
 import pickle
-import struct
 from queue import Empty, Full, Queue
 
 import carla

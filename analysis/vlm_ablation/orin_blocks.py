@@ -7,7 +7,6 @@ fails 3 times is skipped and logged. Queue lines: model|fmt|pixels|roi|quant (# 
 """
 import argparse
 import datetime
-import json
 import os
 import subprocess
 import time

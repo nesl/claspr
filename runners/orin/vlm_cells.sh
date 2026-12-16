@@ -2,7 +2,7 @@
 # Any FM rung on the real Orin (BACKEND env, default qwen3b_decision; VLM ablation rungs use ~/claspr_vlm weights/env, see svc.sh). CARLA (3090 Ti, 2500) + client on flash; every run holds the Orin lock
 # (CARLA started inside the window and removed after it), >= 60 s yield between runs. The Qwen service stays loaded (idle, no GPU compute)
 # between the runs of a block; it is started under the lock and stopped at the end of the block.
-#   qwen_cells.sh OUT_ROOT LABEL TRIGGER REPS cell...    cell = speed:obstacle:network   e.g. 40:car:none 60:car:none 20:person:none
+#   vlm_cells.sh OUT_ROOT LABEL TRIGGER REPS cell...    cell = speed:obstacle:network   e.g. 40:car:none 60:car:none 20:person:none
 set -u
 W=$(cd "$(dirname "$0")/../.." && pwd); OUT=$1; LABEL=$2; TRIG=$3; REPS=$4; shift 4
 . "$W/runners/localenv.sh"; O=$ORIN_SSH; PY=~/miniconda3/envs/claspr-core/bin/python; PORT=10520; B=${BACKEND:-qwen3b_decision}; S=claspr/state/$B

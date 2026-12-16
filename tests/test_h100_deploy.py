@@ -1,6 +1,5 @@
 """Tests for deploy/h100 (no GPU, no downloads)."""
 import glob
-import hashlib
 import os
 import re
 import socket

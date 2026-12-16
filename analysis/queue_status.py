@@ -1,5 +1,5 @@
 """One-page queue status: per matrix runs done/total, ETA, lock holders, containers. Writes results/summaries/queue_status.md."""
-import glob, os, subprocess, time, json, sys
+import glob, os, subprocess, time
 from runners.paths import WT
 
 W = WT

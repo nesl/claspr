@@ -7,11 +7,9 @@ Both processes run on flash here. 'device' perception pads the YOLO inference ti
 of the Orin latency file (emulation); the cloud is unpadded; no network delay is injected.
 """
 import argparse
-import os
 import pickle
 import random
 import socket
-import sys
 import time
 
 from runners.sc import paths  # noqa: F401

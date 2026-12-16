@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from runners.sd.backends import FakeBackend, TcpBackend
+from runners.sd.backends import TcpBackend
 from runners.sd.build import ROOT, build_arbiter, fake_factory, load_cfg
 from runners.sd.loop import run_loop
 from runners.paths import ORIN_HOST, ORIN_SSH
