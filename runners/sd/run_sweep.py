@@ -10,6 +10,7 @@ import csv
 import os
 import random
 import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -34,11 +35,10 @@ def plan(policies, gaps, nets, reps, seed=7, reuse=True):
 
 
 def carla_up(port):
+    """Probe in a subprocess: a failed carla client can abort the whole process (C++ exception)."""
+    code = "import carla; c = carla.Client('127.0.0.1', %d); c.set_timeout(8.0); c.get_world()" % port
     try:
-        import carla
-        carla.Client("127.0.0.1", port).set_timeout(5.0)
-        carla.Client("127.0.0.1", port).get_world()
-        return True
+        return subprocess.call([sys.executable, "-c", code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40) == 0
     except Exception:
         return False
 
