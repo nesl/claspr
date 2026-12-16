@@ -40,8 +40,12 @@ def fig(D, tier, path):
     modes = [m for m in MODES if (D["mode"] == m).any()]
     if not modes:
         return
-    f, axs = plt.subplots(1, len(modes), figsize=(4.2 * len(modes), 3.8), squeeze=False)
-    for ax, m in zip(axs[0], modes):
+    nc = 3
+    nr = (len(modes) + nc - 1) // nc
+    f, axs = plt.subplots(nr, nc, figsize=(5.6 * nc, 4.4 * nr), squeeze=False)
+    for ax in axs.flat[len(modes):]:
+        ax.axis("off")
+    for ax, m in zip(axs.flat, modes):
         d = D[(D["mode"] == m) & D.acc_primary.notna() & D.total_p90_ms.notna()]
         P = pareto(d)
         for i, r in d.iterrows():
