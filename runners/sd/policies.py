@@ -71,8 +71,43 @@ class StaticPhasePolicy(Policy):
         return self._cache[phase]
 
 
-def make_policy(name, cfg):
+class BestSingleStaticPolicy(FixedPolicy):
+    """The single fixed (rung, placement) that the screen (runners/sd/screen.py) found best for this network condition.
+    One choice for the whole drive, warm-started, like always_edge/always_device but chosen empirically per condition."""
+
+    def __init__(self, selection, condition):
+        c = selection["choice"][condition]
+        super().__init__("best_single_static", c["rung"], c["placement"])
+        self.condition = condition
+
+
+def load_selection(cfg, root=None, path=None):
+    import json
+    import os
+    root = root or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    path = path or os.path.join(root, cfg.get("screen", {}).get("json", "results/SD/screen_best_single.json"))
+    return json.load(open(path))
+
+
+def uses_orin(name, cfg, condition=None, selection=None):
+    """True when the policy can connect to the real Orin (decides whether the Orin lock/service is needed for its episodes)."""
+    if name in ("arbiter", "arbiter_v0", "always_device"):
+        return True
+    if name.startswith("fixed:"):
+        return name.endswith("@device_orin")
+    if name == "best_single_static":
+        sel = selection or load_selection(cfg)
+        return sel["choice"][condition]["placement"] == "device_orin"
+    return False
+
+
+def make_policy(name, cfg, condition=None, selection=None):
     p = cfg["arbiter"].get("policies", {})
+    if name == "best_single_static":
+        return BestSingleStaticPolicy(selection or load_selection(cfg), condition)
+    if name.startswith("fixed:"):                      # screen: fixed:<rung>@<placement>
+        r, pl = name[6:].split("@")
+        return FixedPolicy(name, r, pl)
     if name == "arbiter":
         return ArbiterPolicy()
     if name == "arbiter_v0":

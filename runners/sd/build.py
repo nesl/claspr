@@ -16,9 +16,34 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DEFAULT_SUMMARIES = os.path.join(ROOT, "results", "summaries")
 
 
-def load_cfg(path=None):
+def deep_merge(base, over):
+    """Recursive dict merge (over wins; lists and scalars are replaced)."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_cfg(path=None, scene=None, extra_infra=False):
+    """SD.yaml. scene: name under `scenes` (None / "classic" = the original scene, unchanged); extra_infra: merge screen.infra
+    (cloud placement, gdino_tiny edge server, Orin yolo11n service) into timed.live / timed.table."""
     with open(path or os.path.join(ROOT, "configs", "scenarios", "SD.yaml")) as fh:
-        return yaml.safe_load(fh)
+        cfg = yaml.safe_load(fh)
+    if scene and scene != "classic":
+        sc = cfg["scenes"][scene]
+        cfg["scene_name"] = scene
+        if sc.get("scene_flags"):
+            cfg["scene_flags"] = dict(sc["scene_flags"])
+        for ph in cfg["phases"]:
+            ov = sc.get("phase_overrides", {}).get(ph["name"])
+            if ov:
+                for k, v in ov.items():
+                    ph[k] = deep_merge(ph[k], v) if isinstance(v, dict) and isinstance(ph.get(k), dict) else v
+    if extra_infra:
+        infra = cfg["screen"]["infra"]
+        cfg["timed"]["live"] = deep_merge(cfg["timed"]["live"], infra["live"])
+        cfg["timed"]["table"] = deep_merge(cfg["timed"]["table"], infra["table"])
+    return cfg
 
 
 def fake_factory(table, load_scale=1.0, jitter=0.1, seed=0, realtime=False):

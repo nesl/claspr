@@ -24,10 +24,12 @@ from runners.sd.build import ROOT, build_arbiter, fake_factory, load_cfg
 from runners.sd.driver import KinEnv, bumper_gap
 from runners.sd.loop import run_loop
 from runners.sd.metrics import episode_metrics
-from runners.sd.policies import make_policy
+from runners.sd.policies import make_policy, uses_orin
+from runners.sd.resources import collect, write as write_resources
 from runners.trigger import Trigger
 
 POLICIES = ["arbiter", "always_edge", "always_device", "static_phase"]
+TARGET_RANGE_M = {"yolo11n": 20.0, "yolo11m": 30.0, "yolo11x": 30.0, "yoloworld": 40.0, "gdino_tiny": 60.0}   # fake: person-like r50 (phantom_brake.md)
 DET_RANGE_M = {"yolo11n": 70.0, "yolo11m": 85.0, "yolo11x": 95.0, "yoloworld": 100.0, "gdino_tiny": 150.0}
 
 
@@ -151,41 +153,56 @@ def _wait_port(host, port, want_open, timeout):
 
 
 @contextlib.contextmanager
-def orin_service(host, port=10500, timeout=240.0):
+def orin_service(host, port=10500, timeout=240.0, svc="yolo11m_trt", fetch_to=None):
     """Start the Orin yolo11m TRT service (svc.sh) for this episode and stop it afterwards (called with the Orin lock held).
     Waits for the previous instance to release the port first (a lingering old process makes the new one fail to bind) and
     requires the port to stay open for 3 s after it first answers."""
     ssh = [x % host if "%s" in x else x for x in ORIN_SSH]
     if not _wait_port(host, port, False, 60.0):
-        subprocess.call(ssh + [ORIN_SVC + "stop yolo11m_trt x"], stdout=subprocess.DEVNULL)
+        subprocess.call(ssh + [ORIN_SVC + "stop %s x" % svc], stdout=subprocess.DEVNULL)
         _wait_port(host, port, False, 30.0)
     t0 = time.time()
     try:
         for attempt in range(3):
-            subprocess.call(ssh + [ORIN_SVC + "start yolo11m_trt %d --trigger frames_3 --k 1000000" % port], stdout=subprocess.DEVNULL)
+            subprocess.call(ssh + [ORIN_SVC + "start %s %d --trigger frames_3 --k 1000000" % (svc, port)], stdout=subprocess.DEVNULL)
             if _wait_port(host, port, True, timeout):
                 time.sleep(3.0)
                 if _port_open(host, port):
                     break
-            subprocess.call(ssh + [ORIN_SVC + "stop yolo11m_trt x"], stdout=subprocess.DEVNULL)
+            subprocess.call(ssh + [ORIN_SVC + "stop %s x" % svc], stdout=subprocess.DEVNULL)
             _wait_port(host, port, False, 30.0)
         else:
             raise RuntimeError("Orin service did not come up")
         print("orin service up after %.0f s" % (time.time() - t0), flush=True)
         yield
     finally:
-        subprocess.call(ssh + [ORIN_SVC + "stop yolo11m_trt x"], stdout=subprocess.DEVNULL)
+        subprocess.call(ssh + [ORIN_SVC + "stop %s x" % svc], stdout=subprocess.DEVNULL)
         _wait_port(host, port, False, 30.0)
+        if fetch_to:
+            fetch_tegra(host, svc, fetch_to)
+
+
+def fetch_tegra(host, svc, dest_dir):
+    """Read-only copy of the tegrastats file of the service's current run (ssh cat current_run + scp server.tegra)."""
+    try:
+        ssh = [x % host if "%s" in x else x for x in ORIN_SSH]
+        run = subprocess.check_output(ssh + ["cat ~/claspr/state/%s/current_run" % svc], text=True, timeout=30).strip()
+        os.makedirs(dest_dir, exist_ok=True)
+        subprocess.check_call(["scp", "-q", "-o", "BatchMode=yes", "nesl@%s:%s/server.tegra" % (host, run),
+                               os.path.join(dest_dir, "orin_server.tegra")], timeout=60)
+    except Exception as e:
+        print("tegra fetch failed: %r" % e, flush=True)
 
 
 @contextlib.contextmanager
-def episode_locks(pol, a):
-    """Orin lock first (only for policies that can use the real Orin), then the A6000 lock; both for this episode only."""
+def episode_locks(pol, a, orin=None, out=None, svc=("yolo11m_trt", 10500)):
+    """Orin lock first (only for policies that can use the real Orin), then the A6000 lock; both for this episode only.
+    orin: override of the "policy can use the Orin" decision (default: pol in ORIN_POLICIES); out: episode dir for the tegra copy."""
     with contextlib.ExitStack() as st:
-        if getattr(a, "orin_lock", False) and pol in ORIN_POLICIES:
+        if getattr(a, "orin_lock", False) and (pol in ORIN_POLICIES if orin is None else orin):
             st.enter_context(a6000_lock(True, "/tmp/claspr_orin.lock"))
             if getattr(a, "orin_service", False):
-                st.enter_context(orin_service(a.orin_host))
+                st.enter_context(orin_service(a.orin_host, port=svc[1], svc=svc[0], fetch_to=out))
         st.enter_context(a6000_lock(a.lock_per_episode, prio=getattr(a, "sched_prio", None)))
         yield
 
@@ -197,7 +214,20 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
     run_id = "SD_%s_%s%s_rep%d" % (pol, net, tag, rep)
     out = os.path.join(batch, run_id)
     os.makedirs(out, exist_ok=True)
-    policy = make_policy(pol, cfg)
+    policy = make_policy(pol, cfg, condition=net)
+    uses_orin_ = uses_orin(pol, cfg, net)
+    dyn = net == "dynamic"
+    emu = obs_ = None
+    if dyn:
+        import yaml
+        from runners.sd.netsched import NetEmulator, NetObserver, NetSchedule, load_traces
+        from runners.sd.network import NetworkState
+        ncfg_ = yaml.safe_load(open(os.path.join(ROOT, "configs", "network.yaml")))
+        segs = cfg["network_conditions"]["dynamic"]
+        names = sorted({sg["net"] for sg in segs})
+        emu = NetEmulator(load_traces(ncfg_, os.path.join(ROOT, "configs"), names), NetSchedule(segs), seed=ep)
+        states = {n: NetworkState.from_config(n, ncfg_, os.path.join(ROOT, "configs")) for n in names}
+        obs_ = NetObserver(states[segs[0]["net"]], states, **cfg["network_conditions"].get("observer", {}))
     box = {}
     if a.fake:
         env = KinEnv(cfg)
@@ -208,6 +238,8 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
                 g = bumper_gap(env.ego_y, env.obstacle, "obstacle") if env.obstacle is not None else None
                 if env.leader is not None and env.ego_y - env.leader[0] < 60.0:     # the followed leader is detected too
                     return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
+                if env.target is not None and 0 < env.ego_y - env.target[0] < TARGET_RANGE_M.get(rung, 30.0):
+                    return [{"cls": "bicycle", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 380.0, "y2": 300.0}]
                 if g is not None and 0 < g < DET_RANGE_M.get(rung, 80.0):
                     return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
                 return []
@@ -219,6 +251,13 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
             def f(key):
                 b = base(key)
                 b.detect_fn = detect_fn_for(key.split("@")[0])
+                from runners.sd.network import NetworkState
+                import yaml as _y
+                nm = "wifi" if dyn else net
+                ns = NetworkState.from_config(nm, _y.safe_load(open(os.path.join(ROOT, "configs", "network.yaml"))), os.path.join(ROOT, "configs"))
+                pred = table.predict_ms(*key.split("@"), ns)
+                if pred is not None:
+                    b.base_ms, b.jitter_ms = pred, 0.0        # fake: end-to-end latency of the choice (profile p90 + RTT p90 + overhead)
                 return b
             return f
     else:
@@ -230,43 +269,89 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
             def f(key):
                 rung, pl = key.split("@")
                 pcfg = live["placements"][pl]
-                port = pcfg["port"] if pcfg.get("host") == "orin" else live["edge_servers"][rung]
+                port = (live.get("orin_services", {}).get(rung, [None, pcfg["port"]])[1] if pcfg.get("host") == "orin"
+                        else live["edge_servers"][rung])
                 host = a.orin_host if pcfg.get("host") == "orin" else (getattr(a, "edge_host", None) or "127.0.0.1")
                 p = table.profiles.get(rung, pl)
                 warm = [np.full((cfg["camera"]["height"], cfg["camera"]["width"], 3), 114, np.uint8)] * 3
                 return TcpBackend(key, host=host, port=port, warmup_frames=warm, framing=a.framing,
                                   min_load_ms=(p.load_ms if p else 0.0) * live.get("load_scale", 1.0),
-                                  delay_trace=trace if pcfg.get("emulate_net") else None, seed=ep)
+                                  delay_trace=_trace_for(pcfg, trace, cfg), seed=ep,
+                                  delay_source=emu if (dyn and pcfg.get("emulate_net") is True) else None)
             return f
     tov = dict(tcfg["table"])
     if a.no_device:
         tov["placements"] = {k: dict(v, enabled=False) if k == "device_orin" else v for k, v in tov["placements"].items()}
-    arb, table = build_arbiter(cfg, a.summaries, net, factory=lambda k: None, out_dir=out,
+    arb, table = build_arbiter(cfg, a.summaries, "wifi" if dyn else net, factory=lambda k: None, out_dir=out,
                                table_overrides=tov, policy=policy,
                                extra_meta={"timed": bool(a.live and not a.no_timed), "policy": pol, "rep": rep,
                                            "framing": a.framing if a.live else "n/a",
                                            "mode": "live" if a.live else "fake", "trigger": a.trigger or "time_window",
-                                           "reveal_gap_m": cfg_reveal(cfg)})
+                                           "reveal_gap_m": cfg_reveal(cfg), "scene": cfg.get("scene_name", "classic"),
+                                           "net_condition": net})
     arb.mgr.factory = make_factory(table)
     meta = {"policy": pol, "rep": rep, "net": net, "timed": bool(a.live and not a.no_timed),
             "mode": "live" if a.live else "fake", "git": git_info(), "framing": a.framing if a.live else "n/a",
             "perception": "served detections trigger the brake; in-lane gap for the phase detector is ground truth",
-            "t_start": time.time(), "trigger": a.trigger or "time_window", "reveal_gap_m": cfg_reveal(cfg)}
+            "t_start": time.time(), "trigger": a.trigger or "time_window", "reveal_gap_m": cfg_reveal(cfg),
+            "scene": cfg.get("scene_name", "classic")}
     json.dump(meta, open(os.path.join(out, "run_meta.json"), "w"), indent=1)
+    svc = ("yolo11m_trt", 10500)
+    if uses_orin_ and a.live and pol == "best_single_static":
+        sv = cfg["timed"]["live"].get("orin_services", {}).get(policy.rung)
+        svc = tuple(sv) if sv else svc
     try:
-        with episode_locks(pol, a):
+        with episode_locks(pol, a, orin=uses_orin_, out=out, svc=svc):
             meta["t_lock"] = time.time()
             env.reset()
             arb.warm_start(0.0)
-            run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True,
-                     trigger=Trigger(a.trigger, 2, 0.5) if a.trigger else None)
+            rows_, ev_ = run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True,
+                                  trigger=Trigger(a.trigger, 2, 0.5) if a.trigger else None,
+                                  net_emu=emu, net_obs=obs_)
+            res = collect(arb.mgr, table)
+            write_resources(out, res)
     finally:
         arb.mgr.close()
         if a.live:
             env.close()
     m = episode_metrics(out)
     m.update({"policy": pol, "rep": rep, "net": net, "run_id": run_id})
+    m.update(extra_metrics(out, res, rows_))
     return m, run_id
+
+
+def _trace_for(pcfg, trace, cfg):
+    """Delay trace of a placement: the episode network for the edge, the public_cloud trace for the cloud placement."""
+    e = pcfg.get("emulate_net")
+    if not e:
+        return None
+    if e == "public_cloud":
+        import yaml
+        from runners.sd.netsched import load_traces
+        ncfg = yaml.safe_load(open(os.path.join(ROOT, "configs", "network.yaml")))
+        return load_traces(ncfg, os.path.join(ROOT, "configs"), ["public_cloud"])["public_cloud"]
+    return trace
+
+
+def extra_metrics(out, res, rows):
+    """Additive columns: per-phase scores (when the scene logs them) and resource use (resources.json, Orin energy)."""
+    from runners import sd as _  # noqa: F401
+    from runners.sd import orin_energy
+    from runners.sd.scoring import phase_scores
+    m = {}
+    try:
+        m.update(phase_scores(out))
+    except Exception:
+        pass
+    m.update({"uplink_bytes_remote": res["uplink_bytes_remote"], "edge_gpu_s": res["edge_gpu_s"], "cloud_gpu_s": res["cloud_gpu_s"],
+              "orin_busy_s": res["orin_busy_s"], "lan_bytes_orin": res["lan_bytes_orin"]})
+    tp = os.path.join(out, "orin_server.tegra")
+    if os.path.exists(tp) and rows:
+        w = [float(r["wall_time"]) for r in rows if r.get("wall_time") not in (None, "")]
+        e = orin_energy.episode_energy(tp, min(w), max(w)) if w else None
+        if e:
+            m.update(e)
+    return m
 
 
 def main(argv=None):

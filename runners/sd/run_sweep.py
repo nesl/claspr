@@ -15,8 +15,10 @@ import time
 from types import SimpleNamespace
 
 from runners.sd.build import ROOT, load_cfg
+from runners.sd.policies import uses_orin as _uses_orin  # noqa: F401
 from runners.sd.run_batch import a6000_lock, load_trace, run_episode, start_edge_servers
 
+FINAL_POLICIES = ["arbiter", "arbiter_v0", "always_edge", "always_device", "static_phase", "best_single_static"]
 POLICIES = ["arbiter", "arbiter_v0", "always_edge", "always_device", "static_phase"]
 REUSED_POLICIES = ["arbiter_v0", "always_edge", "always_device", "static_phase"]     # 50 m, reps 1-3, from the near-critical batches
 REUSED_REPS = (1, 2, 3)
@@ -63,6 +65,12 @@ def main(argv=None):
     ap.add_argument("--policies", default=",".join(POLICIES))
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--no-reuse", action="store_true")
+    ap.add_argument("--prio", type=int, default=1, help="A6000 scheduler priority (tonight's sweep: 1; the smoke test runs at 7)")
+    ap.add_argument("--selection-out", default=None, help="screen: selection json path (default SD.yaml screen.json)")
+    ap.add_argument("--screen", action="store_true", help="best_single_static screen: every fixed choice x network (SD.yaml screen), then write the selection json")
+    ap.add_argument("--with-optional", action="store_true", help="screen: include the optional choices (extra servers/services needed)")
+    ap.add_argument("--scene", default="classic", help="scene variant under SD.yaml `scenes` (classic = the tonight sweep scene)")
+    ap.add_argument("--extra-infra", action="store_true", help="merge screen.infra: cloud placement, gdino_tiny edge server, Orin yolo11n service")
     ap.add_argument("--carla-host", default="127.0.0.1")
     ap.add_argument("--carla-port", type=int, default=2600)
     ap.add_argument("--orin-host", default="172.17.13.100")
@@ -74,8 +82,20 @@ def main(argv=None):
     ap.add_argument("--max-episodes", type=int, default=10 ** 6)
     a = ap.parse_args(argv)
     assert a.live != a.fake
+    if a.screen:
+        sc = load_cfg(scene=a.scene, extra_infra=True)["screen"]
+        from runners.sd.screen import choice_list
+        a.policies = ",".join("fixed:%s@%s" % c for c in choice_list(load_cfg(), a.with_optional))
+        a.nets, a.gaps, a.reps, a.no_reuse = ",".join(sc["nets"]), str(sc["reveal_gap_m"]), sc["reps"], True
+        a.extra_infra = True
+    if "best_single_static" in a.policies and not a.screen:
+        sj = os.path.join(ROOT, cfg0["screen"]["json"])
+        if not os.path.exists(sj):
+            raise SystemExit("best_single_static needs the screen selection %s (run the screen first: python -m runners.sd.screen --live ...)" % sj)
     stop = time.mktime(time.strptime(a.stop_at, "%Y-%m-%d %H:%M")) if a.stop_at else None
-    cfg0 = load_cfg()
+    cfg0 = load_cfg(scene=a.scene, extra_infra=a.extra_infra or a.scene != "classic" or "best_single_static" in a.policies)
+    if a.scene != "classic":
+        a.no_reuse = True
     import yaml
     ncfg = yaml.safe_load(open(os.path.join(ROOT, "configs", "network.yaml")))
     batch = a.resume or os.path.join(a.out_root, "SD", "%s_%s" % (a.label, time.strftime("%m%d_%H%M%S")))
@@ -89,7 +109,7 @@ def main(argv=None):
     eps = plan(a.policies.split(","), [float(g) for g in a.gaps.split(",")], a.nets.split(","), a.reps, reuse=not a.no_reuse)
     print("plan: %d episodes (%d done)" % (len(eps), len(done)), flush=True)
     args = SimpleNamespace(live=a.live, fake=a.fake, framing=a.framing, summaries=None, no_device=False, no_timed=False,
-                           lock_per_episode=a.live, orin_lock=a.live, orin_service=a.live, sched_prio=1 if a.live else None, trigger=a.trigger, carla_host=a.carla_host,
+                           lock_per_episode=a.live, orin_lock=a.live, orin_service=a.live, sched_prio=a.prio if a.live else None, trigger=a.trigger, carla_host=a.carla_host,
                            carla_port=a.carla_port, orin_host=a.orin_host, net=None)
     procs = []
 
@@ -98,7 +118,7 @@ def main(argv=None):
         if a.live and (not procs or any(p.poll() is not None for p in procs)):
             for p in procs:
                 p.terminate()
-            with a6000_lock(True, prio=1):
+            with a6000_lock(True, prio=a.prio):
                 procs = start_edge_servers(cfg0["timed"]["live"], batch)
 
     n_run, failed = 0, []
@@ -116,7 +136,7 @@ def main(argv=None):
                 if p_["name"] == "obstacle":
                     p_["obstacle"]["reveal_gap_m"] = gap
             args.net = net
-            trace = load_trace(ncfg, net)
+            trace = None if net == "dynamic" else load_trace(ncfg, net)
             for attempt in range(2):
                 try:
                     if a.live:
@@ -148,6 +168,15 @@ def main(argv=None):
         for p in procs:
             p.terminate()
         print("failed:", failed, flush=True)
+    if a.screen and summary:
+        from runners.sd.screen import write_selection
+        rows = []
+        for r in summary:
+            rung, pl = r["policy"][6:].split("@")
+            rows.append(dict(r, rung=rung, placement=pl))
+        sel = write_selection(a.selection_out or os.path.join(ROOT, load_cfg()["screen"]["json"]), rows,
+                              {"scene": a.scene, "reveal_gap_m": float(a.gaps), "reps": a.reps, "screen_dir": batch})
+        print("selection:", sel["choice"], flush=True)
     print(batch)
 
 

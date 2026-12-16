@@ -168,3 +168,50 @@ timed:                         # timed episodes (runners/sd/run_batch.py); decis
       EMERGENCY: [yolo11m, yolo11x, yoloworld]
       SURVEIL: [yolo11m, yolo11x, yoloworld]
     rows: []
+
+# ---- additive sections for the final sweep (docs/sd_final_sweep.md). Nothing above changes unless a flag selects them. ----
+scenes:                        # --scene NAME (default: the scene above, "classic")
+  conflict_v1:                 # per-phase optima conflict: SURVEIL rewards range (small, far target), FOLLOW the staleness of the perceived gap,
+                               # EMERGENCY the time to brake after a late reveal
+    scene_flags: {follow_perception: true}          # follower acts on the leader position of the last frame that detected it
+    phase_overrides:
+      follow:
+        leader: {speed_amp_mps: 2.0, speed_period_s: 6.0}   # leader speed 5 +- 2 m/s: the follower's gap depends on how fresh its measurement is
+      surveil:
+        target: {blueprint: vehicle.diamondback.century, speed_mps: 6.0}   # bicycle: person-like r50 (yolo11 30 m, yoloworld 40 m) inside the 83 m station-target gap
+network_conditions:
+  dynamic:                     # wifi -> 5g from the start of the hazard approach (stage cruise) -> wifi when stopped (stage wait)
+    - {from: start, net: wifi}
+    - {from: "stage:cruise", net: 5g}
+    - {from: "stage:wait", net: wifi}
+  observer: {lag_s: 0.5, window_s: 3.0, probe_hz: 1.0}
+screen:                        # best_single_static selection (runners/sd/screen.py)
+  reveal_gap_m: 50
+  nets: [wifi, 5g, dynamic]
+  reps: 1
+  json: results/SD/screen_best_single.json
+  choices:                     # every single fixed (rung, placement) the infrastructure can serve; optional ones need extra servers/engines
+    - {rung: yolo11m,   placement: device_orin}
+    - {rung: yolo11m,   placement: edge_a6000}
+    - {rung: yolo11x,   placement: edge_a6000}
+    - {rung: yoloworld, placement: edge_a6000}
+    - {rung: gdino_tiny, placement: edge_a6000, optional: true}      # needs the gdino_tiny edge server (port 10714)
+    - {rung: yolo11m,   placement: cloud}
+    - {rung: yolo11x,   placement: cloud}
+    - {rung: yoloworld, placement: cloud}
+    - {rung: yolo11n,   placement: device_orin, optional: true}      # needs the Orin yolo11n_trt service (port 10501) and its engine
+  excluded: "qwen3b_decision / qwen3b_grounding / qwen7b: decision-level or grounding-level outputs at 0.4 to 0.6 s (profiling_rungs, orin_profiling), no per-frame boxes at 10 Hz; not a usable brake-trigger detector"
+  infra:                       # merged into timed.live / timed.table with --extra-infra (screen, and a sweep that uses best_single_static)
+    live:
+      edge_servers: {gdino_tiny: 10714}
+      python: {gdino_tiny: ~/miniconda3/envs/claspr-core/bin/python}
+      placements: {cloud: {emulate_net: public_cloud}}
+      orin_services: {yolo11m: [yolo11m_trt, 10500], yolo11n: [yolo11n_trt, 10501]}
+    table:
+      placements:
+        cloud: {link: remote, cost_factor: 1.5, enabled: true, source: a6000, rtt_p90_ms: 186.5}   # public_cloud trace p50/p90 = 120.9/186.5 ms
+      placement_rungs: {device_orin: [yolo11m, yolo11n], edge_a6000: [yolo11m, yolo11x, yoloworld, gdino_tiny], cloud: [yolo11m, yolo11x, yoloworld]}
+      rung_allow:
+        FOLLOW: [yolo11m, yolo11x, yoloworld, gdino_tiny, yolo11n]
+        EMERGENCY: [yolo11m, yolo11x, yoloworld, gdino_tiny, yolo11n]
+        SURVEIL: [yolo11m, yolo11x, yoloworld, gdino_tiny, yolo11n]
