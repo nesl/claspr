@@ -10,10 +10,10 @@
 # summary.json, PROVENANCE.md. Repeat at other times of day and concatenate for a longer trace.
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
-HOST=""; PORT=12090; N=300; INT=0.5; OUT=""
+HOST=""; PHOST=""; PORT=12090; N=300; INT=0.5; OUT=""
 while [ $# -gt 0 ]; do case "$1" in
   --host) HOST="$2"; shift;; --port) PORT="$2"; shift;; --n) N="$2"; shift;; --interval) INT="$2"; shift;;
-  --out-dir) OUT="$2"; shift;; *) die "unknown $1";; esac; shift; done
+  --out-dir) OUT="$2"; shift;; --ping-host) PHOST="$2"; shift;; *) die "unknown $1";; esac; shift; done
 [ -n "$HOST" ] || die "--host required (use 127.0.0.1 with an ssh -L tunnel)"
 OUT="${OUT:-$CLASPR_ROOT/results/network_probe/h100_$(date +%Y%m%d_%H%M)}"
 mkdir -p "$OUT"
@@ -21,7 +21,7 @@ PY="$(envpy claspr-core)"; [ -x "$PY" ] || PY=python3
 say "output $OUT"
 PING_SUM="n/a"
 if command -v ping >/dev/null; then
-  ping -c 50 -i 0.2 -q "$HOST" > "$OUT/ping.txt" 2>&1 || true
+  ping -c 50 -i 0.2 -q "${PHOST:-$HOST}" > "$OUT/ping.txt" 2>&1 || true
   PING_SUM=$(grep -E "rtt|round-trip" "$OUT/ping.txt" || echo "ping failed or blocked (ICMP)")
   say "ping: $PING_SUM"
 fi

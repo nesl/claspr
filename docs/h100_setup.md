@@ -219,6 +219,15 @@ Summary: `results/summaries/h100_cloud_cells.md/.csv` has `source` = `h100` or `
 Minimal edits outside deploy/ (all additive): `runners/sc/servers.py` (`--bind`, `--cloud-host`), `runners/sc/run_sc.py` (`cloud_host`
 config key: do not spawn the cloud server locally), `runners/sd/run_batch.py` (`--edge-host`).
 
+## 11b. Network access: open 12000-12099 on the H100 OR use the tunnels (default)
+
+By default `run_all.sh` opens `ssh -L` tunnels itself (one ControlMaster connection, closed when the script ends) for the ports 12000-12009
+(SB servers), 12050 (SC cloud), 12090 (echo/netprobe) and 10711-10713 (SD servers), and the client connects to `127.0.0.1`. Nothing has
+to be opened on the H100 firewall beyond ssh. Ports already in use locally are skipped with a warning; the SD stage needs 10711-10713 free
+on flash (stop other jobs' SD edge servers first). With `--no-tunnel` the client uses `--addr` directly and TCP 12000-12099 plus 10711-10713
+must be reachable. Tunnelled latency includes the ssh hop, so for the netprobe the ping goes to the real host and the frame probes go
+through the tunnel; for a pure link measurement run `netprobe.sh --host H100_ADDR` by hand with the ports open.
+
 ## 12. AlpaSim preflight (optional)
 
 `bash deploy/h100/run_all.sh --h100 USER@H100 --only alpasim --with-alpasim` runs `deploy/h100/alpasim_preflight.sh` on the H100:

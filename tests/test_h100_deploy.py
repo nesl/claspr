@@ -278,3 +278,14 @@ def test_alpasim_preflight_verdict():
     r = subprocess.run(["bash", os.path.join(H, "alpasim_preflight.sh")], capture_output=True, text=True)
     assert r.returncode in (0, 1)
     assert ("ALPASIM: GO" in r.stdout) == (r.returncode == 0) and "ALPASIM:" in r.stdout
+
+
+def test_run_all_tunnel_default_and_no_tunnel(tmp_path):
+    r, _ = run_all(tmp_path, "--check")
+    assert "tunnels (default)" in r.stdout
+    r2, _ = run_all(tmp_path, "--check", "--no-tunnel")
+    assert "--no-tunnel" in r2.stdout
+    d, _ = run_all(tmp_path, "--dry-run", "--reps", "1", "--only", "sd")
+    assert "-L" in d.stdout and "addr=127.0.0.1" in d.stdout
+    d2, _ = run_all(tmp_path, "--dry-run", "--reps", "1", "--only", "sd", "--no-tunnel")
+    assert "addr=h " in d2.stdout and "-L" not in d2.stdout
