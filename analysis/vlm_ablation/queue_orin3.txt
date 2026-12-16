@@ -1,0 +1,3 @@
+# re-run of cells skipped while another job held Orin memory
+qwen25vl_3b|compact|240000|none|awq
+qwen25vl_3b|compact|120000|none|awq
