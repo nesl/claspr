@@ -3,7 +3,7 @@
 label: friday
 scene: classic                 # classic = the reveal-gap scene of the gap list below; conflict_v1 = phase-conflict scene (see docs/sd_final_sweep.md section 6)
 gaps: "48,50,52,55"
-nets: "wifi,5g,dynamic"            # additional condition schedules (runners/sd/conditions.py, docs/sd_final_sweep.md section 7): add edge_contention,fog
+nets: "wifi,5g,dynamic"            # additional condition schedules (runners/sd/conditions.py, docs/sd_final_sweep.md section 8): add edge_contention,fog
 #nets: "wifi,5g,dynamic,edge_contention,fog"   # Friday + conditions variant (5 nets x 4 gaps x 7 policies x reps)
 policies: "arbiter_emp,arbiter,always_edge,always_device,best_single_static,oracle,rule_filled"
 reps: 10

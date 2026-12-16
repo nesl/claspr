@@ -129,3 +129,5 @@ Selected like the dynamic network, as values of `--nets` (`--nets wifi,5g,dynami
 ### fog
 - CARLA `fog_density` ramps linearly 0 to 60 over 4 s starting at stage `cruise`, then holds (`fog_distance` 0, `fog_falloff` 0.2); other weather untouched. The weather is set only when the density moved by 0.5 or more. Per-tick `fog_density` in ticks.csv, per-stage weather at stage entry and the max in `condition.json`/`run_meta.json`.
 - The arbiter sees nothing: fog only changes the detector's output (hit rate, trigger time), as in the real world. Fake env: detection ranges scale by `Fog.visibility()` (stand-in only).
+
+Preset: `configs/sd_final_friday_cond.yaml` (label `friday_cond`) is the Friday design restricted to the two new schedules: 2 nets x 4 gaps x 5 policies = 40 cells per rep (200 episodes at 5 reps, about 5 h at 1.6 min). Run it after (or instead of part of) the main preset: `run_sweep --live --preset configs/sd_final_friday_cond.yaml --reps 5 --stop-at ...`. The main preset is unchanged (600 episodes).
