@@ -11,6 +11,10 @@ Row rules: the lead (flash) may add rows only as PROPOSED, H, M or Q. Only the u
 3. Timed runs are exclusive on the A6000 (scheduler `runners/a6000_sched.py`); functional dry runs may share.
 4. Every result is traceable to a commit plus its `run_meta` (and the tier/trigger/framing it records).
 5. Ch3 numbers are never cited unless rerun in CLASPR.
+6. Deletion rules (user, 2026-12-16, verbatim):
+   - On any machine you may delete ONLY: (1) model weights/checkpoints/engines/HF or vLLM model caches that can be re-downloaded from an external source or rebuilt, (2) datasets that can be re-downloaded from an external source OR have a verified sha256 copy on flash or the H100, (3) the items explicitly listed in step 3 below.
+   - NEVER delete results, code, git repos, reports, logs of experiments, or anything you are unsure about without my explicit approval of an itemized list. Never widen a scope I give. Write "user-authorised" only when quoting my words.
+   - Before each deletion, record path, size, category, and copy location/re-download source in docs/internal/orin_cleanup_log.md.
 
 ## 2. Decisions
 
