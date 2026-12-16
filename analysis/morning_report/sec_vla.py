@@ -9,7 +9,7 @@ KEYS = ["brake", "sb", "gap", "stress", "sc_", "plan age", "age", "tier", "wifi"
 def build():
     p = U.find("vla_report.md")
     csvs = U.find_all("vla*.csv")
-    if not p and not csvs:
+    if not p and not csvs and not U.find("vla_table.md"):
         return U.not_run("SimLingo VLA track (vla_report.md absent)")
     out = []
     if p:
@@ -24,6 +24,9 @@ def build():
         out += tabs if tabs else ["_no tables in the report yet_"]
         if secs:
             out += ["", "Relevant report sections:", ""] + secs[:6]
+    tp = U.find("vla_table.md")
+    if tp:
+        out += ["", f"`vla_table.md` ({U.mtime(tp)}):", "", (U.read(tp) or "")[:9000]]
     for c in csvs[:4]:
         rows = U.read_csv(c)
         out += ["", f"`{os.path.basename(c)}`: {len(rows)} rows" + (f", columns: {', '.join(list(rows[0])[:12])}" if rows else "")]

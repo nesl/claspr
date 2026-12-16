@@ -40,10 +40,10 @@ def extra_progress():
     rows = []
     vlm = U.find("vlm_ablation.csv")
     rows.append(("VLM ablation cells (rows in vlm_ablation.csv)", len(U.read_csv(vlm)) if vlm else 0))
-    vla = sum(len(glob.glob(p)) for p in [f"{W}/*/results/VLA/*/summary.json", f"{W}/*/results/VLA/*/events.json"])
-    rows.append(("VLA matrix runs (A6000 prio 5; results/VLA/*)", vla))
-    ep = sum(len(glob.glob(p)) for p in [f"{W}/*/results/WAM/*/*.json", f"{W}/*/results/Epona/*/*.json"])
-    rows.append(("Epona result blocks (A6000 prio 4; results/WAM or Epona)", ep))
+    vla = sum(len(glob.glob(p)) for p in [f"{W}/*/results/VLA/*/*/summary.json"])
+    rows.append(("VLA matrix runs (A6000 prio 5; results/VLA/*/*)", vla))
+    ep = sum(len(glob.glob(p)) for p in [f"{W}/*/results/wam/*/"])
+    rows.append(("Epona result blocks (A6000 prio 4; results/wam dirs)", ep))
     return rows
 
 
