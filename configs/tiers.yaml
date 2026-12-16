@@ -12,11 +12,18 @@ tiers:
     latency_file: results/summaries/latency_device_orin.csv
     enabled: false
   device_thor:
-    host: null           # placeholder
-    port: 10000
+    host: null           # set when a Jetson AGX Thor is reachable (deploy/thor, docs/thor_setup.md)
+    port: 10601          # deploy/thor/svc.sh: yolo11m_trt960 (10600-10609 = Thor service ports)
+    gpu: null
+    engine_format: tensorrt   # FP16 engines built ON the Thor; never copied from another device
+    latency_file: results/summaries/thor_profiling.csv      # written by deploy/thor/profile.sh (absent until measured)
+    enabled: false
+  device_thor_real:      # SB runs whose model server is the persistent service on the real Thor (deploy/thor/sb_device.sh)
+    host: null
+    port: 10601
     gpu: null
     engine_format: tensorrt
-    latency_file: results/summaries/latency_device_thor.csv
+    latency_file: results/summaries/thor_profiling.csv
     enabled: false
   edge_a6000:
     host: 127.0.0.1

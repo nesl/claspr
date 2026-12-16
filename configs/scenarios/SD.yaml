@@ -89,6 +89,10 @@ decision_table:
                                simlingo_actiononly_merge_sdpa: null, yolo11m_pt16: null, yolo11m_pt32: null, yolo11n_pt16: null}}
       # source=measured_orin: results/summaries/orin_profiling.csv (TensorRT FP16 YOLO, PyTorch YOLO-World/GDINO, vLLM Qwen).
       # Rungs with no Orin row (yolo11x, detr, gdino_base, qwen7b) are unavailable on device_orin.
+    device_thor:   {link: local,  cost_factor: 0.6, enabled: true, source: thor,
+                    rung_map: {yolo11m_trt960: yolo11m, yolo11n_trt960: yolo11n, yoloworld_x: yoloworld, yolo11m_trt: null, yolo11n_trt: null,
+                               yolo11m_pt16: null, yolo11m_pt32: null, simlingo_action: simlingo_action_only}}
+      # source=thor: results/summaries/thor_profiling.csv (deploy/thor/profile.sh). No file -> placement unavailable, no rows.
     edge_a6000:    {link: remote, cost_factor: 1.0, enabled: true, source: a6000, port: 10000}
     cloud:         {link: remote, cost_factor: 1.5, enabled: true, source: a6000, port: 10100}
       # E0 cloud = A6000 plus the public_cloud/5g delay profile

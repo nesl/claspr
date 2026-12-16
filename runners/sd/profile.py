@@ -4,6 +4,8 @@ Reads the measured profiling CSVs:
   results/summaries/profiling_rungs.csv   per-rung total_p50/p95/p99_ms, gpu memory, det_rate_visible, ...
                                           (A6000, batch 1, rung names as written by analysis/profiling)
   results/summaries/class_*_results.csv   metric,tier,n,mean,sd  (kept as tier-level context; not used for ranking)
+  results/summaries/thor_profiling.csv    OPTIONAL, same format as orin_profiling.csv (deploy/thor/profile.sh); placement source `thor`
+                                          (label measured_thor). Absent file: device_thor stays unavailable, nothing else changes.
   results/summaries/orin_profiling.csv    OPTIONAL, same columns as profiling_rungs.csv plus `rung` per row;
                                           a `device` column is ignored (the file describes the Orin).
 Placement -> source: edge_a6000 and cloud use profiling_rungs.csv (E0: the A6000 stands in for both);
@@ -99,6 +101,9 @@ class ProfileSource:
         a6000_rows = load_rung_csv(a6000, "?") if os.path.exists(a6000) else {}
         orin_map = next((v.get("rung_map") for v in placements.values() if v.get("source") == "orin"), None)
         orin_rows = load_rung_csv(orin, "?", rung_map=orin_map) if os.path.exists(orin) else {}
+        thor = os.path.join(summaries_dir, "thor_profiling.csv")
+        thor_map = next((v.get("rung_map") for v in placements.values() if v.get("source") == "thor"), None)
+        thor_rows = load_rung_csv(thor, "?", rung_map=thor_map) if os.path.exists(thor) else {}
         for r, p in a6000_rows.items():      # measured model load time (s) from the profiling run
             jf = os.path.join(summaries_dir, "profiling", "raw", "all_%s.json" % r)
             if os.path.exists(jf):
@@ -109,7 +114,14 @@ class ProfileSource:
             self.loaded.append(a6000)
         if orin_rows:
             self.loaded.append(orin)
+        if thor_rows:
+            self.loaded.append(thor)
         for pl, spec in placements.items():
+            if spec.get("source") == "thor":
+                for r, p in thor_rows.items():
+                    self.add(RungProfile(r, pl, p.lat_p50_ms, p.lat_p90_ms, p.gpu_mem_mb, dict(p.accuracy), 0.0, p.load_ms, source=p.source))
+                self.placement_source[pl] = "measured_thor" if thor_rows else "unavailable"
+                continue
             src = a6000_rows if spec.get("source", "a6000") == "a6000" else orin_rows
             scale = spec.get("fallback_scale")
             if spec.get("source") == "orin" and not orin_rows and scale:
