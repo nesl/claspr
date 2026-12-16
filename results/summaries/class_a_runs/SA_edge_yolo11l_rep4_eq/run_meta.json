@@ -3,7 +3,7 @@
  "scenario": "SA",
  "tier": "edge",
  "model": "yolo11l",
- "weights": "/home/pragya/claspr_models/engines/yolo11l_fp16_a6000.engine",
+ "weights": "$CLASPR_MODELS/engines/yolo11l_fp16_a6000.engine",
  "format": "tensorrt_fp16",
  "rep": 4,
  "seed": 1004,
@@ -27,7 +27,7 @@
   "carla": "device=0 (RTX 3090 Ti)",
   "model": "index 1 (RTX A6000)"
  },
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SA",
@@ -159,8 +159,8 @@
  "cuda": "12.1",
  "tensorrt": "10.3.0",
  "engine_build": {
-  "engine": "/home/pragya/claspr_models/engines/yolo11l_fp16_a6000.engine",
-  "weights": "/home/pragya/claspr_models/yolo11l.pt",
+  "engine": "$CLASPR_MODELS/engines/yolo11l_fp16_a6000.engine",
+  "weights": "$CLASPR_MODELS/yolo11l.pt",
   "imgsz": [
    480,
    640

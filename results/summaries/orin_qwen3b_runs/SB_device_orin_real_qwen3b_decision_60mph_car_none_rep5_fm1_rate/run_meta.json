@@ -21,14 +21,14 @@
  "emulated": false,
  "emulation": null,
  "server": "runners.fm.server",
- "server_python": "/home/pragya/miniconda3/envs/claspr-vlm/bin/python",
+ "server_python": "$HOME/miniconda3/envs/claspr-vlm/bin/python",
  "pad_file": null,
  "trace": null,
  "trace_start_index": 0,
  "trace_md5": null,
  "trace_len": 0,
  "delay_split": "RTT/2 per direction",
- "frames_dir": "/home/pragya/claspr-wt/orin/results/orin_qwen/frames/SB_device_orin_real_qwen3b_decision_60mph_car_none_rep5_fm1_rate",
+ "frames_dir": "$CLASPR_WT-wt/orin/results/orin_qwen/frames/SB_device_orin_real_qwen3b_decision_60mph_car_none_rep5_fm1_rate",
  "git": {
   "hash": "91d9827e9fd5e78529a817292eeb5aac15e1e983",
   "dirty": false
@@ -44,7 +44,7 @@
   "carla": "device=0 (RTX 3090 Ti)",
   "model": "index 1 (RTX A6000)"
  },
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SB",

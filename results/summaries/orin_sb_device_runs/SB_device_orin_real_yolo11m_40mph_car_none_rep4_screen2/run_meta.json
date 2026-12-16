@@ -24,7 +24,7 @@
  "trace_md5": null,
  "trace_len": 0,
  "delay_split": "RTT/2 per direction",
- "frames_dir": "/home/pragya/claspr-wt/orin/results/real_screen/frames/SB_device_orin_real_yolo11m_40mph_car_none_rep4_screen2",
+ "frames_dir": "$CLASPR_WT-wt/orin/results/real_screen/frames/SB_device_orin_real_yolo11m_40mph_car_none_rep4_screen2",
  "git": {
   "hash": "e02f0343ff70c059ad3bb8e0ad5f14707824aa20",
   "dirty": false
@@ -41,7 +41,7 @@
   "model": "Jetson AGX Orin (native, TensorRT FP16 engine built on the Orin)"
  },
  "orin_server": true,
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SB",

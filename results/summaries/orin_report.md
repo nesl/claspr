@@ -1,6 +1,6 @@
 # Orin report
 
-Access works (nesl@172.17.13.100 with flash's key). Everything below is measured on the real Jetson AGX Orin dev kit (L4T R36.5, JetPack 6.x, CUDA 12.6, TensorRT 10.3, power mode MAXN unchanged, GPU 1300.5 MHz). Details: docs/orin_bringup.md; tables: results/summaries/orin_profiling.md/.csv and orin_sb_device.md/.csv; latency samples: configs/latency/orin_*.txt (PROVENANCE.md).
+Access works ($ORIN_SSH with flash's key). Everything below is measured on the real Jetson AGX Orin dev kit (L4T R36.5, JetPack 6.x, CUDA 12.6, TensorRT 10.3, power mode MAXN unchanged, GPU 1300.5 MHz). Details: docs/orin_bringup.md; tables: results/summaries/orin_profiling.md/.csv and orin_sb_device.md/.csv; latency samples: configs/latency/orin_*.txt (PROVENANCE.md).
 
 ## Offline profiling (same 248 frames as flash 4c, batch 1), total p50 / p95 / p99 in ms and Orin/flash p50 ratio
 

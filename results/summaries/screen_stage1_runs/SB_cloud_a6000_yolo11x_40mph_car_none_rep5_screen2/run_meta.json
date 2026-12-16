@@ -24,7 +24,7 @@
  "trace_md5": null,
  "trace_len": 0,
  "delay_split": "RTT/2 per direction",
- "frames_dir": "/home/pragya/claspr-wt/t1/results/frames/SB_cloud_a6000_yolo11x_40mph_car_none_rep5_screen2",
+ "frames_dir": "$CLASPR_WT-wt/t1/results/frames/SB_cloud_a6000_yolo11x_40mph_car_none_rep5_screen2",
  "git": {
   "hash": "90e2834cc8f39de3161549b99467b52f71126f71",
   "dirty": false
@@ -40,7 +40,7 @@
   "carla": "device=0 (RTX 3090 Ti)",
   "model": "index 1 (RTX A6000)"
  },
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SB",

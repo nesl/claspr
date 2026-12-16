@@ -18,7 +18,7 @@ Full tables and figures: `results/summaries/class_c_v2_results.md` (headline tab
 See the notes section at the end of `class_c_v2_results.md` (gap error offset of +3 to +6 m, filtered jerk 8 to 13 m/s^3, delay-driven limit cycle, 640 engine failure, camera path cause, v2.1 mixed result, Ch3 parity weakness).
 
 ## Housekeeping
-Orin detector service stopped, engines kept on disk in `~/claspr/models`; CARLA container removed. Everything is under `/home/pragya/claspr-wt/cc` (branch w-cc).
+Orin detector service stopped, engines kept on disk in `~/claspr/models`; CARLA container removed. Everything is under `$CLASPR_WT-wt/cc` (branch w-cc).
 
 ## dd vs dc discrepancy (evidence)
 Verdict: no code bug; a one-off from the 640x640 engine's flaky detection plus the controller's 1 s dropout hold. The 960 engine is canonical for all Orin runs; the 640 runs are in `appendix_orin640/` (README, `orin640_runs.csv`). Full evidence (engines per run, identical detector path, replay of saved frames, 3-rep repeat without reproduction, definition of perception error) is in the notes section of `class_c_v2_results.md`.

@@ -3,7 +3,7 @@
  "scenario": "SA",
  "tier": "cloud",
  "model": "yolo11x",
- "weights": "/home/pragya/claspr_models/yolo11x.pt",
+ "weights": "$CLASPR_MODELS/yolo11x.pt",
  "format": "pt",
  "rep": 3,
  "seed": 1003,
@@ -27,7 +27,7 @@
   "carla": "device=0 (RTX 3090 Ti)",
   "model": "index 1 (RTX A6000)"
  },
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SA",

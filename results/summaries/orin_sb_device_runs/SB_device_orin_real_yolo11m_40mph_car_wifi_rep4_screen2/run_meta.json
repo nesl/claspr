@@ -19,7 +19,7 @@
  "emulated": false,
  "emulation": null,
  "pad_file": null,
- "trace": "/home/pragya/claspr-wt/orin/configs/network/traces/wifi.txt",
+ "trace": "$CLASPR_WT-wt/orin/configs/network/traces/wifi.txt",
  "trace_start_index": 13799,
  "trace_md5": "61cbb14154feeb1f9ef93b9eaebe893d",
  "trace_len": 31737,
@@ -41,7 +41,7 @@
   "model": "Jetson AGX Orin (native, TensorRT FP16 engine built on the Orin)"
  },
  "orin_server": true,
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SB",

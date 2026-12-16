@@ -29,7 +29,7 @@
   "carla": "device=0 (RTX 3090 Ti)",
   "model": "index 1 (RTX A6000)"
  },
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SB",

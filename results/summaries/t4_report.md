@@ -2,7 +2,7 @@
 
 ## Built
 - Envs: claspr-det (py3.10, torch 2.5.1+cu121, ultralytics 8.3.253, transformers 4.49, timm, CLIP; created with `PYTHONNOUSERSITE=1` required, since ~/.local site-packages conflict), claspr-vlm (conda clone of vllm_calib2, vllm 0.8.5, 8.1 GB; run in-process with VLLM_ENABLE_V1_MULTIPROCESSING=0).
-- Weights: yolov8x-worldv2 (~/claspr_models), grounding-dino-tiny, detr-resnet-50, Qwen2.5-VL-3B-Instruct (HF_HOME=/home/pragya/claspr_hf).
+- Weights: yolov8x-worldv2 (~/claspr_models), grounding-dino-tiny, detr-resnet-50, Qwen2.5-VL-3B-Instruct (HF_HOME=$HF_HOME).
 - runners/fm/backends.py (registry: yolo11m, yolo11x, yoloworld, gdino_tiny, gdino_base, detr, qwen3b|7b_grounding|decision; detect(frame)->(dets, timing)), runners/fm/server.py (same wire protocol/CLI as model_server.py plus --trigger time_window|frames_3 --k --window-s; server_frames.csv adds preprocess_ms, model_ms, postprocess_ms, prefill_ms, decode_ms, out_tokens; trigger recorded in server_meta.json). Uses shared runners/trigger.py (time_window k=3, W=0.3 s on capture timestamp).
 - Decision mode plugs in as one synthetic full-frame box (class car, conf 1.0, centre x = W/2 = 400, inside ROI 300-500) on 'yes'; 'no' = no detection.
 - analysis/profiling/run_profile.py (one model per lock hold) and analyze.py; tests/test_fm_backends.py (CPU, synthetic frames). Server end-to-end checked on CPU with yolo11m on real frames (acks, brake after 3 windowed hits).

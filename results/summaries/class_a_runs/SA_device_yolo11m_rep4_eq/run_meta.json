@@ -3,7 +3,7 @@
  "scenario": "SA",
  "tier": "device",
  "model": "yolo11m",
- "weights": "/home/pragya/claspr_models/orin:~/claspr/models/yolo11n_fp16_orin_640.engine",
+ "weights": "$CLASPR_MODELS/orin:~/claspr/models/yolo11n_fp16_orin_640.engine",
  "format": "tensorrt_fp16_orin",
  "rep": 4,
  "seed": 1004,
@@ -25,9 +25,9 @@
  },
  "gpus": {
   "carla": "device=0 (RTX 3090 Ti)",
-  "model": "Jetson AGX Orin (TensorRT FP16, 172.17.13.100:10530)"
+  "model": "Jetson AGX Orin (TensorRT FP16, $ORIN_HOST:10530)"
  },
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SA",

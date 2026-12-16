@@ -284,7 +284,7 @@ Hit hazard by obstacle distance (bumper gap at the frame):
 
 | choice | episodes | mean first-hit distance m | mean frames to first hit | mean trigger distance m | first-
 
-![sd hitrate](/home/pragya/claspr-wt/rep/results/summaries/sd_hitrate.png)
+![sd hitrate]($CLASPR_WT-wt/rep/results/summaries/sd_hitrate.png)
 
 Friday sweep configuration:
 `docs/sd_final_sweep.md` (12-16 06:48): SD final sweep: screen, pick, sweep (prep, nothing here has run on CARLA yet)
@@ -387,7 +387,7 @@ v3 = Ch3 brake-and-stop fallback, no integral term; v4 = coast-with-prediction f
 
 Caveat: e2e is NOT like-for-like. Cloud/edge send raw BGR+depth over localhost; device e2e covers client -> proxy -> JPEG -> Orin -> proxy (includes the real-link round trip). Compare detection distance and speed error across tiers, not e2e.
 
-_source: /home/pragya/claspr-wt/rep/results/summaries/class_a_results.csv_
+_source: $CLASPR_WT-wt/rep/results/summaries/class_a_results.csv_
 
 **Reading.** First-detection distance orders cloud (57.1 m) > edge (53.9) > device YOLO11m (44.8) > device YOLO11n (36.9); depth speed MAE orders the same way (0.21, 0.31, 0.66, 0.88 m/s). Cloud versus edge is within one sd; the device penalty is real. Ground-plane speed MAE is similar across tiers (0.33 to 0.42 m/s). e2e is not like-for-like.
 
@@ -435,7 +435,7 @@ Rails in mW, temperatures in C; idle sum = VIN_SYS_5V0 + VDD_GPU_SOC + VDD_CPU_C
 | arbiter | 5g | 3 | 10.09 | 0.48 | 90 | 43 |
 | arbiter | wifi | 3 | 10.08 | 0.47 | 94 | 44 |
 
-Energy proxy = (mean power above idle) x (tegrastats samples per episode); relative comparison only. Episodes with 0 samples (no Orin use) are omitted. _source: /home/pragya/claspr-wt/sd/results/SD/orin_tegra/orin_power.csv_
+Energy proxy = (mean power above idle) x (tegrastats samples per episode); relative comparison only. Episodes with 0 samples (no Orin use) are omitted. _source: $CLASPR_WT-wt/sd/results/SD/orin_tegra/orin_power.csv_
 
 ### Per-rung Orin latency (p50 / p90 / p99, ms)
 
@@ -453,7 +453,7 @@ Energy proxy = (mean power above idle) x (tegrastats samples per episode); relat
 | simlingo_actiononly_base | 100 | - | - | 299.3 | - | 299.8 | 2086 |
 | simlingo_actiononly_merge_sdpa | 100 | - | - | 150.9 | - | 151.5 | 2019 |
 
-_source: /home/pragya/claspr-wt/rep/results/summaries/orin_profiling.csv_
+_source: $CLASPR_WT-wt/rep/results/summaries/orin_profiling.csv_
 
 **Reading.** Active power above idle follows model size, not accuracy: yolo11m_trt 7.8 W at 11.7 ms (about 0.09 J per frame), YOLO-World 12.4 W at 44 ms, GDINO tiny 29.9 W at 590 ms (about 18 J), Qwen 3B decision 29.6 W at 508 ms (about 15 J), SimLingo merged 20.1 W at 151 ms (about 3 J). In SD the arbiter uses 0.47 W above idle against 2.3 W for always_device (energy proxy 43 to 44 versus 341 to 420) because it uses the Orin only in EMERGENCY; n = 3 to 6 episodes, and the arbiter collides more.
 
@@ -494,7 +494,7 @@ Decision mode has no boxes, so the box-based phantom check does not apply (n/a).
 
 Means over braked runs for distances; W is the window at the firing frame. Phantom: not applicable to decision mode (synthetic full-frame box). Rate-aware and dnn_era rows are listed per cell where both exist.
 
-_source: /home/pragya/claspr-wt/sb/results/summaries/orin_qwen3b_cells.csv_
+_source: $CLASPR_WT-wt/sb/results/summaries/orin_qwen3b_cells.csv_
 
 **Reading.** Qwen 7B on edge/cloud brakes 5/5 for the car at 40 and 60 mph with no collision and 0/5 for the person at 20 and 30 mph (4 or 5 of 5 collide): recognition or range, not network. The 3B on the real Orin (about 520 to 580 ms) brakes 0 to 3 of 5; rate-aware 2/5 versus dnn_era 1/5 at 40 mph car is not distinguishable at n=5. For slow rungs the rate-aware window is needed: GDINO tiny on the Orin brakes 0/3 with fixed W=0.5 s and 3/3 with rate-aware.
 
@@ -523,7 +523,7 @@ Reading (checked against the tables above): Qwen 7B decision on the edge and clo
 | person 60 mph | cloud | 3 | 14 | 13.9 | 17.0 | 3.2 | 1.00 | 1.00 | 0.00 | 0.00 |
 | person 60 mph | device | 1 | 5 | 10.0 | 15.8 | 5.7 | 1.00 | 1.00 | 0.00 | 0.00 |
 
-_source: /home/pragya/claspr-wt/rep/results/summaries/trigger_k_resummary.csv_
+_source: $CLASPR_WT-wt/rep/results/summaries/trigger_k_resummary.csv_
 
 ### Real Orin foundation-model rungs: dnn_era vs rate-aware (orin_fm_rate.csv)
 
@@ -596,7 +596,7 @@ Rows shown only when a cell has both dnn_era and rate runs; other cells are in t
 | ph_fixed | 3 | 3/3 | 0.50 |
 | ph_rate | 3 | 3/3 | 0.50 |
 
-_source: /home/pragya/claspr-wt/rep/results/summaries/phantom_check_gdino.md_
+_source: $CLASPR_WT-wt/rep/results/summaries/phantom_check_gdino.md_
 
 **Reading.** No collisions in any A6000 paper cell under either trigger, so the trigger does not change safety there. Under rate-aware YOLO-World receives the brake 2 to 13 m earlier (car 40/60 mph +5 to +13 m, person +2 to +9 m); GDINO tiny is mixed (car 60 mph 132 to 145 m versus 146 to 183 m earlier, person 20 mph edge 131 versus 67 m), consistent with noise at n = 3 versus 5. Phantom rule A fires in 5/5 person runs for both rungs under rate-aware versus 0 to 3 of 3 under dnn_era; this may be a rule artefact (a longer rate-aware window may change which frame the rule compares) and was not investigated. Confound: the dnn_era rows are older runs (n=3, some pickle framing), the rate rows are JPEG; `sb_paper_cells.csv` was regenerated from the sb worktree (06:48) before this build.
 
@@ -669,7 +669,7 @@ _source: /home/pragya/claspr-wt/rep/results/summaries/phantom_check_gdino.md_
 | qwen7b_decision | person 30 mph | cloud-wifi | rate | 5 | 0/5 | - | - | 1.00 | - | 267 |
 | qwen7b_decision | person 30 mph | edge | rate | 5 | 0/5 | - | - | 1.00 | - | 239 |
 
-_source: /home/pragya/claspr-wt/sb/results/summaries/sb_paper_cells.csv_
+_source: $CLASPR_WT-wt/sb/results/summaries/sb_paper_cells.csv_
 
 ### Other FM rungs (fm_rungs_sb.csv)
 
@@ -692,7 +692,7 @@ _source: /home/pragya/claspr-wt/sb/results/summaries/sb_paper_cells.csv_
 | yoloworld | device_orin_real | 3 | 1.00 | 0.00 | 143.3 | 138.0 | 119.2 | 0.00 | 77 | 75 | 25.4 |
 | yoloworld | edge_a6000 | 2 | 1.00 | - | 137.6 | 132.6 | 115.0 | 0.00 | 32 | 32 | - |
 
-_source: /home/pragya/claspr-wt/rep/results/summaries/orin_fm_sb.csv_
+_source: $CLASPR_WT-wt/rep/results/summaries/orin_fm_sb.csv_
 
 ### Phantom totals: rung x obstacle (braked runs; rule A = unmatched firing frame, rule B = A or far beyond r50)
 
@@ -710,7 +710,7 @@ _source: /home/pragya/claspr-wt/rep/results/summaries/orin_fm_sb.csv_
 | yoloworld | car | 0/18 | 12/18 | 140 |
 | yoloworld | person | 3/18 | 10/18 | 40 |
 
-_source: /home/pragya/claspr-wt/rep/results/summaries/phantom_brake_runs.csv_
+_source: $CLASPR_WT-wt/rep/results/summaries/phantom_brake_runs.csv_
 
 ### SB_long (400 m straight, 3 reps per rung)
 
@@ -722,7 +722,7 @@ _source: /home/pragya/claspr-wt/rep/results/summaries/phantom_brake_runs.csv_
 | gdino_base | 3 | 3 | 400.0 | 399.8 | 399.7 | 0.00 | 0/3 | 0/3 | 295 |
 | qwen7b_decision | 3 | 3 | 117.4 | 103.2 | 85.7 | 0.00 | - | - | 304 |
 
-_source: /home/pragya/claspr-wt/rep/results/summaries/sb_long.csv_
+_source: $CLASPR_WT-wt/rep/results/summaries/sb_long.csv_
 
 **Reading.** Every FM rung brakes in 100% of the A6000 car and person cells, with no collisions. YOLO-World brakes at about 135 to 145 m for cars and 35 to 47 m for persons, GDINO tiny sees farther (150 to 180 m) but has the highest phantom rate (person 18/24 rule A before rate5), Qwen 7B decision brakes for cars only. SB_long: YOLO11x and YOLO-World 135 to 147 m, GDINO detections are censored at 400 m. On the real Orin YOLO-World brakes 3/3 at 143 m (e2e 77 ms) while GDINO tiny and Qwen 3B with fixed W collide 3/3. Edge versus cloud differs by about 20 to 40 ms e2e and a few metres; Orin differences are in the rung, not the trigger. Qwen 3B grounding (2.1 to 2.2 s) is unusable.
 
@@ -1103,15 +1103,15 @@ Found in the overnight log since 17:00 (tags ANOMALY / failed / abort; 33 lines)
 - 22:36 [vlm] DECISION: skip cell qwen25vl_7b|sb_decision|480000|none|bf16 after 3 failed blocks
 - 22:37 [vlm] cell qwen25vl_7b|sc_perception|480000|none|bf16: block failed rc=1 (1/3) iles, and couldn't find them in the cached files. Check your internet connection or see how to run the library in offline mode at 'https://huggingface.co/docs/transformers/installation#offline-mode'. 
 - 22:37 [vla] Orin SB cells ran with 0 plans (server never replied; ego collided): driver stopped to debug the Orin server; rep1 Orin SB cells will be deleted and redone. Driver gate: runs with plans_received==0 must count as failed.
-- 23:01 [vlm] cell qwen25vl_3b|full|480000|none|awq: block failed rc=1 (1/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '/home/nesl/claspr_vlm/repo'] 
-- 23:02 [vlm] cell qwen25vl_3b|full|480000|none|awq: block failed rc=1 (2/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '/home/nesl/claspr_vlm/repo'] 
-- 23:03 [vlm] cell qwen25vl_3b|full|480000|none|awq: block failed rc=1 (3/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '/home/nesl/claspr_vlm/repo'] 
+- 23:01 [vlm] cell qwen25vl_3b|full|480000|none|awq: block failed rc=1 (1/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '~/claspr_vlm/repo'] 
+- 23:02 [vlm] cell qwen25vl_3b|full|480000|none|awq: block failed rc=1 (2/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '~/claspr_vlm/repo'] 
+- 23:03 [vlm] cell qwen25vl_3b|full|480000|none|awq: block failed rc=1 (3/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '~/claspr_vlm/repo'] 
 - 23:03 [vlm] DECISION: skip cell qwen25vl_3b|full|480000|none|awq after 3 failed blocks
-- 23:03 [vlm] cell qwen25vl_3b|sb_decision|480000|road2x|awq: block failed rc=1 (1/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '/home/nesl/claspr_vlm/repo'] 
-- 23:04 [vlm] cell qwen25vl_3b|sb_decision|480000|road2x|awq: block failed rc=1 (2/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '/home/nesl/claspr_vlm/repo'] 
-- 23:05 [vlm] cell qwen25vl_3b|sb_decision|480000|road2x|awq: block failed rc=1 (3/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '/home/nesl/claspr_vlm/repo'] 
+- 23:03 [vlm] cell qwen25vl_3b|sb_decision|480000|road2x|awq: block failed rc=1 (1/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '~/claspr_vlm/repo'] 
+- 23:04 [vlm] cell qwen25vl_3b|sb_decision|480000|road2x|awq: block failed rc=1 (2/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '~/claspr_vlm/repo'] 
+- 23:05 [vlm] cell qwen25vl_3b|sb_decision|480000|road2x|awq: block failed rc=1 (3/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '~/claspr_vlm/repo'] 
 - 23:05 [vlm] DECISION: skip cell qwen25vl_3b|sb_decision|480000|road2x|awq after 3 failed blocks
-- 23:06 [vlm] cell qwen25vl_3b|sb_decision|480000|road2x|bf16: block failed rc=1 (1/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '/home/nesl/claspr_vlm/repo'] 
+- 23:06 [vlm] cell qwen25vl_3b|sb_decision|480000|road2x|bf16: block failed rc=1 (1/3) , in _get_default_tempdir     raise FileNotFoundError(_errno.ENOENT, FileNotFoundError: [Errno 2] No usable temporary directory found in ['/tmp', '/var/tmp', '/usr/tmp', '~/claspr_vlm/repo'] 
 - 23:06 [vlm] ANOMALY: Orin / reached 100% (server.tegra logs of the yolo11m_trt service on :10500, not mine); my temp/caches/results moved to /dev/shm/claspr_vlm; lead told
 - 23:10 [orin] ANOMALY: ~105 orphaned tegrastats (service.py terminate leak, from ~14:00 to 23:05, filled Orin disk). Measured effect negligible (CPU 0.4 core, no latency drift, idle power within 0.1 W). See orin_report.md
 - 23:41 [vlm] cell qwen25vl_7b|sb_decision|480000|road2x|awq: block failed rc=1 (1/3) ARNING: destroy_process_group() was not called before program exit, which can leak resources. For more info, please see https://pytorch.org/docs/stable/distributed.html#shutdown (function operator()) 
@@ -1161,7 +1161,7 @@ State at 2026-12-16 06:48 PST (live at build time).
 
 **What was exercised where**
 
-| item | flash | Orin (nesl@172.17.13.100, under /tmp/claspr_orin.lock, read-only/tiny) |
+| item | flash | Orin ($ORIN_SSH, under /tmp/claspr_orin.lock, read-only/tiny) |
 |---|---|---|
 | pytest (16 new tests: parsers, disk/tmpfs refusal, sidecar, engine naming, parity, latency files, SD profile with/without csv, dry runs, thorlock, fake tegrastats) | yes | no |
 | setup.sh --dry-run / --check / real preflight STOP on 80 GB | yes | yes (dry-run, and real preflight stage: STOP at 2 GB free, nothing installed; platform detection printed R36.5, CUDA 12.6, TRT 10.3, MAXN, Orin board) |

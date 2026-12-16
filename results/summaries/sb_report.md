@@ -1,6 +1,6 @@
 # sb report: trigger k/W re-summary and FM rungs in SB
 
-Worktree /home/pragya/claspr-wt/sb (branch w-sb). Status refreshed 12:10; the FM driver stops starting runs at 14:45.
+Worktree $CLASPR_WT-wt/sb (branch w-sb). Status refreshed 12:10; the FM driver stops starting runs at 14:45.
 
 ## 1. Trigger default and offline re-summary (done)
 - Default is now time_window k=2, W=0.5 s on frame capture wall time (SB.yaml, run_experiment, model_server, fm/server, runners/trigger.py, docs/log_schema.md, tests); frames_3 remains (k=3).

@@ -10,7 +10,7 @@
 * `docs/thor_setup.md` (quickstart, stages, ports, flash connection, differences + fallbacks, troubleshooting, sources), `tests/test_thor_kit.py` (16 tests; full suite 120 passed, 4 skipped).
 
 ## What was exercised where
-| item | flash | Orin (nesl@172.17.13.100, under /tmp/claspr_orin.lock, read-only/tiny) |
+| item | flash | Orin ($ORIN_SSH, under /tmp/claspr_orin.lock, read-only/tiny) |
 |---|---|---|
 | pytest (16 new tests: parsers, disk/tmpfs refusal, sidecar, engine naming, parity, latency files, SD profile with/without csv, dry runs, thorlock, fake tegrastats) | yes | no |
 | setup.sh --dry-run / --check / real preflight STOP on 80 GB | yes | yes (dry-run, and real preflight stage: STOP at 2 GB free, nothing installed; platform detection printed R36.5, CUDA 12.6, TRT 10.3, MAXN, Orin board) |
@@ -25,7 +25,7 @@ Orin temp files (`~/claspr/thor_tmp`) were removed; nothing else on the Orin was
 ## Open risks
 1. Thor torch/vLLM install is unverified (cu130 index URL, vLLM aarch64 wheel for sm_110); container fallbacks documented but `svc.sh` has no built-in docker mode (run it inside the container).
 2. TensorRT 10.13 + ultralytics 8.3.253 export untested; engines/parity may differ.
-3. SimLingo needs saved DrivingInput dumps (exist on flash at /home/pragya/claspr-wt/sl/results/sl/dump/) and the third_party/simlingo checkout on the Thor; the backend is a port of the Orin bench and has never run in this form.
+3. SimLingo needs saved DrivingInput dumps (exist on flash at $CLASPR_WT-wt/sl/results/sl/dump/) and the third_party/simlingo checkout on the Thor; the backend is a port of the Orin bench and has never run in this form.
 4. Thor tegrastats rail names / total-power rail, GPU devfreq path, nvpmodel modes unverified; `power_sum` is a sum of all rails and is not the Orin 3-rail definition.
 5. sb_device.sh run_experiment model names (yolo11m_trt960) were not run against CARLA; remote-logs path derives from the Thor's `THOR_STATE`.
 6. Memory sizing of vLLM on 128 GB unified memory (`CLASPR_QWEN_GPU_MEM` 0.25/0.35) is a guess.

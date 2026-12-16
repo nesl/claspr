@@ -7,6 +7,6 @@
 | qwen3vl2b_decision_roi | 20 mph person | 5 | 4 | - | 319.1 | - | - |
 | qwen3vl2b_decision_roi | 40 mph car | 5 | 0 | 169.0 | 294.3 | 293.0 | 137.1 |
 
-Note: the orin agent also ran one florence2_base_roi 40 mph car rep1 (08:30, OK; /home/pragya/claspr-wt/orin/results/orin_vlm). It is NOT included here: all 20 rows come from sb_orin_vlm.py (same settings, rep1 with frames).
+Note: the orin agent also ran one florence2_base_roi 40 mph car rep1 (08:30, OK; $CLASPR_WT-wt/orin/results/orin_vlm). It is NOT included here: all 20 rows come from sb_orin_vlm.py (same settings, rep1 with frames).
 
 SUSPECT (Orin runs started at/after 09:44 on 12-16, to be redone after the Orin cleanup): none. All 20 runs started 08:29-09:15 and the driver finished at 09:16.

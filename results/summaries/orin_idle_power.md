@@ -1,6 +1,6 @@
 # Orin idle power baseline and active power per rung
 
-Idle baseline: 10 min of tegrastats at 1 s (597 samples, 14:53-15:03 on 12-15), MAXN, GPU 1300 MHz, nothing of ours running (our YOLO service stopped; the Orin lock held by this run). Other processes seen (ps): only system kernel threads/daemons plus one `python` of user nesl (about 1 % CPU, 2 % RAM, started at the beginning of the window, not ours: the cc agent's idle detector server); GR3D 0 % (max 10 %). Temperatures (mean): GPU 42.8 C, CPU 47.7 C, tj 47.7 C (max tj 48.3 C). Raw: results/orin_idle/idle.tegra, ps_before.txt, ps_after.txt; stats csv: orin_idle_power.csv.
+Idle baseline: 10 min of tegrastats at 1 s (597 samples, 14:53-15:03 on 12-15), MAXN, GPU 1300 MHz, nothing of ours running (our YOLO service stopped; the Orin lock held by this run). Other processes seen (ps): only system kernel threads/daemons plus one `python` of the Orin user (about 1 % CPU, 2 % RAM, started at the beginning of the window, not ours: the cc agent's idle detector server); GR3D 0 % (max 10 %). Temperatures (mean): GPU 42.8 C, CPU 47.7 C, tj 47.7 C (max tj 48.3 C). Raw: results/orin_idle/idle.tegra, ps_before.txt, ps_after.txt; stats csv: orin_idle_power.csv.
 
 | rail (mW) | mean | p50 | p95 | max |
 |---|---|---|---|---|

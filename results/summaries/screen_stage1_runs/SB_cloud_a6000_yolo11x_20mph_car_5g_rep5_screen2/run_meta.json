@@ -19,7 +19,7 @@
  "emulated": false,
  "emulation": null,
  "pad_file": null,
- "trace": "/home/pragya/claspr-wt/t1/configs/network/traces/5g.txt",
+ "trace": "$CLASPR_WT-wt/t1/configs/network/traces/5g.txt",
  "trace_start_index": 989,
  "trace_md5": "2ba3b4a906c0540dd383d57fceca1d99",
  "trace_len": 1987,
@@ -40,7 +40,7 @@
   "carla": "device=0 (RTX 3090 Ti)",
   "model": "index 1 (RTX A6000)"
  },
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SB",

@@ -36,7 +36,7 @@ Async closed loop (20 Hz paced world, latest-only plans, last control held), act
 LinkVLA (arXiv 2603.01441) Table 2, H20 GPU, one trajectory per frame, CoT excluded. Same engineering on the A6000 (action-only, merged LoRA, sdpa, compile) gives 34.7 ms, so the gap to the action-only eager 75.9 ms is software (16 ms LoRA, 20 ms attention, 5 ms compile), not the GPU class. With commentary the model remains about 1 s (text decode 88 %).
 
 ## Files
-runners/simlingo/: patch_sl2.py to patch_sl9.py (variants and instrumentation), bench_hook.py, run_cfg.sh, sl_table.py, age_stats.py; paths default to /home/pragya/claspr/third_party/simlingo. Run outputs in results/sl (git-ignored).
+runners/simlingo/: patch_sl2.py to patch_sl9.py (variants and instrumentation), bench_hook.py, run_cfg.sh, sl_table.py, age_stats.py; paths default to $CLASPR_WT/third_party/simlingo. Run outputs in results/sl (git-ignored).
 
 ## Decisions / anomalies
 - Compile whole-LLM with sdpa fails (transformers sdpa mask check under dynamo); layers are compiled instead.

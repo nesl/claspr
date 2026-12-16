@@ -14,7 +14,7 @@
  "warmup_calls": 10,
  "emulated": true,
  "emulation": "orin_yolo11m_server_time_padding",
- "pad_file": "/home/pragya/claspr/configs/latency/orin_yolo11m_server_time_ms.txt",
+ "pad_file": "$CLASPR_WT/configs/latency/orin_yolo11m_server_time_ms.txt",
  "trace": null,
  "trace_start_index": 0,
  "git": {
@@ -32,7 +32,7 @@
   "carla": "device=0 (RTX 3090 Ti)",
   "model": "index 1 (RTX A6000)"
  },
- "host": "nesl-Z790-CLASSIFIED",
+ "host": "edge_a6000",
  "python": "3.8.20",
  "scenario_config": {
   "name": "SB",

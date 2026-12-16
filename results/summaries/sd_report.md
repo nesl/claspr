@@ -129,7 +129,7 @@ Reading:
 
 ## Orin power proxy (server.tegra, read-only fetch)
 
-Copied results/SD/orin_tegra/run_*/server.tegra (read-only scp from nesl@172.17.13.100:claspr/state/yolo11m_trt, including a 1-line ls) and averaged the tegrastats samples that fall inside each episode's wall-clock window (results/SD/orin_tegra/orin_power.csv). Episode means (mW):
+Copied results/SD/orin_tegra/run_*/server.tegra (read-only scp from $ORIN_SSH:claspr/state/yolo11m_trt, including a 1-line ls) and averaged the tegrastats samples that fall inside each episode's wall-clock window (results/SD/orin_tegra/orin_power.csv). Episode means (mW):
 
 | scene | policy | VIN_SYS_5V0 (board) | VDD_GPU_SOC | VDD_CPU_CV |
 |---|---|---|---|---|
