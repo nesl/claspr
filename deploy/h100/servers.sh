@@ -5,12 +5,12 @@
 #   bash servers.sh stop  [RUNG ...]
 #   bash servers.sh status
 # RUNG: yolo11m yolo11x yoloworld gdino_tiny gdino_base detr qwen3b_grounding qwen3b_decision
-#       qwen7b_grounding qwen7b_decision echo(no model: network probe stand-in, port 12090)   (default for start: yolo11m)
+#       qwen7b_grounding qwen7b_decision sd_yolo11m sd_yolo11x sd_yoloworld (persistent SD servers, ports 10711-10713) echo(no model: network probe stand-in, port 12090)   (default for start: yolo11m)
 # The servers accept ONE client connection and exit after the brake decision (runners/model_server.py
 # behaviour), so each rung is run under a small supervisor loop that relaunches it (fresh out dir
 # run_NNNN, model re-loaded and warmed up) until `stop`. Per-run server logs: $STATE/<rung>/run_NNNN/.
 # GPU assignment: CUDA_VISIBLE_DEVICES=<N> with CUDA_DEVICE_ORDER=PCI_BUS_ID (nvidia-smi numbering);
-# per-rung override: export H100_GPU_yolo11m=1 etc. Ports: 12000 + index in the table below.
+# per-rung override: export H100_GPU_yolo11m=1 etc. Ports: 12000 + index in the table below (sd_* rungs keep the SD.yaml ports 10711-10713).
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
@@ -27,6 +27,9 @@ qwen3b_decision  claspr-vlm  runners.fm.server    12007
 qwen7b_grounding claspr-vlm  runners.fm.server    12008
 qwen7b_decision  claspr-vlm  runners.fm.server    12009
 echo             claspr-core deploy.h100.echo_server 12090
+sd_yolo11m       claspr-core runners.sd.server 10711 yolo11m
+sd_yolo11x       claspr-core runners.sd.server 10712 yolo11x
+sd_yoloworld     claspr-det  runners.sd.server 10713 yoloworld
 "
 GPU="${H100_GPU:-0}"; BIND=0.0.0.0; WARMUP=10; OUT_ROOT="$CLASPR_STATE/servers"; READY_TIMEOUT="${READY_TIMEOUT:-900}"
 
@@ -44,13 +47,21 @@ print("--extra-delay-ms %s --roi %s %s --conf %s --trigger %s --k %s --window-s 
 PY
 }
 
+# module-specific arguments (runners.sd.server writes <out-dir>/ready itself and takes no detector flags)
+server_args() {
+  case "$1" in
+    runners.sd.server) ;;
+    *) echo "--weights-dir $CLASPR_MODELS --ready-file $2/ready $(detector_args)";;
+  esac
+}
+
 supervise() { # rung  (runs in background, never returns until stop file)
-  local r=$1 env mod port dir n=0
+  local r=$1 env mod port dir n=0 model
   env=$(rung_field "$r" 2); mod=$(rung_field "$r" 3); port=$(rung_field "$r" 4)
+  model=$(rung_field "$r" 5); [ -n "$model" ] || model=$r
   dir="$OUT_ROOT/$r"
   local gvar="H100_GPU_$r"; local gpu="${!gvar:-$GPU}"
   # shellcheck disable=SC2046
-  local dargs; dargs=$(detector_args)
   while [ ! -e "$dir/stop" ]; do
     n=$((n+1)); local run; run=$(printf '%s/run_%04d' "$dir" "$n")
     mkdir -p "$run"; rm -f "$dir/ready"
@@ -58,8 +69,8 @@ supervise() { # rung  (runs in background, never returns until stop file)
     # shellcheck disable=SC2086
     ( cd "$CLASPR_ROOT" && CUDA_VISIBLE_DEVICES="$gpu" PYTHONPATH="$CLASPR_ROOT" PYTHONNOUSERSITE=1 \
       HF_HOME="$HF_HOME" VLLM_ENABLE_V1_MULTIPROCESSING=0 TOKENIZERS_PARALLELISM=false \
-      "$(envpy "$env")" -m "$mod" --model "$r" --weights-dir "$CLASPR_MODELS" --host "$BIND" --port "$port" \
-      --out-dir "$run" --ready-file "$run/ready" --warmup "$WARMUP" $dargs > "$run/server.log" 2>&1 ) &
+      "$(envpy "$env")" -m "$mod" --model "$model" --host "$BIND" --port "$port" --out-dir "$run" --warmup "$WARMUP" \
+      $(server_args "$mod" "$run") > "$run/server.log" 2>&1 ) &
     local spid=$!
     # publish the ready file at the stable path once the instance wrote its own
     while kill -0 "$spid" 2>/dev/null; do
@@ -86,7 +97,7 @@ cmd_start() {
     if [ -f "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2>/dev/null; then say "$r already running (pid $(cat "$dir/pid"))"; continue; fi
     listening "$port" && die "port $port already in use by something else"
     mkdir -p "$dir"; rm -f "$dir/stop" "$dir/ready"
-    export -f supervise rung_field detector_args listening envpy say
+    export -f supervise server_args rung_field detector_args listening envpy say
     export RUNGS GPU BIND WARMUP OUT_ROOT CLASPR_ROOT CLASPR_MODELS CONDA_ROOT HF_HOME
     setsid nohup bash -c "supervise $r" >> "$dir/supervisor.out" 2>&1 < /dev/null &
     echo $! > "$dir/pid"

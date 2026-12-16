@@ -37,6 +37,14 @@ models:
     size_mb: 5
     bytes: 5613764
     sha256: 0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1
+  - name: yolov8x
+    kind: url
+    group: core
+    url: https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x.pt
+    dest: yolov8x.pt
+    size_mb: 131
+    bytes: 136890692
+    sha256: 3df4ada6b4dad6d657868f2fdf7faecfb34dcfccf3a25c4b82079064718524c8
   - name: yolov8x-worldv2
     kind: url
     group: core
