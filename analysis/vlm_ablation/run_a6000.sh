@@ -9,10 +9,11 @@ Q=${1:-analysis/vlm_ablation/queue_a6000.txt}
 PY=${PY:-$HOME/miniconda3/envs/claspr-vlm/bin/python}
 OUT=${OUT:-$PWD/results/vlm_ablation_raw/a6000_edge}
 FR=/mnt/ssd/claspr/vlm_root/frames            # symlinks: cloud, device (SB screen2 dumps); ../vlm_frames = SC/SA sets
+STOP_EPOCH=${STOP_EPOCH:-$(date -d '2026-12-17 07:30' +%s)}   # stop starting cells at 07:30 12-17
 mkdir -p "$OUT"
 grep -v '^#' "$Q" | while IFS= read -r cell; do
   [ -z "$cell" ] && continue
-  [ "$(date +%H%M)" -ge "${STOP_HHMM:-0630}" ] && [ "$(date +%H)" -lt 12 ] && { echo "past stop time, not starting $cell"; continue; }
+  [ "$(date +%s)" -ge "$STOP_EPOCH" ] && { echo "past stop time, not starting $cell"; continue; }
   fmt=$(echo "$cell" | cut -d'|' -f2)
   case $fmt in sc_*) man=sc;; sa_*) man=sa;; *) man=sb;; esac
   for try in 1 2 3; do
