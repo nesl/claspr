@@ -72,6 +72,7 @@ def main(argv=None):
     ap.add_argument("--with-optional", action="store_true", help="screen: include the optional choices (extra servers/services needed)")
     ap.add_argument("--scene", default="classic", help="scene variant under SD.yaml `scenes` (classic = the tonight sweep scene)")
     ap.add_argument("--extra-infra", action="store_true", help="merge screen.infra: cloud placement, gdino_tiny edge server, Orin yolo11n service")
+    ap.add_argument("--port-offset", type=int, default=0, help="add to the edge server ports (10711-13...) so a second sweep can keep its own servers resident")
     ap.add_argument("--carla-host", default="127.0.0.1")
     ap.add_argument("--carla-port", type=int, default=2600)
     ap.add_argument("--orin-host", default="172.17.13.100")
@@ -107,6 +108,9 @@ def main(argv=None):
     cfg0 = load_cfg(scene=a.scene, extra_infra=a.extra_infra or a.scene != "classic" or "best_single_static" in a.policies)
     if a.scene != "classic":
         a.no_reuse = True
+    if a.port_offset:
+        es = cfg0["timed"]["live"]["edge_servers"]
+        cfg0["timed"]["live"]["edge_servers"] = {k: v + a.port_offset for k, v in es.items()}
     import yaml
     ncfg = yaml.safe_load(open(os.path.join(ROOT, "configs", "network.yaml")))
     batch = a.resume or os.path.join(a.out_root, "SD", "%s_%s" % (a.label, time.strftime("%m%d_%H%M%S")))
