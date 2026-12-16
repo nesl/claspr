@@ -89,10 +89,11 @@ def test_requirements_match_flash_env(req, env):
 
 def test_server_rung_table():
     txt = open(os.path.join(H, "servers.sh")).read()
-    rows = re.findall(r"^(\w+)\s+(claspr-\w+)\s+([\w.]+)\s+(\d+)$", txt, re.M)
-    assert len(rows) >= 10
+    rows = re.findall(r"^(\w+)\s+(claspr-\w+)\s+([\w.]+)\s+(\d+)(?:\s+\w+)?$", txt, re.M)
+    assert len(rows) >= 13
     ports = [int(r[3]) for r in rows]
-    assert len(set(ports)) == len(ports) and min(ports) >= 12000
+    assert len(set(ports)) == len(ports)
+    assert min(int(r[3]) for r in rows if not r[0].startswith("sd_")) >= 12000
     for name, env, mod, port in rows:
         assert os.path.exists(os.path.join(ROOT, mod.replace(".", "/") + ".py")), mod
         if mod == "runners.fm.server":
@@ -148,3 +149,132 @@ def test_remote_patch_applies():
         return  # already applied on main
     r = subprocess.run(["git", "apply", "--check", os.path.join(H, "remote_server.patch")], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+# ---------------------------------------------------------------- run_all / cells (fakes only)
+from deploy.h100 import cells as cells_mod  # noqa: E402
+
+PYC = sys.executable
+
+
+def test_plans():
+    sb, sc, sd = cells_mod.plan_sb(3), cells_mod.plan_sc(3), cells_mod.plan_sd(3)
+    assert len(sb) == 4 * 4 * 3 * 3 + 9 and len(sc) == 18 and len(sd) == 2
+    ids = [c["id"] for c in sb + sc + sd]
+    assert len(ids) == len(set(ids))
+    assert len(cells_mod.plan_sb(5)) == 4 * 4 * 3 * 5 + 15
+    assert {c["model"] for c in sb} == {"yolo11x", "yoloworld", "gdino_tiny", "qwen7b_decision"}
+    assert {(c["speed"], c["obstacle"]) for c in sb} == {(40, "car"), (60, "car"), (20, "person"), (30, "person")}
+    dn = [c for c in sb if c["trigger"] == "dnn_era"]
+    assert len(dn) == 9 and all(c["model"] == "yolo11x" and c["speed"] == 40 and c["obstacle"] == "car" for c in dn)
+    assert all(c["tier"] == "cloud_h100_dnn_era" for c in dn)
+    last_y = max(i for i, c in enumerate(sb) if c["model"] == "yolo11x")
+    assert all(c["model"] == "yolo11x" for c in sb[:last_y + 1])        # one server start per model
+    assert {c["placement"] if "placement" in c else (c["perception"], c["control"]) for c in sc} == {("cloud", "device"), ("cloud", "cloud")}
+    assert all(c["policies"] == ["arbiter", "always_edge"] and c["gap"] == 50 for c in sd)
+
+
+class A:
+    h100 = "u@h"; addr = ""; h100_repo = "claspr"; h100_state = ".claspr_h100"; gpu = "0"; carla_port = 2700
+    dry_run = True; retry_failed = False; out_root = "/tmp/x_out"
+
+
+def test_commands():
+    ctx = cells_mod.Ctx(A())
+    c = [x for x in cells_mod.plan_sb(1) if x["model"] == "qwen7b_decision"][0]
+    cmd = cells_mod.sb_cmd(ctx, c)
+    s = " ".join(cmd)
+    for want in ("--remote-server", "--framing jpeg", "--server-host h", "--server-port 12009", "--tier cloud_h100",
+                 "--remote-logs u@h:.claspr_h100/servers/qwen7b_decision", "--carla-port 2700"):
+        assert want in s
+    assert "--trigger" not in s and "a6000" not in s.replace("cloud_h100", "")
+    d = [x for x in cells_mod.plan_sb(1) if x["trigger"]][0]
+    assert "--trigger dnn_era" in " ".join(cells_mod.sb_cmd(ctx, d))
+    sc = cells_mod.sc_cfg(ctx, cells_mod.plan_sc(1)[1])
+    assert sc["cloud_host"] == "h" and sc["controller"] == "pid" and sc["perception"] == "cloud" and sc["gpu"] == "-1"
+    sdc = " ".join(cells_mod.sd_cmd(ctx, cells_mod.plan_sd(3)[0]))
+    assert "--edge-host h" in sdc and "--no-device" in sdc and "--reveal-gap 50" in sdc and "lock-per-episode" not in sdc
+
+
+def test_resume_markers(tmp_path):
+    a = A(); a.out_root = str(tmp_path)
+    ctx = cells_mod.Ctx(a)
+    c = cells_mod.plan_sb(1)[0]
+    assert not cells_mod.sb_done(ctx, c)
+    d = tmp_path / "SB" / c["id"]; d.mkdir(parents=True); (d / "summary.json").write_text("{}")
+    assert cells_mod.sb_done(ctx, c) and cells_mod.should_skip(ctx, c, True)
+    c2 = cells_mod.plan_sb(1)[1]
+    open(cells_mod.failed_path(ctx, c2), "w").write("{}")
+    assert cells_mod.should_skip(ctx, c2, False)
+    ctx.retry_failed = True
+    assert not cells_mod.should_skip(ctx, c2, False)
+
+
+def test_sd_rows(tmp_path):
+    b = tmp_path / "b"; b.mkdir()
+    (b / "summary.csv").write_text("policy,rep,net,reveal_gap_m,run_id,min_gap_obstacle_m,collided,lat_p50_EMERGENCY,n_switches\n"
+                                   "arbiter,1,wifi,50,x,5.0,0,90,1\narbiter,2,wifi,50,y,3.0,1,100,1\n")
+    r = cells_mod.sd_rows([str(b)])
+    assert r[0]["reps"] == 2 and r[0]["collided"] == 0.5 and r[0]["min_gap_obstacle_m"] == 4.0
+
+
+def test_cli_hooks_exist():
+    out = subprocess.run([PYC, "-m", "runners.sd.run_batch", "--help"], cwd=ROOT, capture_output=True, text=True).stdout
+    assert "--edge-host" in out
+    out = subprocess.run([PYC, "-m", "runners.sc.servers", "--help"], cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=ROOT)).stdout
+    assert "--cloud-host" in out and "--bind" in out
+
+
+def fake_bin(tmp_path):
+    b = tmp_path / "bin"; b.mkdir(exist_ok=True)
+    log = tmp_path / "calls.log"
+    for n in ("ssh", "rsync"):
+        p = b / n
+        p.write_text("#!/bin/bash\necho \"%s $*\" >> %s\ncat > /dev/null < /dev/stdin 2>/dev/null || true\nexit 0\n" % (n, log))
+        p.chmod(0o755)
+    return b, log
+
+
+def run_all(tmp_path, *args):
+    b, log = fake_bin(tmp_path)
+    env = dict(os.environ, PATH="%s:%s" % (b, os.environ["PATH"]))
+    return subprocess.run(["bash", os.path.join(H, "run_all.sh"), "--h100", "u@h", "--state", str(tmp_path / "state")] + list(args),
+                          env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL), log
+
+
+def test_run_all_dry_run_stage_order(tmp_path):
+    r, log = run_all(tmp_path, "--dry-run", "--reps", "1", "--with-alpasim")
+    assert r.returncode == 0, r.stderr
+    order = [m for m in re.findall(r"^\S+\s+\[(\w+)\]", r.stdout, re.M)]
+    assert order == ["setup", "verify", "netprobe", "profile", "sb", "sc", "sd", "summary", "alpasim"]
+    assert not (tmp_path / "state").exists()          # dry run writes no state
+    assert not log.exists() or "setup.sh" not in log.read_text()
+    r2, _ = run_all(tmp_path, "--dry-run", "--reps", "1", "--from", "sc")
+    assert [m for m in re.findall(r"^\S+\s+\[(\w+)\]", r2.stdout, re.M)] == ["sc", "sd", "summary"]
+    r3, _ = run_all(tmp_path, "--dry-run", "--only", "verify")
+    assert [m for m in re.findall(r"^\S+\s+\[(\w+)\]", r3.stdout, re.M)] == ["verify"]
+    bad, _ = run_all(tmp_path, "--dry-run", "--only", "nope")
+    assert bad.returncode != 0
+
+
+def test_run_all_check_read_only(tmp_path):
+    r, _ = run_all(tmp_path, "--check")
+    assert "cells" in r.stdout
+    assert not (tmp_path / "state").exists()
+
+
+def test_run_all_resume_skips_done(tmp_path):
+    r, log = run_all(tmp_path, "--only", "verify")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (tmp_path / "state" / "stages" / "verify.done").exists()
+    n = len(log.read_text().splitlines())
+    r2, log2 = run_all(tmp_path, "--only", "verify")
+    assert "skipped" in r2.stdout and len(log2.read_text().splitlines()) == n
+    r3, log3 = run_all(tmp_path, "--only", "verify", "--force")
+    assert len(log3.read_text().splitlines()) == n + 1
+
+
+def test_alpasim_preflight_verdict():
+    r = subprocess.run(["bash", os.path.join(H, "alpasim_preflight.sh")], capture_output=True, text=True)
+    assert r.returncode in (0, 1)
+    assert ("ALPASIM: GO" in r.stdout) == (r.returncode == 0) and "ALPASIM:" in r.stdout

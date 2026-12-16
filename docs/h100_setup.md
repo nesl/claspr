@@ -1,5 +1,23 @@
 # H100 cloud tier: setup and use
 
+## QUICKSTART (run on flash; the H100 is driven over ssh)
+
+```bash
+ssh-copy-id USER@H100 && ssh USER@H100 nvidia-smi                          # 1. key login works, GPU visible
+cd /home/pragya/claspr && git status --short | head                        # 2. the checkout that gets synced to the H100 (HEAD)
+bash deploy/h100/run_all.sh --h100 USER@H100 --check                       # 3. read-only prerequisite check + cell counts
+bash deploy/h100/run_all.sh --h100 USER@H100 --dry-run --reps 3 | less     # 4. print every command, run nothing
+bash deploy/h100/run_all.sh --h100 USER@H100 --reps 3                      # 5. setup, verify, netprobe, profile, SB, SC, SD, summary
+bash deploy/h100/run_all.sh --h100 USER@H100 --reps 3                      # 6. after an interruption: same command, resumes
+bash deploy/h100/run_all.sh --h100 USER@H100 --only sb --reps 5            # 7. paper cells: 5 reps of one stage
+bash deploy/h100/run_all.sh --h100 USER@H100 --from sc                     # 8. continue from a stage
+bash deploy/h100/run_all.sh --h100 USER@H100 --only alpasim --with-alpasim # 9. optional AlpaSim go/no-go (installs nothing)
+less results/summaries/h100_cloud_cells.md                                 # 10. H100 vs A6000 cloud_shared rows + h100_profiling
+```
+
+State and logs: `results/h100_run_all/` (`stages/<stage>.done`, `run_all.log`); per-run outputs in `results/h100_cells/`.
+Stages are described in section 11.
+
 Scope: the H100 host runs the CLASPR model servers (the "cloud" tier). CARLA, the client, the
 analysis and all result post-processing stay on flash. Everything below lives in `deploy/h100/`.
 
@@ -172,3 +190,38 @@ Class A/B/C experiment drivers are untouched. Engines are not shipped. Flash GPU
 
 `python -m pytest -q tests/test_h100_deploy.py` (manifest parse, requirement pins vs the flash envs, sha256 vs flash copies,
 rung table, `setup.sh --check` read-only, probe through the echo server). No `shellcheck` was available on flash; scripts pass `bash -n`.
+
+## 11. run_all.sh: the whole night in one command
+
+`deploy/h100/run_all.sh --h100 USER@HOST [--addr ADDRESS] [--reps 3|5] [--gpu N] [--models LIST] [--retry-failed]` runs on flash and
+chains: `setup` (git archive of the flash HEAD to `~/claspr` on the H100, then `setup.sh`, so client and servers run identical code),
+`verify`, `netprobe` (real flash<->H100 RTT/bandwidth, `results/network_probe/h100_runall/`), `profile` (frames out, `h100_profiling.*` back),
+`sb`, `sc`, `sd` (cells below), `summary`, and optional `alpasim`. `--dry-run` prints everything and runs nothing; `--check` is read-only;
+`--from STAGE`, `--only STAGE`, `--force` (ignore done markers). Inside `sb/sc/sd` a run whose output exists is skipped, a run that fails
+twice writes `failed_<id>.json` (skipped until `--retry-failed`). No A6000 lock is used (the A6000 is not used); CARLA runs in one container
+on the 3090 Ti (port 2700) and is removed when the driver ends.
+
+Cells (`deploy/h100/cells.py plan --suite all --reps 3` lists them; 173 at 3 reps):
+
+| suite | cells | notes |
+|---|---|---|
+| SB (153) | yolo11x, yoloworld, gdino_tiny, qwen7b_decision x {car 40, car 60, person 20, person 30 mph} x {none, wifi, 5g} x reps, plus yolo11x car 40 with trigger `dnn_era` (tier `cloud_h100_dnn_era`) | `runners.run_experiment --remote-server`, trigger default `time_window_rate`, JPEG framing, tier `cloud_h100`, label `h100`; the model server on the H100 is switched per model |
+| SC (18) | Class C cloud perception `cd` (cloud perception, device control) and `cc` x {none, wifi, 5g} x reps | YOLOv8x + SORT, PID with the default controller (coast fallback + gap integral); the device server stays on flash, the cloud role (`runners.sc.servers --role cloud`, `--bind 0.0.0.0`) is started per run on the H100 via ssh on port 12050; `cloud_host` in the run config points the flash device server at it |
+| SD (2 batches) | reveal gap 50 m x {wifi, 5g} x {arbiter, always_edge} x reps, edge placement = H100 (`run_batch --edge-host`, `--no-device`) | `always_edge` with the H100 as edge is the "always_cloud" row (`always_cloud(h100)` in the summary); SD servers (`sd_yolo11m/11x/yoloworld`, ports 10711-10713) run under `servers.sh`; the Orin is not used |
+
+The wifi/5g delay line (`configs/network/traces`) is applied on top of the real flash<->H100 link; `none` is the raw link. Use the
+netprobe trace (section 7) to add an `h100` profile if you want the measured link itself as a named condition.
+
+Summary: `results/summaries/h100_cloud_cells.md/.csv` has `source` = `h100` or `a6000` rows (SB from `fm_summary` columns, SC from
+`sc2_postprocess` groups vs `class_c_v2_groups.csv` cloud/cloud and cloud/device PID rows, SD per policy/net vs the latest A6000 sweep
+`summary.csv`) and the `h100_profiling` vs `profiling_rungs` p50 table.
+
+Minimal edits outside deploy/ (all additive): `runners/sc/servers.py` (`--bind`, `--cloud-host`), `runners/sc/run_sc.py` (`cloud_host`
+config key: do not spawn the cloud server locally), `runners/sd/run_batch.py` (`--edge-host`).
+
+## 12. AlpaSim preflight (optional)
+
+`bash deploy/h100/run_all.sh --h100 USER@H100 --only alpasim --with-alpasim` runs `deploy/h100/alpasim_preflight.sh` on the H100:
+driver >= R580, docker compose + NVIDIA Container Toolkit, GPU memory >= 48 GB, free disk (>= 150 GB is a planning figure, upstream states
+none), uv/Rust/HF token as warnings; prints `ALPASIM: GO` or `NO-GO` with the blockers and never installs anything. Requirements come
+from `results/summaries/t6_feasibility_notes.md`.
