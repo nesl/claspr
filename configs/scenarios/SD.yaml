@@ -215,3 +215,7 @@ screen:                        # best_single_static selection (runners/sd/screen
         FOLLOW: [yolo11m, yolo11x, yoloworld, gdino_tiny, yolo11n]
         EMERGENCY: [yolo11m, yolo11x, yoloworld, gdino_tiny, yolo11n]
         SURVEIL: [yolo11m, yolo11x, yoloworld, gdino_tiny, yolo11n]
+empirical:                     # policy arbiter_emp (runners/sd/empirical.py): measured trigger lag table from the SB / SB_long / Orin screens
+  table: results/summaries/sd_empirical_table.csv
+  shrink_n: 3.0
+  min_n: 3

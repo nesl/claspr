@@ -71,6 +71,53 @@ class StaticPhasePolicy(Policy):
         return self._cache[phase]
 
 
+class ArbiterEmpPolicy(ArbiterV0Policy):
+    """Arbiter whose EMERGENCY choice comes from the MEASURED trigger behaviour (runners/sd/empirical.py): the (rung, placement) with the highest
+    shrunk probability that the brake is received within t_crit = (gap - v^2/2a - margin)/v, from the SB / SB_long / Orin screens replayed under
+    k=2 W=0.5 s. No deadline-feasibility gating and no 40 ms floor in EMERGENCY. FOLLOW and SURVEIL: as arbiter_v0."""
+    name = "arbiter_emp"
+    wants_inputs = True
+    sticky = False
+
+    def __init__(self, emp, hysteresis=0.10, default_gap_m=60.0, default_speed_mps=24.0):
+        self.emp, self.hyst = emp, hysteresis
+        self.default_gap, self.default_speed = default_gap_m, default_speed_mps
+        self._last = None
+
+    def _emergency(self, table, net, x):
+        gap = x.gap_m if (x is not None and x.gap_m is not None) else self.default_gap
+        v = x.ego_speed if (x is not None and x.ego_speed and x.ego_speed > 1.0) else self.default_speed
+        cands = [(c.rung, c.placement) for c in table.candidates("EMERGENCY", net)]
+        best, det = self.emp.select(cands, net.name, v, gap)
+        if best is None:
+            return None
+        if self._last in [(d["rung"], d["placement"]) for d in det] and self._last != best:
+            cur = next(d for d in det if (d["rung"], d["placement"]) == self._last)
+            new = next(d for d in det if (d["rung"], d["placement"]) == best)
+            if new["score"] - cur["score"] < self.hyst:
+                best = self._last                         # hysteresis: do not flap for a marginal gain
+        self._last = best
+        c = next(c for c in table.candidates("EMERGENCY", net) if (c.rung, c.placement) == best)
+        d = next(d for d in det if (d["rung"], d["placement"]) == best)
+        c.source, c.feasible, c.detail = "emp", True, {"score": d["score"], "n": d["n"], "mean_lag_s": d["mean_lag_s"], "t_crit_s": d["t_crit_s"]}
+        return c
+
+    def choose(self, table, phase, net, deadline_ms, x=None):
+        if phase == "EMERGENCY":
+            c = self._emergency(table, net, x)
+            if c is not None:
+                return c
+            c = table.compute_emergency(net, float("inf"))      # no table data for any candidate: expected-time-to-brake rule, no deadline gating
+            if c is not None:
+                return c
+        return table.lookup(phase, net, deadline_ms)
+
+    def prewarm_choice(self, table, phase, net, x):
+        if phase == "EMERGENCY":
+            return self._emergency(table, net, x)
+        return None
+
+
 class BestSingleStaticPolicy(FixedPolicy):
     """The single fixed (rung, placement) that the screen (runners/sd/screen.py) found best for this network condition.
     One choice for the whole drive, warm-started, like always_edge/always_device but chosen empirically per condition."""
@@ -91,7 +138,7 @@ def load_selection(cfg, root=None, path=None):
 
 def uses_orin(name, cfg, condition=None, selection=None):
     """True when the policy can connect to the real Orin (decides whether the Orin lock/service is needed for its episodes)."""
-    if name in ("arbiter", "arbiter_v0", "always_device"):
+    if name in ("arbiter", "arbiter_v0", "arbiter_emp", "always_device"):
         return True
     if name.startswith("fixed:"):
         return name.endswith("@device_orin")
@@ -112,6 +159,15 @@ def make_policy(name, cfg, condition=None, selection=None):
         return ArbiterPolicy()
     if name == "arbiter_v0":
         return ArbiterV0Policy()
+    if name == "arbiter_emp":
+        from runners.sd import empirical
+        import os as _os
+        root = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+        ec = cfg.get("empirical", {})
+        dp = cfg["arbiter"]["deadline"]["EMERGENCY"]
+        tab = empirical.load_table(_os.path.join(root, ec.get("table", "results/summaries/sd_empirical_table.csv")))
+        return ArbiterEmpPolicy(empirical.EmpiricalTable(tab, shrink_n=ec.get("shrink_n", 3.0), min_n=ec.get("min_n", 3),
+                                                         decel=dp["decel"], margin_m=dp["margin_m"]))
     if name == "always_edge":
         c = p.get("always_edge", {"rung": "yolo11x", "placement": "edge_a6000"})
         return FixedPolicy("always_edge", c["rung"], c["placement"])

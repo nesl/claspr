@@ -52,7 +52,10 @@ class Arbiter:
         phase = self.det.update(x)
         changed = phase != self.phase
         dl = deadline_ms(x.gap_m, x.ego_speed, x.target_speed, self._params(phase))
-        c = self.policy.choose(self.table, phase, self.net, dl)
+        if getattr(self.policy, "wants_inputs", False):
+            c = self.policy.choose(self.table, phase, self.net, dl, x=x)
+        else:
+            c = self.policy.choose(self.table, phase, self.net, dl)
         if c is not None:
             keep = False
             if self.sticky and not changed and self.choice is not None:
@@ -66,17 +69,26 @@ class Arbiter:
                 self.choice = c
         if changed and self.prewarm and self.next_phase.get(phase):
             nxt = self.next_phase[phase]
-            nc = self.table.lookup(nxt, self.net, self._params(nxt).d_max_ms)
+            nc = self._prewarm_choice(nxt, x)
             if nc is not None:
                 self.mgr.prewarm(key_of(nc.rung, nc.placement), now)
         z = x.ctx.get("zone")
         if self.prewarm and z in self.zone_prewarm and z not in self._zones_done:
             self._zones_done.add(z)
-            nc = self.table.lookup(self.zone_prewarm[z], self.net, self._params(self.zone_prewarm[z]).d_max_ms)
+            nc = self._prewarm_choice(self.zone_prewarm[z], x)
             if nc is not None:
                 self.mgr.prewarm(key_of(nc.rung, nc.placement), now)
         self.phase = phase
         return phase, dl, c, changed
+
+    def _prewarm_choice(self, phase, x):
+        """Model to warm for `phase`: the policy's own choice when it has one (arbiter_emp), else the table lookup at d_max."""
+        pc = getattr(self.policy, "prewarm_choice", None)
+        if pc is not None:
+            c = pc(self.table, phase, self.net, x)
+            if c is not None:
+                return c
+        return self.table.lookup(phase, self.net, self._params(phase).d_max_ms)
 
     def _e2e(self, actual_ms, key):
         """Measured model latency + client overhead + network RTT p90 (remote placements only)."""
