@@ -1,6 +1,6 @@
 {
  "run_id": "SA_device_yolo11n_rep5_eq",
- "tier": "device",
+ "tier": "device_yolo11n",
  "rep": 5,
  "end_reason": "reached_end_distance",
  "speed": {

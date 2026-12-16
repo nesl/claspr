@@ -159,5 +159,6 @@
  "torch": "2.2.0+cu121",
  "ultralytics": "8.3.253",
  "cuda": "12.1",
- "tensorrt": "10.3.0"
+ "tensorrt": "10.3.0",
+ "tier_column": "device_yolo11n"
 }
