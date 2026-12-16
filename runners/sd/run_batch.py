@@ -219,8 +219,10 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
     run_id = "SD_%s_%s%s_rep%d" % (pol, net, tag, rep)
     out = os.path.join(batch, run_id)
     os.makedirs(out, exist_ok=True)
-    policy = make_policy(pol, cfg, condition=net)
-    uses_orin_ = uses_orin(pol, cfg, net)
+    from runners.sd import conditions
+    bnet = conditions.base_net(net)            # edge_contention / fog run on the wifi profile
+    policy = make_policy(pol, cfg, condition=bnet)
+    uses_orin_ = uses_orin(pol, cfg, bnet)
     dyn = net == "dynamic"
     emu = obs_ = None
     if dyn:
@@ -234,6 +236,14 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
         states = {n: NetworkState.from_config(n, ncfg_, os.path.join(ROOT, "configs")) for n in names}
         obs_ = NetObserver(states[segs[0]["net"]], states, **cfg["network_conditions"].get("observer", {}))
     box = {}
+    cond = None
+    if conditions.is_condition(net):
+        base_ms = None
+
+        def base_ms(rung, pl):                  # nominal server processing time of the rung (profile table), set below
+            p_ = box["table"].profiles.get(rung, pl) if "table" in box else None
+            return p_.lat_p50_ms if p_ else None
+        cond = conditions.make_condition(net, cfg, seed=ep, out_dir=out, live=bool(a.live), baseline_ms=base_ms)
     if a.fake:
         env = KinEnv(cfg)
         env.reset()
@@ -245,7 +255,7 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
                     return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
                 if env.target is not None and 0 < env.ego_y - env.target[0] < TARGET_RANGE_M.get(rung, 30.0):
                     return [{"cls": "bicycle", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 380.0, "y2": 300.0}]
-                if g is not None and 0 < g < DET_RANGE_M.get(rung, 80.0):
+                if g is not None and 0 < g < DET_RANGE_M.get(rung, 80.0) * (cond.visibility() if cond else 1.0):
                     return [{"cls": "car", "conf": 0.9, "x1": 350.0, "y1": 250.0, "x2": 450.0, "y2": 330.0}]
                 return []
             return fn
@@ -258,7 +268,7 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
                 b.detect_fn = detect_fn_for(key.split("@")[0])
                 from runners.sd.network import NetworkState
                 import yaml as _y
-                nm = "wifi" if dyn else net
+                nm = "wifi" if dyn else bnet
                 ns = NetworkState.from_config(nm, _y.safe_load(open(os.path.join(ROOT, "configs", "network.yaml"))), os.path.join(ROOT, "configs"))
                 pred = table.predict_ms(*key.split("@"), ns)
                 if pred is not None:
@@ -287,7 +297,7 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
     tov = dict(tcfg["table"])
     if a.no_device:
         tov["placements"] = {k: dict(v, enabled=False) if k == "device_orin" else v for k, v in tov["placements"].items()}
-    arb, table = build_arbiter(cfg, a.summaries, "wifi" if dyn else net, factory=lambda k: None, out_dir=out,
+    arb, table = build_arbiter(cfg, a.summaries, "wifi" if dyn else bnet, factory=lambda k: None, out_dir=out,
                                table_overrides=tov, policy=policy,
                                extra_meta={"timed": bool(a.live and not a.no_timed), "policy": pol, "rep": rep,
                                            "framing": a.framing if a.live else "n/a",
@@ -295,6 +305,7 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
                                            "reveal_gap_m": cfg_reveal(cfg), "scene": cfg.get("scene_name", "classic"),
                                            "net_condition": net})
     arb.mgr.factory = make_factory(table)
+    box["table"] = table
     meta = {"policy": pol, "rep": rep, "net": net, "timed": bool(a.live and not a.no_timed),
             "mode": "live" if a.live else "fake", "git": git_info(), "framing": a.framing if a.live else "n/a",
             "perception": "served detections trigger the brake; in-lane gap for the phase detector is ground truth",
@@ -307,14 +318,20 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
         svc = tuple(sv) if sv else svc
     try:
         with episode_locks(pol, a, orin=uses_orin_, out=out, svc=svc):
-            meta["t_lock"] = time.time()
-            env.reset()
-            arb.warm_start(0.0)
-            rows_, ev_ = run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True,
-                                  trigger=Trigger(a.trigger, 2, 0.5) if a.trigger else None,
-                                  net_emu=emu, net_obs=obs_)
-            res = collect(arb.mgr, table)
-            write_resources(out, res)
+            try:
+                meta["t_lock"] = time.time()
+                env.reset()
+                if cond is not None:
+                    cond.start_episode()          # edge_contention: load process spawned (idle) inside the A6000 lock
+                arb.warm_start(0.0)
+                rows_, ev_ = run_loop(cfg, env, arb, out, dt=0.1, realtime=a.live, coupled=True,
+                                      trigger=Trigger(a.trigger, 2, 0.5) if a.trigger else None,
+                                      net_emu=emu, net_obs=obs_, cond=cond)
+                res = collect(arb.mgr, table)
+                write_resources(out, res)
+            finally:
+                if cond is not None:
+                    cond.close()                  # load generator dead before the lock is released
     finally:
         arb.mgr.close()
         if a.live:
@@ -322,7 +339,16 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
     m = episode_metrics(out)
     m.update({"policy": pol, "rep": rep, "net": net, "run_id": run_id})
     m.update(extra_metrics(out, res, rows_))
+    if cond is not None:
+        m.update(_cond_columns(conditions.write_condition(out, cond), rows_))
     return m, run_id
+
+
+def _cond_columns(s, rows):
+    """Scalar summary columns of a condition (full record: <episode>/condition.json and run_meta.json)."""
+    keys = ("cond", "load_start_t", "load_stop_t", "edge_n_pre", "edge_n_during", "edge_proc_ms_pre", "edge_proc_ms_during",
+            "edge_proc_rise_ms", "fog_start_t", "fog_max_density")
+    return {k: s[k] for k in keys if k in s}
 
 
 def _trace_for(pcfg, trace, cfg):

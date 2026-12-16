@@ -185,6 +185,21 @@ network_conditions:
     - {from: "stage:cruise", net: 5g}
     - {from: "stage:wait", net: wifi}
   observer: {lag_s: 0.5, window_s: 3.0, probe_hz: 1.0}
+conditions:                    # extra condition schedules, selected as `--nets edge_contention` / `--nets fog` (runners/sd/conditions.py)
+  edge_contention:             # wifi + background GPU load on the A6000 (runners/sd/gpu_load.py) from stage cruise until stage wait
+    base_net: wifi
+    start: "stage:cruise"
+    stop: "stage:wait"
+    load: {duty: 0.9, burst_ms: 40.0, size: 6144}
+    python: ~/miniconda3/envs/claspr-core/bin/python      # needs torch + CUDA
+    observer: {lag_s: 0.5, window_s: 3.0, hold_s: 10.0}
+  fog:                         # wifi + CARLA fog_density ramp 0 -> density over ramp_s from stage cruise, then held
+    base_net: wifi
+    start: "stage:cruise"
+    ramp_s: 4.0
+    density: 60.0
+    distance: 0.0
+    falloff: 0.2
 screen:                        # best_single_static selection (runners/sd/screen.py)
   reveal_gap_m: 50
   nets: [wifi, 5g, dynamic]

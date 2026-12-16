@@ -20,7 +20,7 @@ def detections_hazard(dets, roi=(300, 500), conf=0.3):
 
 
 def run_loop(cfg, env, arbiter, out_dir, dt=0.1, realtime=False, max_steps=100000, coupled=False, trigger=None,
-             hazard_fn=None, net_emu=None, net_obs=None):
+             hazard_fn=None, net_emu=None, net_obs=None, cond=None):
     """coupled=True: hazard flag and brake trigger come from the served detections (reply['detections']);
     the in-lane gap given to the phase detector stays ground truth (stand-in for a range sensor).
     Additive options (default off, logs unchanged): cfg["scene_flags"] (e.g. follow_perception: the follower acts on the leader position of the
@@ -33,8 +33,9 @@ def run_loop(cfg, env, arbiter, out_dir, dt=0.1, realtime=False, max_steps=10000
     trig = trigger or Trigger("time_window", 2, 0.5)
     fh = open(os.path.join(out_dir, "ticks.csv"), "w", newline="")
     flags = cfg.get("scene_flags") or {}
-    extra = bool(flags) or net_emu is not None
-    w = csv.DictWriter(fh, TICK_COLS + (EXTRA_COLS if extra else []))
+    extra = bool(flags) or net_emu is not None or cond is not None
+    w = csv.DictWriter(fh, TICK_COLS + (EXTRA_COLS if extra else []) + (cond.COLS if cond is not None else []))
+    net0 = arbiter.net
     perc_leader = None
     lead_hist = collections.deque()
     det_any_last = False
@@ -53,6 +54,9 @@ def run_loop(cfg, env, arbiter, out_dir, dt=0.1, realtime=False, max_steps=10000
             net_emu.update(drv.s.stage, t)
             net_obs.maybe_probe(t, net_emu)
             arbiter.set_network(net_obs.state(t))
+        if cond is not None:                   # runners/sd/conditions.py: edge_contention / fog (the arbiter only sees observed latency)
+            cond.update(env, drv.s.stage, t)
+            arbiter.set_network(cond.adjust(net0, t))
         gap, tv, kind = drv.nearest_in_lane(obs)
         gob = None if obs["obstacle"] is None else bumper_gap(obs["ego_y"], obs["obstacle"], "obstacle")
         if gob is not None and (min_gap is None or gob < min_gap):
@@ -79,6 +83,8 @@ def run_loop(cfg, env, arbiter, out_dir, dt=0.1, realtime=False, max_steps=10000
                 pl = arbiter.table.placements.get(row["placement"])
                 if pl is not None and pl.link == "remote":
                     net_obs.observe_rtt(t, float(row["actual_ms"]) - 1000.0 * rep["server_processing_time"])
+            if cond is not None:
+                cond.observe_reply(t, row, rep, arbiter)
             if not triggered and drv.s.stage == "cruise" and t - drv.s.t_stage >= 0.8 and trig.update(t, hit, i):   # arm 0.8 s after the leader is gone (older frames still show it)
                 triggered = True
                 trigger_info = {"t": t, "frame_id": i, "gap_obstacle_m": gob, "ego_speed": obs["ego_speed"]}
@@ -107,6 +113,8 @@ def run_loop(cfg, env, arbiter, out_dir, dt=0.1, realtime=False, max_steps=10000
                         "net_profile": net_emu.profile if net_emu else "", "rtt_applied_ms": net_emu.last_rtt if net_emu else None,
                         "rtt_obs_p50": net_obs.state(t).rtt_p50_ms if net_obs else None,
                         "rtt_obs_p90": net_obs.state(t).rtt_p90_ms if net_obs else None})
+        if cond is not None:
+            rec.update(cond.fields(t))
         w.writerow({k: ("" if v is None else v) for k, v in rec.items()})
         rows.append(rec)
         if done:

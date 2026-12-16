@@ -14,6 +14,7 @@ import sys
 import time
 from types import SimpleNamespace
 
+from runners.sd import conditions
 from runners.sd.build import ROOT, load_cfg
 from runners.sd.policies import uses_orin as _uses_orin  # noqa: F401
 from runners.sd.run_batch import a6000_lock, load_trace, run_episode, start_edge_servers
@@ -61,7 +62,7 @@ def main(argv=None):
     ap.add_argument("--label", default="sweep")
     ap.add_argument("--resume", default=None, help="existing sweep dir to continue")
     ap.add_argument("--gaps", default="45,50,55,60")
-    ap.add_argument("--nets", default="wifi,5g")
+    ap.add_argument("--nets", default="wifi,5g", help="network conditions: wifi, 5g, dynamic, and the runners/sd/conditions.py schedules edge_contention, fog (wifi + GPU load / CARLA fog)")
     ap.add_argument("--policies", default=",".join(POLICIES))
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--no-reuse", action="store_true")
@@ -146,7 +147,7 @@ def main(argv=None):
                 if p_["name"] == "obstacle":
                     p_["obstacle"]["reveal_gap_m"] = gap
             args.net = net
-            trace = None if net == "dynamic" else load_trace(ncfg, net)
+            trace = None if net == "dynamic" else load_trace(ncfg, conditions.base_net(net))
             for attempt in range(2):
                 try:
                     if a.live:
