@@ -1,0 +1,2 @@
+run_id,rung,network,seed,collision,bumper_gap_min,ttc_min,gap_err_rms,hb_recall,hb_longest_miss_frames,brake_reaction_s,braking_at_start,lat_age_p50,lat_age_p90,frame_rate_hz,jerk_filt_mean_abs
+sh_yolo11m_trt_orin_none_r0,yolo11m_trt_orin,none,1000,0,5.415,1.1420871387932325,1.4523857661768456,1.0,0,0.4001095911934982,False,564.4012689590454,639.7760391235352,10.024691208645152,2.597692505999424

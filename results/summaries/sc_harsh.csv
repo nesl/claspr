@@ -1,0 +1,2 @@
+rung,network,reps,collisions,gap_err_rms,bumper_gap_min_mean,bumper_gap_min_worst,ttc_min,hb_recall,brake_reaction_s,frame_rate_hz,lat_age_p50,lat_age_p90
+yolo11m_trt_orin,none,1,0,1.4523857661768456,5.415,5.415,1.1420871387932325,1.0,0.4001095911934982,10.024691208645152,564.4012689590454,639.7760391235352
