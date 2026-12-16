@@ -89,7 +89,16 @@ def main():
     os.makedirs(figs, exist_ok=True)
     for tier in D.tier.unique():
         fig(D[D.tier == tier], tier, os.path.join(figs, "pareto_%s.png" % tier))
-    D.to_pickle("/tmp/vlm_rows.pkl")
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(a.out, "vlm_ablation.md"), "w") as fh:
+        fh.write(open(here + "/doc_head.md").read())
+        fh.write("\n## Results per mode (key columns; all columns in vlm_ablation.csv)\n\n"
+                 "Latencies in ms (Orin, batch 1): total p50/p90/p95/p99, pre = crop/resize/processor, prefill = TTFT, decode = rest; "
+                 "pixels = max pixels after the crop; `n` = frames scored (partial cells stopped early are marked in status).\n")
+        fh.write(md_tables(D))
+        fh.write("\nPareto plots: `vlm_ablation_figs/pareto_<tier>.png` (one panel per mode, x = p90 latency, y = detection rate / "
+                 "yes-rate / share within 20 % of GT / action agreement; filled dark points are Pareto-optimal).\n")
+        fh.write(open(here + "/doc_tail.md").read())
     print(len(D), "rows")
 
 
