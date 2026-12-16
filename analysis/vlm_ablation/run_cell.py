@@ -51,6 +51,9 @@ def main():
     ap.add_argument("--tier", default="orin")
     a = ap.parse_args()
     t_start = time.time()
+    cap = os.path.expanduser("~/claspr_vlm/budget_cap")      # optional per-host cap on the block budget (seconds)
+    if os.path.exists(cap):
+        a.budget_s = min(a.budget_s, float(open(cap).read()))
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     from runners.fm.backends_ablation import NotSupported, make_ablation_backend
     model, fmt, px, roi, quant = a.cell.split("|")
