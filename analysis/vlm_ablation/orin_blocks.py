@@ -41,6 +41,8 @@ def stage(cell):
     model, fmt, px, roi, quant = cell.split("|")
     key = model + "_" + quant if model.startswith("qwen25vl") else model
     d = HF[key]
+    # keep my RAM-disk copies small (shared 61 GB unified memory): drop my other models when above 9 GB
+    sh("ssh %s 'cd /dev/shm/claspr_vlm/hf/hub && [ $(du -sm . | cut -f1) -gt 9000 ] && for m in models--*; do [ $m != models--%s ] && rm -rf $m; done; true'" % (O, d))
     r = sh("ssh %s 'ls /dev/shm/claspr_vlm/hf/hub/models--%s >/dev/null 2>&1 && echo yes'" % (O, d))
     if "yes" not in r.stdout:
         sh("ssh %s 'df /dev/shm | tail -1'" % O)
