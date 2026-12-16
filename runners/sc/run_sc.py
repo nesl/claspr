@@ -83,7 +83,7 @@ def start_servers(cfg, params_json):
     ploc, cloc = PERC_MAP[cfg["perception"]], PERC_MAP[cfg["control"]]
     base = [py, "-m", "runners.sc.servers", "--perception-loc", ploc, "--control-loc", cloc]
     out = cfg["out_dir"]
-    if ploc == "cloud" or cloc == "cloud":
+    if (ploc == "cloud" or cloc == "cloud") and not cfg.get("cloud_host"):   # cloud_host: cloud server runs remotely (deploy/h100)
         lf = open(os.path.join(out, "server_cloud.log"), "w")
         procs.append((subprocess.Popen(base + ["--role", "cloud", "--port", str(cfg["cloud_port"])], cwd=REPO, env=env,
                                        stdout=lf, stderr=subprocess.STDOUT), lf, "cloud"))
@@ -101,7 +101,8 @@ def start_servers(cfg, params_json):
                   "--delay-log", os.path.join(out, "delays.csv")]
     lf = open(os.path.join(out, "server_device.log"), "w")
     procs.append((subprocess.Popen(base + ["--role", "device", "--port", str(cfg["server_port"]),
-                                           "--cloud-port", str(cfg["cloud_port"])] + extra, cwd=REPO, env=env,
+                                           "--cloud-port", str(cfg["cloud_port"]),
+                                           "--cloud-host", cfg.get("cloud_host") or "127.0.0.1"] + extra, cwd=REPO, env=env,
                                    stdout=lf, stderr=subprocess.STDOUT), lf, "device"))
     # wait for READY
     deadline = time.time() + 300

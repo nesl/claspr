@@ -36,10 +36,10 @@ def mk_control(steer, throttle, brake, ts, info):
     return m
 
 
-def listen(port):
+def listen(port, host="127.0.0.1"):
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(("127.0.0.1", port))
+    s.bind((host, port))
     s.listen(10)
     return s
 
@@ -48,7 +48,7 @@ def serve_cloud(a):
     ploc, cloc = a.perception_loc, a.control_loc
     perc = PerceptionStage() if ploc == 'cloud' else None
     ctrl = ControlStage()
-    srv = listen(a.port)
+    srv = listen(a.port, a.bind)
     print("READY cloud", flush=True)
     conn, _ = srv.accept()
     while True:
@@ -100,7 +100,7 @@ def serve_device(a):
         cloud = socket.socket()
         for _ in range(600):
             try:
-                cloud.connect(("127.0.0.1", a.cloud_port))
+                cloud.connect((a.cloud_host, a.cloud_port))
                 break
             except ConnectionRefusedError:
                 time.sleep(0.5)
@@ -128,7 +128,7 @@ def serve_device(a):
         cloud_exchange.last = (up, down)
         return reply
     cloud_exchange.last = (0.0, 0.0)
-    srv = listen(a.port)
+    srv = listen(a.port, a.bind)
     print("READY device", flush=True)
     conn, _ = srv.accept()
     while True:
@@ -176,6 +176,8 @@ def main():
     ap.add_argument("--role", choices=["device", "cloud"], required=True)
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--cloud-port", type=int, default=0)
+    ap.add_argument("--cloud-host", default="127.0.0.1")   # remote cloud server (deploy/h100)
+    ap.add_argument("--bind", default="127.0.0.1")         # cloud role: listen address (0.0.0.0 on the remote host)
     ap.add_argument("--perception-loc", choices=["local", "cloud"], required=True)
     ap.add_argument("--control-loc", choices=["local", "cloud"], required=True)
     ap.add_argument("--pad-file", default=None)

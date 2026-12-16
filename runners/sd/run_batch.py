@@ -207,7 +207,7 @@ def run_episode(cfg, a, trace, batch, ep, pol, rep, net=None, tag=""):
                 rung, pl = key.split("@")
                 pcfg = live["placements"][pl]
                 port = pcfg["port"] if pcfg.get("host") == "orin" else live["edge_servers"][rung]
-                host = a.orin_host if pcfg.get("host") == "orin" else "127.0.0.1"
+                host = a.orin_host if pcfg.get("host") == "orin" else (getattr(a, "edge_host", None) or "127.0.0.1")
                 p = table.profiles.get(rung, pl)
                 warm = [np.full((cfg["camera"]["height"], cfg["camera"]["width"], 3), 114, np.uint8)] * 3
                 return TcpBackend(key, host=host, port=port, warmup_frames=warm, framing=a.framing,
@@ -255,6 +255,7 @@ def main(argv=None):
     ap.add_argument("--carla-host", default="127.0.0.1")
     ap.add_argument("--carla-port", type=int, default=2600)
     ap.add_argument("--orin-host", default="172.17.13.100")
+    ap.add_argument("--edge-host", default=None, help="edge servers already running on this host (deploy/h100): none are started here")
     ap.add_argument("--framing", default="pickle", choices=["pickle", "jpeg"])
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--summaries", default=None)
@@ -280,7 +281,7 @@ def main(argv=None):
     batch = os.path.join(a.out_root, "SD", "%s_%s_%s" % (a.label, a.net, time.strftime("%m%d_%H%M%S")))
     os.makedirs(batch, exist_ok=True)
     procs = []
-    if a.live:
+    if a.live and not a.edge_host:
         with a6000_lock(a.lock_per_episode):
             procs = start_edge_servers(tcfg["live"], batch)
     summary = []
