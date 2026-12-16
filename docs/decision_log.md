@@ -49,6 +49,8 @@ Row rules: the lead (flash) may add rows only as PROPOSED, H, M or Q. Only the u
 | D-033 | 2026-12-16 | VLA matrix extended with an own-drive clean hand-over variant on SB_long (SimLingo drives from rest at its own speed, no forced speed; edge, cloud wifi, Orin; 3 reps; 5g not run). | PROPOSED by flash, awaiting user (row added without approval). Refines D-032: the forced 17.9/26.8 m/s hand-over confounded most cells. Evidence: results/summaries/vla_report.md, vla_table.md. |
 | D-034 | 2026-12-16 | VLM ablation A6000 tier started at 05:45 (priority 7) after the A6000 was found idle since about 01:16; stopped at 06:30 with 20 of 63 cells done; remaining 43 resume with analysis/vlm_ablation/run_a6000.sh. | PROPOSED by flash, awaiting user (row added without approval). The Friday sweep will need the GPU, so the rest waits. Evidence: results/summaries/vlm_ablation.md, overnight_log.md. |
 | D-035 | 2026-12-16 | analysis/phantom.py: take the person GT box from configs/obstacle_bbox.json (centre z 0.93) by default, ignoring a logged walker box with bb_loc (0,0,0); then regenerate sb_paper_cells, phantom_brake and the Orin/SB_long phantom columns. The trigger is NOT changed. | PROPOSED by flash, awaiting user (from the ph agent). Reason: rate-run logs give the walker origin at the feet, so the GT box is 0.93 m too low and correct detections get IoU 0.13-0.18 (< 0.3). Until then person phantom numbers from runs that log the obstacle are overstated. The option `bbox="config"` exists; defaults unchanged. Evidence: results/summaries/phantom_rate5.md (branch w-ph). |
+| D-036 | 2026-12-16 | SD conditions `edge_contention` and `fog` are `--nets` values on the wifi base profile. edge_contention: seeded A6000 fp32 matmul load (6144x6144 bursts, 90% duty) from stage cruise to stage wait, spawned and killed inside the episode's A6000 lock; the arbiter sees it only through the lagged observed edge excess (server time minus profile lat_p50, added to RTT). fog: fog_density 0 to 60 over 4 s from stage cruise, invisible to the arbiter. | PROPOSED by flash, awaiting user (from the sd4 agent). Closes the missing-conditions part of Q1. Evidence: docs/sd_final_sweep.md section 7, branch w-sd4. |
+| D-037 | 2026-12-16 | The two new conditions run as a separate add-on preset configs/sd_final_friday_cond.yaml (label friday_cond, 40 cells per rep, 200 episodes at 5 reps), not inside configs/sd_final_friday.yaml. | PROPOSED by flash, awaiting user (from the sd4 agent). Putting them in the main preset would grow it from 600 to 1000 episodes. Conditional on Q5, Q6. |
 
 D-029 moved to H1; D-031 moved to M7 (numbers kept, no row deleted silently).
 
@@ -87,6 +89,7 @@ Criteria below are fixed from the 2026-12-16 instruction and the metrics the swe
 | M10 | - | H100 profiling | PENDING. Kit ready (deploy/h100), never run; needs rental. |
 | M11 | - | Thor profiling | PENDING. Kit ready (deploy/thor), never run; needs access. |
 | M12 | 2026-12-16 | Rate5 person phantom re-label (hand labels on rep-1 saved frames) | DONE. YOLO-World: 6/6 rate runs are true detections (hand label); rule A with the logged box flags 6/6, with the config box 0/6; all runs 30/30 -> 1/30 (dnn_era 3/18 unchanged). GDINO tiny: 2 true, 4 false positives of 6 (sidewalk, building fronts); all runs 30/30 -> 18/30 (dnn_era 12/18 unchanged). The rate-aware trigger did not create the false positives. Weak points: 12 firing frames are never saved (judged from the preceding frame and logged box); the corrected GT box is taller than the YOLO-World box (IoU 0.44-0.52). results/summaries/phantom_rate5.md |
+| M13 | 2026-12-16 | SD edge_contention and fog smoke (1 episode per cell, gap 50 m, CARLA) | DONE, single episodes (not evidence of an effect). Load raised yolo11x edge server time 16.9 to 36.2 ms (+19.3 ms, 2.1x); arbiter switched to yolo11m@Orin at EMERGENCY and collided slightly (min gap -0.12 m); always_edge also collided at 0.10 m/s. Fog 60 delayed the always_edge trigger to a 37.3 m gap (impact 2.0 m/s; hits at 40-49 m 0/3 vs 3/4 clear) and the arbiter's Orin yolo11m to 22.4 m (collided). Clear baseline always_edge: no collision, min gap 1.4 m, trigger at 42.6 m. Observer bias about 6 ms in clear FOLLOW. results/SD/sd4smoke_* (untracked), branch w-sd4 |
 
 ## 6. Open questions (Q#; later "RESOLVED by D-0xx")
 
@@ -96,6 +99,8 @@ Criteria below are fixed from the 2026-12-16 instruction and the metrics the swe
 | Q2 | Does D-028 stand (rank EMERGENCY choices by trigger lag, no deadline gating) or should the arbiter rank by expected trigger distance as instructed? |
 | Q3 | Does D-025 stand (Epona blocks on the A6000 instead of the 3090 Ti)? The blocks already ran. |
 | Q4 | The cloud tier stays an A6000 plus traces stand-in if there is no H100 by Dec 18. Confirm. |
+| Q5 | Is the edge_contention load strong enough (about 2.1x, yolo11x edge still about 50 ms)? Raise duty, burst length or size in SD.yaml? |
+| Q6 | Fog density: 60 (already delays the trigger about 5 m for yolo11x and about 20 m for the Orin yolo11m at a 50 m gap) or a milder 30 to 40? Decide after the stage-1 results. |
 
 ## 7. Pinned (P#, with why pinned)
 
