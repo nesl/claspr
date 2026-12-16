@@ -1,16 +1,16 @@
 # SC_harsh: SC_stress with a closer leader and a harder brake (same rungs, networks, reps, logging).
-# SC_stress: min gap about 17 m in every cell, no collision, min TTC 2.6-5.7 s (ego desired gap 15 m + 1.5 s*v = 30 m at 10 m/s; leader brake 6 m/s^2, 8.3 m).
-# First harsh smoke (d0 7.5 m, h 0.75 s, brake -9 m/s^2, start gap 15 m): yolo11m Orin none and gdino edge none both stopped with min gap 7.1-7.2 m, reaction 0.6-0.7 s,
-# no collision: too mild to separate the rungs.
-# Harsh (final): leader starts 15 m ahead (half of 30 m); ego law d0 6 m + 0.5 s*v (desired gap 11 m at 10 m/s, about 13.4 m with the observed +2.4 m offset;
-# a third of stress headway); leader hard brake 10 -> 0 m/s at -10 m/s^2 (1.0 s, 5.0 m, about 1 g = physical limit). Ego travel from the brake start was ~15.8 m
-# at 0.6 s reaction in smoke, so the predicted min gap is about 13.4 + 5 - 15.8 = 2.6 m for the fast rungs, and every 0.1 s of extra delay costs ~1 m: gdino, wifi/5g and
-# Orin yoloworld should reach 0 (collision) or near-miss; fast cloud/edge none cells stay a near-miss.
+# SC_stress: min gap about 17 m in every cell, no collision, min TTC 2.6-5.7 s (ego gap 30+ m at 10 m/s; leader brake 6 m/s^2 = 8.3 m).
+# Harsh: leader starts 11.5 m ahead (stress 30; the launch lag opens it to ~13 m at cruise), ego law d0 6 m + 0.5 s*v (stress 15 m + 1.5 s*v),
+# planner vehicle-stop zone 9 m (Ch3 15), leader hard brake 10 -> 0 m/s at -10 m/s^2 (1.0 s, 5.0 m; about 1 g, the physical limit).
+# Tuning smokes (1 run each, not in the matrix): the first settings (start 15 m, d0 7.5, h 0.75, -9 m/s^2) and a tighter law alone gave min gap 6.5-7 m for every rung,
+# because the Ch3 planner vehicle-stop zone (15 m, speed cap 15*d/(1.75*15)) held the ego at ~18 m whatever the headway law said, and the gap integral
+# is out of band beyond 6 m; with the zone at 9 m the ego follows at ~13 m: min gap 4.3 m / min TTC 0.8 s for yolo11m Orin none and gdino 5g (near-miss),
+# 5.9 m for yolov8x cloud none. Ego brake needs ~0.6 s from the leader brake plus ~9 m/s^2; every 0.1 s of extra delay costs about 1 m of gap.
 harsh:
   leader_mode: profile
   leader_profile:
     start_y: 308.0
-    start_gap: 15.0
+    start_gap: 11.5
     segments:
       - {name: launch,    to: 10.0, accel: 3.0}
       - {name: cruise,    hold: 10.0}
@@ -25,6 +25,7 @@ harsh:
   recall_window_s: 4.0
   gap_d0: 6.0
   gap_h: 0.5
+  param_overrides: {vehicle_max_distance: 9.0}   # planner vehicle-stop zone (Ch3 15 m): speed cap = 15*d/(1.75*zone) held the ego at ~18 m regardless of the headway law; 9 m lets the law act
   rungs:
     yolo11m_trt_orin: {host: 172.17.13.100, port: 10510, locks: [orin]}
     yoloworld_orin:   {host: 172.17.13.100, port: 10512, locks: [orin]}

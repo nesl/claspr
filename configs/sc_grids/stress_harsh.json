@@ -9,7 +9,7 @@
   "leader_mode": "profile",
   "leader_profile": {
    "start_y": 308.0,
-   "start_gap": 15.0,
+   "start_gap": 11.5,
    "segments": [
     {
      "name": "launch",
@@ -64,7 +64,10 @@
   "detector_weights": "/home/pragya/claspr_models/yolov8x.pt",
   "controller": "pid",
   "scenario": "SC_harsh",
-  "recall_window_s": 4.0
+  "recall_window_s": 4.0,
+  "param_overrides": {
+   "vehicle_max_distance": 9.0
+  }
  },
  "runs": [
   {

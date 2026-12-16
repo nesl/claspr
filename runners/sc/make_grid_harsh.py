@@ -13,7 +13,7 @@ base = {"carla_port": 2300, "server_port": 10200, "cloud_port": 10201, "gpu": "1
         "leader_mode": st["leader_mode"], "leader_profile": st["leader_profile"], "scenario_end": "fixed", "max_sim_s": st["max_sim_s"],
         "gap_d0": st["gap_d0"], "gap_h": st["gap_h"], "gap_kg": sc["gap_kg"], "speed_cap": sc["speed_cap"],
         "tracker": "sort", "detector_weights": W + "yolov8x.pt", "controller": "pid", "scenario": "SC_harsh",
-        "recall_window_s": st["recall_window_s"]}
+        "recall_window_s": st["recall_window_s"], "param_overrides": st.get("param_overrides", {})}
 ORDER = ["yolo11m_trt_orin", "yoloworld_edge", "yoloworld_orin", "gdino_tiny_edge", "yolov8x_cloud"]
 runs = []
 for rep in range(st["reps"]):
