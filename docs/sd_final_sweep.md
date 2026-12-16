@@ -1,0 +1,82 @@
+# SD final sweep: screen, pick, sweep (prep, nothing here has run on CARLA yet)
+
+Everything below is additive: the tonight sweep (`classic` scene, policies arbiter / arbiter_v0 / always_edge / always_device / static_phase, nets wifi / 5g) is reproduced by the defaults. New behaviour is selected by flags: `--scene conflict_v1`, net `dynamic`, policy `best_single_static`, `--extra-infra`.
+
+## 1. best_single_static (baseline: the best single fixed choice, chosen empirically)
+
+`runners/sd/screen.py` (= `run_sweep --screen`) runs every single fixed `(rung, placement)` of `SD.yaml screen.choices` as policy `fixed:<rung>@<placement>` on the SD scene, once per network condition (wifi, 5g, dynamic) at reveal gap 50 m (config `screen.reveal_gap_m`, `screen.reps`), then writes `results/SD/screen_best_single.json`: the screen table (n, collisions, mean min TTC, mean time-to-brake, mean uplink bytes per choice and network) and the chosen choice per network. The sweep policy `best_single_static` reads that file and plays, for the episode network, the chosen choice for the whole drive (warm start, no switches).
+
+Choices (7 required, 2 optional): yolo11m@device_orin (Orin TRT service :10500), yolo11m / yolo11x / yoloworld @ edge_a6000 (resident servers :10711-13), yolo11m / yolo11x / yoloworld @ cloud (the same A6000 servers, public_cloud delay trace p50/p90 = 121/186 ms, table RTT 186.5 ms), optional gdino_tiny@edge_a6000 (needs a server on :10714) and yolo11n@device_orin (needs the Orin yolo11n_trt service :10501). Qwen (3B/7B, decision or grounding) is excluded: 0.4 to 0.6 s per frame and no per-frame boxes, so it cannot serve as a 10 Hz brake-trigger detector (reason stored in `screen.excluded`).
+
+Tie-breaks, in order: lowest collision rate; highest mean per-episode min TTC (an episode without a TTC value ranks last); lowest mean time-to-brake; lowest mean uplink bytes to remote placements; then (rung, placement) name order. The decision is deterministic given the screen rows; one rep per cell is coarse (collision rate is 0 or 1 per choice), so use `screen.reps: 2` or more if the time allows.
+
+## 2. Scene `conflict_v1`: phase optima conflict
+
+Per-phase scores (`runners/sd/scoring.py`, computed from ticks.csv/events.json, added to every summary row):
+
+| phase | score | better | what it rewards |
+|---|---|---|---|
+| SURVEIL | `surveil_det_dist_m` (and `surveil_warn_s`) | larger | first served detection of the approaching target (distance along the road at the first positive detection of any vehicle/person class during creep/station) |
+| EMERGENCY | `time_to_brake_s` | smaller | trigger time minus the time the obstacle becomes visible (first tick with obstacle gap <= reveal gap) |
+| FOLLOW | `follow_gap_rms_m`, `follow_gap_jitter` | smaller | RMS deviation of the true gap from the 15 m set-point and the std of its per-tick change, after 5 s settling |
+
+Scene changes (`SD.yaml scenes.conflict_v1`, `--scene conflict_v1`; the classic scene is untouched and the reveal gap stays a separate parameter):
+- FOLLOW: `follow_perception`. The follower acts on the leader position of the last frame whose served detections contain it, aged by the answer latency of that frame (capture to result), and holds it while frames miss the leader. The leader speed is 5 +- 2 m/s (6 s period) so a stale measurement costs gap accuracy. Fast, reliable rungs win.
+- EMERGENCY: unchanged mechanism, late reveal (`--reveal-gap`); the low end-to-end latency wins.
+- SURVEIL: the oncoming target is a bicycle at 6 m/s (person-like detection range: yolo11m/x r50 30 m, yoloworld 40 m, results/summaries/phantom_brake.md) inside the 83 m station gap, so the long-range rung detects it earlier. Range, not latency, wins.
+
+How the conflict was checked (CPU, `python -m runners.sd.conflict_check`): predicted scores from the profile tables (FOLLOW proxy = predicted end-to-end p90, EMERGENCY = expected time-to-brake of the arbiter rule, SURVEIL = person r50), best choice per phase and network:
+
+| net | choice | e2e p90 ms (FOLLOW proxy) | T_brake ms (EMERGENCY) | person r50 m (SURVEIL) |
+|---|---|---|---|---|
+| wifi | yolo11m@cloud | 205.7 | 617 | 30 |
+| wifi | yolo11m@device_orin | 24.4 | 224 | 30 |
+| wifi | yolo11m@edge_a6000 | 43.5 | 244 | 30 |
+| wifi | yolo11x@cloud | 210.8 | 632 | 30 |
+| wifi | yolo11x@edge_a6000 | 48.7 | 249 | 30 |
+| wifi | yoloworld@cloud | 212.3 | 637 | 40 |
+| wifi | yoloworld@edge_a6000 | 50.2 | 250 | 40 |
+| 5g | yolo11m@cloud | 205.7 | 617 | 30 |
+| 5g | yolo11m@device_orin | 24.4 | 224 | 30 |
+| 5g | yolo11m@edge_a6000 | 73.2 | 273 | 30 |
+| 5g | yolo11x@cloud | 210.8 | 632 | 30 |
+| 5g | yolo11x@edge_a6000 | 78.3 | 278 | 30 |
+| 5g | yoloworld@cloud | 212.3 | 637 | 40 |
+| 5g | yoloworld@edge_a6000 | 79.9 | 280 | 40 |
+
+| net | best FOLLOW | best EMERGENCY | best SURVEIL | conflict (no single choice wins all three) |
+|---|---|---|---|---|
+| wifi | yolo11m@device_orin | yolo11m@device_orin | yoloworld@edge_a6000 | yes |
+| 5g | yolo11m@device_orin | yolo11m@device_orin | yoloworld@edge_a6000 | yes |
+
+So yolo11m on the Orin wins FOLLOW and EMERGENCY (no RTT, lowest latency) and yoloworld on the edge wins SURVEIL (longest range): no single choice wins all three on wifi or 5g (unit test `test_conflict_on_measured_profiles`). This is a prediction from profiles. The measured version is the screen table (per-phase means of the three scores per choice): check it after the screen and adjust the scene constants (`scenes.conflict_v1`) if the live table disagrees (for example if the bicycle is detected at a similar range by all rungs). The kinematic fake env cannot test latency effects, so it only verifies the plumbing.
+
+## 3. Dynamic network (`--nets dynamic`)
+
+Schedule (`SD.yaml network_conditions.dynamic`): wifi from the start, 5g from the moment the ego enters the cruise stage (hazard approach), wifi again when it stops at the obstacle (stage wait). Justification: the degradation starts exactly when EMERGENCY begins, so the edge choice made under wifi in FOLLOW becomes wrong for the phase that needs the lowest time-to-brake, and it recovers before SURVEIL so the return path is exercised too. The edge placement applies the active profile's delay trace per request (`runners/sd/netsched.py`, `NetEmulator`, `TcpBackend.delay_source`); the cloud placement always uses the public_cloud trace; the Orin has no emulated network. The active profile and the applied RTT sample are logged per frame (ticks.csv `net_profile`, `rtt_applied_ms`).
+
+What the arbiter observes (not an oracle): it never sees the schedule. `NetObserver` feeds it (a) the measured RTT of each remote request (reply latency minus the server processing time) and (b) a 1 Hz probe of the link (needed while the policy is on the local Orin), each visible only 0.5 s after it was taken; the estimate is the p50/p90 of the samples of the last 3 s, falling back to the nominal wifi profile when nothing is visible; its profile name is the nearest known profile by p50. The estimate is logged per frame (`rtt_obs_p50`, `rtt_obs_p90`) next to the true one. Fixed policies ignore it; `best_single_static` uses its selection for the `dynamic` condition.
+
+## 4. Per-policy reporting
+
+New summary columns (all additive, from `<episode>/resources.json` and the tegra copy): `uplink_bytes_remote` (framed request bytes sent to edge/cloud placements, infer calls only), `edge_gpu_s` / `cloud_gpu_s` (sum of server-reported per-request processing time, i.e. server busy time of the A6000 for this policy, not GPU kernel time; resident idle servers are not charged), `orin_busy_s`, `lan_bytes_orin`, `orin_energy_j` (integral of the three Orin rails above the 9.61 W idle of results/summaries/orin_idle_power.csv over the episode window, 1 s buckets from `server.tegra`, read-only fetched after the Orin service stops; only for policies that used the Orin), `orin_mean_w`, and the phase scores of section 2. `runners/sd/sweep_report.py <sweep_dir> [--reuse DIR] [--fig out.png]` prints k/n with the Wilson 95% interval per policy x network x reveal gap, min gap / TTC, impact speed, EMERGENCY deadline-miss rate, switch cost, and the extra columns when the data has them; the figure has one panel per network.
+
+## 5. Run commands (screen, pick, sweep)
+
+All from the repo root with `PY=~/miniconda3/envs/claspr-core/bin/python`; live runs hold the A6000 through the scheduler and the Orin lock per episode.
+
+    # 0. smoke test, 1 rep, 6 episodes (conflict_v1, dynamic + wifi, arbiter / always_device / always_edge), ONE command:
+    bash runners/sd/smoke_final.sh
+    # 1. screen (about 21 episodes with the 7 required choices; add --with-optional once the gdino_tiny / yolo11n services exist):
+    $PY -u -m runners.sd.screen --live --scene conflict_v1 --label screen --framing jpeg --trigger time_window_rate --prio 1
+    #    -> results/SD/screen_best_single.json (the pick), results/SD/screen_<time>/summary.csv
+    # 2. final sweep (6 policies x reveal gaps 45/50/55/60 x wifi/5g/dynamic x 5 reps = 360 episodes), resumable with --resume DIR:
+    $PY -u -m runners.sd.run_sweep --live --scene conflict_v1 --label final --framing jpeg --trigger time_window_rate \
+        --nets wifi,5g,dynamic --policies arbiter,arbiter_v0,always_edge,always_device,static_phase,best_single_static --reps 5 --prio 1 \
+        --stop-at "YYYY-MM-DD HH:MM"
+    # 3. report:
+    $PY -m runners.sd.sweep_report results/SD/final_<time> --fig results/summaries/sd_final.png > results/summaries/sd_final_table.md
+
+ETA: tonight's realised pace was 1.3 to 1.7 min per episode with the scheduler (about 100 s including the Orin service start/stop and the CARLA reset). Screen 21 x 1.5 = about 0.5 h (about 0.75 h with the optional choices); smoke 6 x 1.7 = about 10 min plus the CARLA start; final sweep 360 x 1.5 min = about 9 h (10 h at 1.7 min); the dynamic condition adds nothing per episode. To fit a shorter window drop reveal gaps or reps (`--gaps 50,60 --reps 3` = 108 episodes = 2.7 h).
+
+Not verified until the smoke test: bicycle spawn and detection ranges in CARLA, the tegra fetch path (`current_run` file on the Orin), the cloud placement port reuse, the gdino_tiny edge server environment, and the real effect of the follow-perception staleness on the FOLLOW score.
