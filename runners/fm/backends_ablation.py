@@ -31,10 +31,11 @@ from runners.fm.backends import (Backend, DECISION_PROMPT, GROUNDING_PROMPT, SB_
 # vertical margin so a lead object that moves laterally or a nearer object still falls inside).
 ROI_ROAD = (200, 85, 600, 285)
 
+# v2: no "output [] if none" clause (it made Qwen answer [] for visible cars, see QwenVLBackend note); v1 results kept in stale_prompt_v1/
 COMPACT_PROMPT = ("Output only the bounding box of the closest car, truck, motorcycle, bicycle or person ahead as "
-                  "[x1,y1,x2,y2] in pixels. Output [] if there is none.")
+                  "[x1,y1,x2,y2] in pixels.")
 COMPACT_PROMPT_REL = ("Output only the bounding box of the closest car, truck, motorcycle, bicycle or person ahead as "
-                      "[x1,y1,x2,y2] with coordinates scaled to 0-1000. Output [] if there is none.")
+                      "[x1,y1,x2,y2] with coordinates scaled to 0-1000.")
 FULL_PROMPT_REL = ("Locate every car, truck, motorcycle, bicycle and person in the image, output bbox coordinates "
                    "in JSON format with coordinates scaled to 0-1000.")
 DEV = os.environ.get("ABL_DEVICE", "cuda")
