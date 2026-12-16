@@ -3,8 +3,8 @@
 label: friday_cond
 scene: classic                 # classic = the reveal-gap scene of the gap list below; conflict_v1 = phase-conflict scene (see docs/sd_final_sweep.md section 6)
 gaps: "48,50,52,55"
-nets: "edge_contention,fog"      # only the new condition schedules (docs/sd_final_sweep.md section 7); 2 nets x 4 gaps x 5 policies = 40 cells per rep
-policies: "arbiter_emp,arbiter,always_edge,always_device,best_single_static"
+nets: "edge_contention,fog"      # only the new condition schedules (docs/sd_final_sweep.md section 8); 2 nets x 4 gaps x 7 policies = 56 cells per rep
+policies: "arbiter_emp,arbiter,always_edge,always_device,best_single_static,oracle,rule_filled"
 reps: 10
 framing: jpeg
 trigger: time_window_rate
