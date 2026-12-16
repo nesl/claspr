@@ -102,9 +102,6 @@ def main():
     print(len(D), "rows")
 
 
-if __name__ == "__main__":
-    main()
-
 
 def md_tables(D):
     """Compact markdown per mode (key columns only; full columns in vlm_ablation.csv)."""
@@ -125,3 +122,7 @@ def md_tables(D):
             cols = base + [c for c in keys[m]]
             out.append("\n### %s, tier %s\n\n" % (m, tier) + d[cols].to_markdown(index=False, floatfmt=".2f") + "\n")
     return "".join(out)
+
+
+if __name__ == "__main__":
+    main()
