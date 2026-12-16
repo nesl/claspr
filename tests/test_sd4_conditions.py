@@ -182,4 +182,4 @@ def test_cond_preset_keys_and_plan():
     pre = yaml.safe_load(open(os.path.join(ROOT, "configs", "sd_final_friday_cond.yaml")))
     assert set(pre["nets"].split(",")) == set(C.NAMES)
     ep = plan(pre["policies"].split(","), [48.0, 50.0], pre["nets"].split(","), 1, reuse=False)
-    assert len(ep) == 5 * 2 * 2 and len({e[2] for e in ep}) == 2
+    assert len(ep) == len(pre["policies"].split(",")) * 2 * 2 and len({e[2] for e in ep}) == 2
