@@ -82,6 +82,7 @@ def main(argv=None):
     ap.add_argument("--stop-at", default=None, help="no new episode after this local time, 'YYYY-MM-DD HH:MM'")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--max-episodes", type=int, default=10 ** 6)
+    ap.add_argument("--screen-reps", type=int, default=None, help="screen: reps per choice x network (default SD.yaml screen.reps)")
     ap.add_argument("--preset", default=None, help="YAML file of option defaults (configs/sd_final_friday.yaml); command-line flags override it")
     a = ap.parse_args(argv)
     if a.preset:
@@ -100,6 +101,8 @@ def main(argv=None):
         a.policies = ",".join("fixed:%s@%s" % c for c in choice_list(load_cfg(), a.with_optional))
         a.nets, a.gaps, a.reps, a.no_reuse = ",".join(sc["nets"]), str(sc["reveal_gap_m"]), sc["reps"], True
         a.extra_infra = True
+        if a.screen_reps:
+            a.reps = a.screen_reps
     if "best_single_static" in a.policies and not a.screen:
         sj = os.path.join(ROOT, load_cfg()["screen"]["json"])
         if not os.path.exists(sj):
