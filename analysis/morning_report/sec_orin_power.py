@@ -61,8 +61,11 @@ def build(sd_path_rows=None):
     if sd_path_rows is None:
         sd_path_rows = sd_rows()
     rs, path = sd_path_rows
-    agg = {}
+    agg, seen = {}, set()
     for r in rs:
+        if (r.get("batch"), r.get("episode")) in seen:
+            continue
+        seen.add((r.get("batch"), r.get("episode")))
         n = C.num(r.get("n_samples"))
         tot = [C.num(r.get(k)) for k in ("VIN_SYS_5V0_mW_mean", "VDD_GPU_SOC_mW_mean", "VDD_CPU_CV_mW_mean")]
         if not n or any(t is None for t in tot):
