@@ -58,6 +58,7 @@ def test_planner_cpu_tiny_random_weights(monkeypatch):
     import os
     import pytest
     torch = pytest.importorskip("torch")
+    pytest.importorskip("einops")
     if not os.path.isdir(ep.DEFAULT_REPO):
         pytest.skip("Epona repo not installed")
     monkeypatch.setattr(torch.Tensor, "cuda", lambda self, *a, **k: self)
