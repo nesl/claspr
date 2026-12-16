@@ -123,13 +123,15 @@ def build_rate5(reps=5):
     """YOLO-World and Grounding DINO tiny, the FM scenes x edge/wifi/5g, 5 reps under the default (rate-aware) trigger; label rate.
     Earlier 3-rep fixed-window (dnn_era) runs keep label fm1."""
     runs = []
-    for rep in range(1, reps + 1):
-        for speed, obst in FM_SCEN:
-            for model in FM_RUNGS[:2]:
-                for name, tier, net in FM_PLACEMENTS:
-                    runs.append({"speed": speed, "obstacle": obst, "rep": rep, "seed": 1000 + rep, "config": name, "tier": tier,
-                                 "model": model, "network": net, "pad": False, "save_frames": False, "label": "rate",
-                                 "timeout_s": 150})
+    # paper-core cells first (40 mph car, 20 mph person: all reps), then the other scenes; rep-major inside each group
+    for group in (FM_SCEN[:2], FM_SCEN[2:]):
+        for rep in range(1, reps + 1):
+            for speed, obst in group:
+                for model in FM_RUNGS[:2]:
+                    for name, tier, net in FM_PLACEMENTS:
+                        runs.append({"speed": speed, "obstacle": obst, "rep": rep, "seed": 1000 + rep, "config": name, "tier": tier,
+                                     "model": model, "network": net, "pad": False, "save_frames": False, "label": "rate",
+                                     "timeout_s": 150})
     return runs
 
 
