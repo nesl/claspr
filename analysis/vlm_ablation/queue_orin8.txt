@@ -1,0 +1,6 @@
+# final extras
+qwen3vl_2b|sb_decision|480000|road|bf16
+florence2_large|compact|480000|road2x|bf16
+florence2_large|compact|480000|road|bf16
+florence2_base|compact|480000|road2x|bf16
+smolvlm_500m|sb_decision|480000|road2x|bf16
