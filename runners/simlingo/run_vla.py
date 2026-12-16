@@ -97,8 +97,7 @@ def main(argv=None):
                 remote_run_dir = subprocess.check_output(["ssh", host, "cat", path + "/current_run"], text=True).strip()
             else:                               # local persistent server: state dir on this host
                 remote_run_dir = open(os.path.join(a.remote_logs, "current_run")).read().strip()
-        if not wait_port(a.server_host, a.server_port, 30):
-            raise SystemExit("no server at %s:%d" % (a.server_host, a.server_port))
+        # no connect probe here: a persistent server counts every connection as a run (the probe would consume the run directory)
     else:
         env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(a.model_gpu), PYTHONPATH=ROOT)
         py = os.environ.get("SL_PY", os.path.expanduser("~/miniconda3/envs/claspr-simlingo/bin/python"))
