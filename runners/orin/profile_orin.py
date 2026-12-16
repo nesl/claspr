@@ -67,6 +67,8 @@ _orig = B.make_backend
 
 
 def make_backend(name, **kw):
+    if name in B.ABLATION_RUNGS:
+        return _orig(name, **kw)
     for kind in ("trt", "pt16", "pt32"):
         if name.endswith("_" + kind):
             return YoloVariant(name, name[:-len(kind) - 1], kind)

@@ -318,6 +318,13 @@ class QwenVLBackend(Backend):
         return dets, tim
 
 
+# named rungs from the VLM ablation (results/summaries/vlm_ablation.md): name -> (model, fmt, max_pixels, roi, precision)
+ABLATION_RUNGS = {
+    "qwen3vl2b_decision_roi": ("qwen3vl_2b", "sb_decision", 480000, "road2x", "bf16"),
+    "florence2_base_roi": ("florence2_base", "compact", 480000, "road2x", "bf16"),
+}
+
+
 def make_backend(name, **kw):
     n = name.lower()
     if n in ("yolo11m", "yolo11x"):
@@ -332,6 +339,14 @@ def make_backend(name, **kw):
         return GroundingDinoBackend()
     if n == "gdino_base":
         return GroundingDinoBackend("IDEA-Research/grounding-dino-base", "gdino_base")
+    if n in ABLATION_RUNGS:
+        # VLM-ablation variants (runners/fm/backends_ablation.py): same detect() interface; decision = synthetic
+        # full-frame box on 'yes', grounding = boxes in full-frame coordinates (ROI crop mapped back)
+        from runners.fm.backends_ablation import make_ablation_backend
+        model, fmt, px, roi, quant = ABLATION_RUNGS[n]
+        be = make_ablation_backend(model, fmt, px, roi, quant)
+        be.name = n
+        return be
     if n.startswith("qwen"):
         # qwen3b_grounding, qwen7b_decision
         size = "7B" if "7b" in n else "3B"
