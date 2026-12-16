@@ -50,6 +50,8 @@ class Predictor:
         from omegaconf import OmegaConf
         from transformers import AutoProcessor
         self.torch, self.text, self.device = torch, text, torch.device(device)
+        if self.device.type != "cuda":              # the patched clone's timers call torch.cuda.synchronize(): no-op for CPU tests
+            torch.cuda.synchronize = lambda *a, **k: None
         self.cfg = OmegaConf.load(hydra_cfg)
         self.cfg.model.vision_model.use_global_img = self.cfg.data_module.use_global_img
         proc = AutoProcessor.from_pretrained(self.cfg.model.vision_model.variant, trust_remote_code=True)
@@ -187,14 +189,18 @@ class Predictor:
             prompt=lang, prompt_inference=lang)
         return di, ntok
 
+    def _sync(self):
+        if self.device.type == "cuda":
+            self.torch.cuda.synchronize()
+
     def predict(self, rgb, speed, tp):
         torch = self.torch
         t0 = time.perf_counter()
         di, ntok = self.preprocess(rgb, speed, tp)
-        torch.cuda.synchronize(); t1 = time.perf_counter()
+        self._sync(); t1 = time.perf_counter()
         with torch.inference_mode():
             speed_wps, route, language = self.model(di)
-        torch.cuda.synchronize(); t2 = time.perf_counter()
+        self._sync(); t2 = time.perf_counter()
         st = getattr(self.model, "stage", {}) or {}
         return {"route": route[0].float().cpu().numpy(), "speed_wps": speed_wps[0].float().cpu().numpy(),
                 "language": language if self.text else None,
@@ -278,6 +284,8 @@ def main(argv=None):
     ap.add_argument("--persistent", action="store_true")
     ap.add_argument("--device", default="cuda")
     a = ap.parse_args(argv)
+    a.out_dir = os.path.abspath(a.out_dir)          # Predictor chdirs into the SimLingo clone
+    a.ready_file = os.path.abspath(a.ready_file) if a.ready_file else None
     pred = Predictor(a.sl_dir, a.ckpt, a.hydra_cfg, a.text, not a.no_merge, not a.no_sdpa, a.compile, a.warmup, a.device)
     serve(pred, a)
 

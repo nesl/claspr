@@ -51,7 +51,7 @@ def main(argv=None):
     ap.add_argument("--server-host", default="127.0.0.1")
     ap.add_argument("--server-port", type=int, default=10650)
     ap.add_argument("--no-spawn", action="store_true", help="server already running at --server-host/--server-port")
-    ap.add_argument("--remote-logs", default="", help="HOST:DIR of the remote server state dir (current_run file) to fetch server logs")
+    ap.add_argument("--remote-logs", default="", help="HOST:DIR (or a local DIR) of a persistent server state dir (current_run file) to fetch the server logs of this run")
     ap.add_argument("--model-gpu", type=int, default=1)
     ap.add_argument("--text", action="store_true")
     ap.add_argument("--compile", default="vit+layers", choices=["vit+layers", "none"])
@@ -91,8 +91,11 @@ def main(argv=None):
     remote_run_dir = None
     if a.no_spawn or a.placement in ("orin", "thor"):
         if a.remote_logs:
-            host, _, path = a.remote_logs.partition(":")
-            remote_run_dir = subprocess.check_output(["ssh", host, "cat", path + "/current_run"], text=True).strip()
+            host, sep, path = a.remote_logs.partition(":")
+            if sep:
+                remote_run_dir = subprocess.check_output(["ssh", host, "cat", path + "/current_run"], text=True).strip()
+            else:                               # local persistent server: state dir on this host
+                remote_run_dir = open(os.path.join(a.remote_logs, "current_run")).read().strip()
         if not wait_port(a.server_host, a.server_port, 30):
             raise SystemExit("no server at %s:%d" % (a.server_host, a.server_port))
     else:
@@ -132,8 +135,8 @@ def main(argv=None):
                 srv.kill()
         elif remote_run_dir:
             time.sleep(2.0)
-            host = a.remote_logs.partition(":")[0]
-            subprocess.call(["rsync", "-a", "%s:%s/" % (host, remote_run_dir), out + "/"])
+            host, sep, _ = a.remote_logs.partition(":")
+            subprocess.call(["rsync", "-a", ("%s:%s/" % (host, remote_run_dir)) if sep else (remote_run_dir + "/"), out + "/"])
 
     srv_meta = {}
     try:

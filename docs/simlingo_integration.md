@@ -437,3 +437,69 @@ Reading:
   variant with plans 0.12 s old scores DS 100 in three of three reps. For the CoT ablation the cost is
   therefore (a) 11x model latency and (b) loss of closed-loop performance in a deployment-like world.
   One run per cell; the accuracy side of the commentary question on other routes is not tested here.
+
+## 17. VLA track: SimLingo as an end-to-end agent in CLASPR (implementation)
+
+Here SimLingo is not a detector: the model drives. Placement is only where the model server runs.
+
+```
+CARLA camera 1024x512 (fov 110, at x=-1.5 z=2.0, no pitch, 20 Hz)       runners/simlingo/client_vla.py
+  -> latest_only sender thread (JPEG q90, framing protocol, DelayedPipe for wifi/5g)  ---->  runners/simlingo/server.py
+        {frame_id, timestamp, rgb_frame, speed m/s, target_points 2x2 ego frame}              (edge A6000 | real Orin | cloud = A6000 + delay line)
+  <- {route 20x2, speed_wps 20x2 (0.25 s apart), timings}   <-----------------------------   action-only fast build (or --text)
+  control loop 20 Hz: vla_core.Controller (= control_pid of the agent) on the NEWEST plan with the CURRENT speed
+```
+
+Files: `runners/simlingo/server.py` (model server), `client_vla.py` (VLALink = persistent sender and listener threads, no thread per plan;
+`VLASBClient` subclasses `runners.client.SBClient` and reuses its scene, collision sensor, footprint test and bumper gap unchanged;
+`VLASCClient` for SC_stress), `vla_core.py` (controller, route targets, prompt, metrics; CPU testable), `run_vla.py` (one run),
+`orin_server.sh` (server on the Orin), `smoke_client.py`, `analysis/run_vla_matrix.py` (resumable matrix), tests `tests/test_vla.py`,
+`tests/test_vla_prep_cpu.py`. Tier entries `device_orin_simlingo` (172.17.13.100:10650, torch 2.11 venv, merged LoRA + sdpa, no compile) and the
+placeholder `device_thor_simlingo` (port 10609 as the Thor service) are in `configs/tiers.yaml`.
+
+### Server
+Same build as section 16: `SL_LANG=0 SL_COT=0` (no text decode, action prompt), merged LoRA, SDPA, layer-wise `torch.compile` of the vision tower and
+every decoder layer (`--compile none` on the Orin), 8 warm-up calls before the ready file, one persistent thread does every call. `--text` is the
+commentary ablation (CoT prompt "What should the ego do next?" and text decode, same fast build). Preprocessing follows
+`team_code/agent_simlingo.py` exactly: JPEG round trip, crop of the bottom 4.8/16 rows (512 -> 359), InternVL dynamic tiling (max 2 tiles, 448x448), prompt
+`Current speed: {v:.1f} m/s. Target waypoint: <TARGET_POINT><TARGET_POINT>. Predict the waypoints.`. Verified on CPU against the saved real inputs
+(`tests/test_vla_prep_cpu.py`): token ids equal the dumps' `phrase_ids`, image tensor shape equal, intrinsics equal (the agent computes them from the
+448x448 tile size). Per frame the server logs `server_frames.csv` (same columns as the detector servers, plus prep_ms, model_ms, embed_ms, head_ms,
+n_tokens); the reply carries the plan and the timings. `--persistent` keeps the model loaded and writes one `run_NNNN` directory per connection.
+
+### Route and command input (decision)
+SimLingo takes a route as two ego-frame target points in the prompt. The model has NO target-speed input: it chooses the speed itself (speed waypoints),
+so the SB "40/60 mph" and the SC_stress leader profile are not commands to it. Route points come from the CARLA map: the lane-following chain
+`waypoint.next(1.0)` from the ego spawn (straightest option at junctions, the same rule as the profile leader), 500 m, 1 m apart. For every captured frame
+the client takes the point 30 m ahead along this route and the point 40 m ahead (targets in the saved real dumps range from 9 to 55 m; both distances are
+parameters `--target-dist`, logged in `run_meta.json`) and converts them to the ego frame at the capture pose (`inverse_conversion_2d`, CARLA yaw).
+The command is always "follow the road". In SC_stress the route is the leader's lane; in SB it is the lane towards the static car (the obstacle is ON the
+route, so any avoidance is the model's own).
+
+### Speed start (SB) and the camera
+SB keeps the Ch3 start: PID launch from rest, speed forced once at y < 90 (40 or 60 mph); from then on only SimLingo's plans actuate (plans captured
+before the force are ignored; until the first newer plan arrives the launch PID holds). The camera is NOT the SB camera (800x600 fov 60 at x=2.5): the
+client uses SimLingo's own training camera (1024x512, fov 110, at (-1.5, 0, 2.0), pitch 0) for both scenarios, the same 20 Hz as the leaderboard agent.
+
+### Control, plan age and "first brake"
+`control_pid` is ported unchanged (speed PID 1.75/1.0/2.0, lateral lookahead controller, desired speed from speed waypoints 2 and 4, `brake` is a flag
+set when desired < 0.4 m/s or speed/desired > 1.1, stuck/creep rule). It runs every 50 ms on the newest plan with the current speed; the plan itself is not
+re-projected, so a stale plan steers as it was computed (that is the deployment effect being measured). Per control tick `ticks.csv` (kept as
+`ticks_raw.csv` for SB after postprocess) logs `plan_fid`, `plan_age_ms` (actuation wall time minus capture wall time of the frame the plan came from),
+`desired_speed`, `ctrl_source`. `frames.csv` has per frame capture/send/recv/deliver wall times, rtt, server and model times, network delays and the plan age
+at first use. Rate-aware or other triggers are not used. SB "first brake" = start of the first contiguous interval of at least 0.3 s with brake=1 after the speed
+force (SimLingo's brake is full-force and also fires on a 10 % overspeed, so single frames are not counted); it is written as `brake_received` with the
+along-route distance by the unchanged `analysis/postprocess.py` (`brake_received_distance_m`, `stop_distance_m`, `collided`, `min_bumper_gap_m`,
+`stop_in_unsafe_zone`, e2e and frame-age columns), plus `plan_age_ms_p50/p90/p99/max`, `braked_by_itself`.
+
+### SC_stress
+Town01, ProfileLeader of `configs/scenarios/SC_stress.yaml` unchanged (dt 0.05 for the 20 Hz tick), synchronous world paced at 20 Hz wall clock, 20 settle ticks
+then the profile starts; the ego starts braked and SimLingo drives. Run length `max_sim_s` 42. Metrics as in `analysis/sc2_postprocess.py`: gap error against
+the headway law `d0 15 m + 1.5 s * v_ego` (RMS), minimum bumper gap, collision (gap < 0 or collision sensor with the leader), minimum TTC (closing speed > 0.1);
+written to `summary.json` with the plan-age statistics. SimLingo does not know the headway law, so the gap RMS is a similarity measure to the other
+controllers, not a tracking objective.
+
+### Placements
+edge = server on the A6000 (CUDA_VISIBLE_DEVICES=1) without delay; cloud = the same server behind the delay line (`configs/network.yaml` wifi or 5g, RTT/2 per
+direction, as in the SB cloud rungs); Orin = `orin_server.sh start` on 172.17.13.100 (port 10650, `~/claspr/state/simlingo`, tmpfs inputs of `runners/orin`),
+JPEG over the LAN; Thor = same script when a Thor exists (tier placeholder). SD arbiter rung: only a profile row (`simlingo_action`: 34.7 ms A6000, 151 ms Orin).
