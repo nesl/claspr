@@ -1,0 +1,8 @@
+# last extras (time permitting)
+qwen25vl_7b|compact|480000|road|awq
+qwen3vl_2b|compact|480000|road|bf16
+qwen25vl_3b|sb_decision|240000|road2x|awq
+qwen25vl_7b|sb_decision|480000|road|awq
+qwen3vl_2b|sb_decision|240000|none|bf16
+qwen3vl_2b|compact|240000|none|bf16
+qwen3vl_2b|compact|120000|none|bf16
