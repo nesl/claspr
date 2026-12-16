@@ -4,6 +4,8 @@
 #   svc.sh stop <model> ; svc.sh status
 # State and logs: ~/claspr/state/<model>/ (current_run, ready, run_NNNN/, svc.log, svc.pid). A supervisor loop restarts the service if it crashes.
 source $HOME/claspr/env.sh
+# VLM ablation rungs (qwen3vl2b_decision_roi, florence2_base_roi): weights/pylibs of ~/claspr_vlm, code from ~/claspr/repo
+case "$2" in qwen3vl2b_*|florence2_*) source $HOME/claspr_vlm/env.sh; export PYTHONPATH=$HOME/claspr/repo:$HOME/claspr_vlm/pylibs:$HOME/claspr/pylibs:/usr/lib/python3.10/dist-packages;; esac
 cmd=$1; model=$2; port=$3; shift 3 2>/dev/null
 S=$HOME/claspr/state/$model
 case $cmd in
