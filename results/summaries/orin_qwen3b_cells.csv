@@ -1,0 +1,8 @@
+cell,condition,n,braked,collided,first_trigger_m,brake_rx_m,stop_m,min_gap_m,phantom,W_at_fire_s,e2e_p50_ms,server_total_p50_ms,n_processed
+20mph_person_none,rate-aware,5,0,4,,,,-22.45,0.00,,515.49,524.81,59.00
+30mph_person_none,rate-aware,5,0,4,,,,-22.55,0.00,,512.87,524.22,39.40
+40mph_car_5g,rate-aware,5,2,3,48.03,27.08,9.44,2.12,0.00,0.92,575.76,529.23,151.40
+40mph_car_none,dnn_era (W=0.5 s),5,1,4,47.70,29.21,12.13,-28.14,0.00,0.50,530.17,529.09,169.60
+40mph_car_none,rate-aware,5,2,4,43.92,32.92,24.36,-5.76,0.00,0.71,575.89,525.92,179.60
+40mph_car_wifi,rate-aware,5,2,3,55.51,35.33,17.73,-5.27,0.00,0.73,557.56,528.34,157.80
+60mph_car_none,rate-aware,5,3,5,51.63,22.65,3.57,-6.93,0.00,0.67,527.98,525.98,117.20

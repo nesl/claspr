@@ -35,3 +35,9 @@ The Ch3 72 ms Orin samples are not reproduced by a TRT FP16 engine (about 18 ms 
 * YOLO11n TRT detections match flash on 88 % of boxes, YOLO11m TRT 96 % (FP16, static letterbox); torch and YOLO-World match 99 to 100 %.
 * Not done: SimLingo closed-loop on the Orin, torch.compile on the Orin, jetson-containers images, TensorRT for YOLO-World / other rungs, Qwen quantisation (AWQ/GGUF) runs.
 * Phantom-brake metric: not computed by me (run dirs contain the standard files, including frames for the 40 mph car none cell with --save-frames in results/real_screen/frames).
+
+## Night addendum (12-15/16)
+
+- Idle baseline (10 min, 1 s): 9.61 W rail sum; active power per rung in orin_idle_power.md.
+- Class A device tier (yolo11n and yolo11m TRT FP16 built on the Orin at 480x640, JPEG over the real link, 5 reps each, label eq): columns device_yolo11n / device_yolo11m in class_a_results.md. YOLO11n first detection 36.9 m vs 54-57 m for cloud/edge (recall problem at range); YOLO11m 44.8 m.
+- Qwen2.5-VL-3B decision cells on the real Orin (5 reps, rate-aware default trigger and the dnn_era 40 mph car cell): orin_qwen3b_cells.md. With about 525 ms per frame the brake fires in 2/5 (car 40 mph), 3/5 (car 60 mph), 0/5 (person 20/30 mph) runs; collisions 3-5/5 in every cell.

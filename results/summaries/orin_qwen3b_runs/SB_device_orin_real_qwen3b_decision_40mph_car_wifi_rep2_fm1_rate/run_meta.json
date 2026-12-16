@@ -1,0 +1,228 @@
+{
+ "run_id": "SB_device_orin_real_qwen3b_decision_40mph_car_wifi_rep2_fm1_rate",
+ "scenario": "SB",
+ "tier": "device_orin_real",
+ "network": "wifi",
+ "model": "qwen3b_decision",
+ "rep": 2,
+ "seed": 1002,
+ "speed_mph": 40.0,
+ "vehicle": "audi.tt",
+ "obstacle": "car",
+ "send_policy": "latest_only",
+ "camera_fps": 10.0,
+ "warmup_calls": 10,
+ "trigger": "time_window_rate",
+ "trigger_name": "time_window_rate",
+ "trigger_k": 2,
+ "trigger_window_s": 0.5,
+ "trigger_frame_time": "capture_wall",
+ "framing": "jpeg",
+ "emulated": false,
+ "emulation": null,
+ "server": "runners.fm.server",
+ "server_python": "/home/pragya/miniconda3/envs/claspr-vlm/bin/python",
+ "pad_file": null,
+ "trace": "/home/pragya/claspr-wt/orin/configs/network/traces/wifi.txt",
+ "trace_start_index": 17070,
+ "trace_md5": "61cbb14154feeb1f9ef93b9eaebe893d",
+ "trace_len": 31737,
+ "delay_split": "RTT/2 per direction",
+ "frames_dir": "/home/pragya/claspr-wt/orin/results/orin_qwen/frames/SB_device_orin_real_qwen3b_decision_40mph_car_wifi_rep2_fm1_rate",
+ "git": {
+  "hash": "91d9827e9fd5e78529a817292eeb5aac15e1e983",
+  "dirty": false
+ },
+ "end_reason": "stopped",
+ "carla": {
+  "image": "carlasim/carla:0.9.15",
+  "port": 2500,
+  "flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",
+  "settings": "WorldSettings(synchronous_mode=False,no_rendering_mode=False,fixed_delta_seconds=9.13961e+42,substepping=True,max_substep_delta_time=0.01,max_substeps=10,max_culling_distance=0,deterministic_ragdolls=True)"
+ },
+ "gpus": {
+  "carla": "device=0 (RTX 3090 Ti)",
+  "model": "index 1 (RTX A6000)"
+ },
+ "host": "nesl-Z790-CLASSIFIED",
+ "python": "3.8.20",
+ "scenario_config": {
+  "name": "SB",
+  "description": "Ego approaches a static obstacle; model server detects and returns a brake command.",
+  "carla": {
+   "map": "Town05",
+   "weather": {
+    "cloudiness": 0,
+    "precipitation": 0,
+    "wind": 0,
+    "sun_altitude": 75,
+    "sun_azimuth": 0
+   }
+  },
+  "timing": "async",
+  "ego": {
+   "blueprint": "audi.tt",
+   "spawn": {
+    "x": -122.958664,
+    "y_from": "100.0 + bbox.extent.x",
+    "z": 0.6,
+    "yaw": -90
+   },
+   "speed_force": {
+    "when_y_below": 90.0,
+    "speed_mph": [
+     20,
+     40,
+     60
+    ]
+   },
+   "throttle_pid": {
+    "kp": 0.6,
+    "deadband_mps": 1.0,
+    "deadband_throttle": 0.4
+   }
+  },
+  "obstacle": {
+   "car": "vehicle.tesla.model3",
+   "person": "walker.pedestrian.0001",
+   "bike": "vehicle.kawasaki.ninja",
+   "spawn": {
+    "x": -122.235184,
+    "y": -122.393723,
+    "z": 0.1,
+    "yaw": 0
+   },
+   "physics": false
+  },
+  "camera": {
+   "type": "rgb",
+   "width": 800,
+   "height": 600,
+   "fov": 60,
+   "fps": 10,
+   "pose": {
+    "x": 2.5,
+    "y": 0.0,
+    "z": 1.8,
+    "pitch": -10
+   }
+  },
+  "detector": {
+   "classes": [
+    "car",
+    "motorcycle",
+    "bicycle",
+    "person"
+   ],
+   "roi_center_x_px": [
+    300,
+    500
+   ],
+   "conf": 0.3,
+   "trigger": "time_window_rate",
+   "k": 2,
+   "window_s": 0.5,
+   "server_extra_delay_ms": 13,
+   "warmup_calls": 10
+  },
+  "client": {
+   "send_policy": "latest_only",
+   "framing": "jpeg"
+  },
+  "brake": {
+   "audi.tt": {
+    "target_decel": 7.0,
+    "max_decel": 7.3,
+    "kp": 0.2,
+    "max_ramp": 0.05
+   },
+   "carlamotors.carlacola": {
+    "target_decel": 3.0,
+    "max_decel": 3.0,
+    "kp": 0.45,
+    "max_ramp": 0.15
+   },
+   "kawasaki.ninja": {
+    "target_decel": 6.0,
+    "max_decel": 6.0,
+    "kp": 0.2,
+    "max_ramp": 0.05
+   }
+  },
+  "stop_speed_mps": 0.1,
+  "frame_queue": 10,
+  "video_every_n_frames": 5,
+  "e0_cross_check": {
+   "speed_mph": 40,
+   "obstacle": "car",
+   "roles": {
+    "cloud": {
+     "model": "yolo11x",
+     "format": "pt"
+    },
+    "device": {
+     "model": "yolo11m",
+     "format": "pt"
+    }
+   }
+  }
+ },
+ "tier_config": null,
+ "torch": "2.2.0+cu121",
+ "ultralytics": "8.3.253",
+ "orin": {
+  "board": "NVIDIA Jetson AGX Orin Developer Kit",
+  "l4t": "R36 rev 5.0 (nvidia-l4t-core 36.5.0), JetPack 6.x",
+  "cuda": "12.6",
+  "tensorrt": "10.3.0.30",
+  "torch": "2.11.0+cu126",
+  "ultralytics": "8.3.253",
+  "engine": null,
+  "model_server": "runners/orin/service.py (persistent), backend per meta.model; see docs/orin_bringup.md",
+  "power_mode": "NV Power Mode: MAXN 0",
+  "tegrastats_server_run": {
+   "gpu_temp_c": {
+    "mean": 56.34,
+    "max": 58.62
+   },
+   "cpu_temp_c": {
+    "mean": 56.68,
+    "max": 58.19
+   },
+   "tj_temp_c": {
+    "mean": 57.03,
+    "max": 58.62
+   },
+   "power_sum_mw": {
+    "mean": 46164.3,
+    "max": 50796.0
+   },
+   "vdd_gpu_soc_mw": {
+    "mean": 33807.48,
+    "max": 37696.0
+   },
+   "vdd_cpu_cv_mw": {
+    "mean": 3587.27,
+    "max": 3972.0
+   },
+   "gr3d_pct": {
+    "mean": 87.65,
+    "max": 99.0
+   },
+   "ram_mb": {
+    "mean": 30621.48,
+    "max": 30625.0
+   },
+   "n_samples": 63
+  },
+  "flash_orin_rtt_ms": {
+   "min": 0.653,
+   "avg": 0.724,
+   "max": 0.776,
+   "mdev": 0.038,
+   "n": 10
+  },
+  "network_note": "real flash<->Orin LAN RTT (above) is always present; the NetWaggle wifi/5g delays of the delay line (if --network is not none) are applied ON TOP of it",
+  "clock_offset_ms": -3.772400054931609
+ }
+}

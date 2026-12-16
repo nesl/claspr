@@ -1,0 +1,36 @@
+cell,condition,rep,braked,collided,first_trigger_m,brake_rx_m,stop_m,min_gap_m,impact_mps,phantom,W_at_fire_s,e2e_p50_ms,server_total_p50_ms,n_processed,end_reason
+20mph_person_none,rate-aware,1,0,1,,,,-22.322,7.982,,,523.236,524.856,61,passed_obstacle
+20mph_person_none,rate-aware,2,0,1,,,,-22.745,7.949,,,517.612,525.258,59,passed_obstacle
+20mph_person_none,rate-aware,3,0,1,,,,-22.381,8.024,,,512.866,524.834,58,passed_obstacle
+20mph_person_none,rate-aware,4,0,1,,,,-22.432,8.041,,,512.562,524.593,58,passed_obstacle
+20mph_person_none,rate-aware,5,0,0,,,,-22.369,,,,511.181,524.519,59,passed_obstacle
+30mph_person_none,rate-aware,1,0,1,,,,-22.441,12.410,,,512.062,525.122,39,passed_obstacle
+30mph_person_none,rate-aware,2,0,1,,,,-22.952,12.411,,,509.030,524.326,39,passed_obstacle
+30mph_person_none,rate-aware,3,0,1,,,,-22.418,12.424,,,510.189,524.266,39,passed_obstacle
+30mph_person_none,rate-aware,4,0,1,,,,-22.457,12.434,,,518.044,523.940,41,passed_obstacle
+30mph_person_none,rate-aware,5,0,0,,,,-22.494,,,,515.000,523.443,39,passed_obstacle
+40mph_car_5g,rate-aware,1,0,1,,,,-0.723,16.902,,,566.600,529.467,241,timeout
+40mph_car_5g,rate-aware,2,0,1,,,,-0.883,16.872,,,574.192,529.259,238,timeout
+40mph_car_5g,rate-aware,3,1,0,45.547,24.938,7.339,4.166,,0.000,0.959,567.864,529.694,21,stopped
+40mph_car_5g,rate-aware,4,0,1,,,,-0.329,16.894,,,569.784,529.385,236,timeout
+40mph_car_5g,rate-aware,5,1,0,50.504,29.221,11.547,8.373,,0.000,0.886,600.382,528.341,21,stopped
+40mph_car_none,dnn_era (W=0.5 s),1,0,1,,,,-23.562,16.902,,,514.161,526.634,41,passed_obstacle
+40mph_car_none,rate-aware,1,0,1,,,,-0.783,16.937,,,624.519,526.379,271,timeout
+40mph_car_none,dnn_era (W=0.5 s),2,1,0,47.698,29.210,12.132,8.960,,0.000,0.500,529.504,526.770,24,stopped
+40mph_car_none,rate-aware,2,1,0,61.516,42.233,25.110,21.937,,0.000,0.699,527.979,525.272,24,stopped
+40mph_car_none,dnn_era (W=0.5 s),3,0,1,,,,-113.656,16.886,,,510.370,529.319,261,timeout
+40mph_car_none,rate-aware,3,0,1,,,,-0.651,5.174,,,625.544,526.266,265,timeout
+40mph_car_none,dnn_era (W=0.5 s),4,0,1,,,,-0.758,16.865,,,543.397,530.169,265,timeout
+40mph_car_none,rate-aware,4,1,1,26.328,23.610,23.602,-33.410,16.881,0.000,0.722,527.364,525.764,67,stopped
+40mph_car_none,dnn_era (W=0.5 s),5,0,1,,,,-11.692,16.903,,,553.428,532.577,257,timeout
+40mph_car_none,rate-aware,5,0,1,,,,-15.895,16.908,,,574.056,525.918,271,timeout
+40mph_car_wifi,rate-aware,1,0,1,,,,-0.882,16.832,,,557.813,528.444,248,timeout
+40mph_car_wifi,rate-aware,2,1,0,51.592,31.349,13.684,10.508,,0.000,0.728,553.201,526.751,23,stopped
+40mph_car_wifi,rate-aware,3,0,1,,,,-0.774,16.869,,,564.009,528.435,249,timeout
+40mph_car_wifi,rate-aware,4,0,1,,,,-53.812,16.865,,,560.148,529.560,247,timeout
+40mph_car_wifi,rate-aware,5,1,0,59.423,39.301,21.783,18.609,,0.000,0.727,552.626,528.514,22,stopped
+60mph_car_none,rate-aware,1,1,1,50.166,21.111,3.787,-10.312,20.135,0.000,0.673,527.657,525.509,18,stopped
+60mph_car_none,rate-aware,2,0,1,,,,-22.625,25.819,,,540.564,526.779,265,timeout
+60mph_car_none,rate-aware,3,1,1,52.264,22.793,3.439,-0.479,19.380,0.000,0.699,527.938,525.222,18,stopped
+60mph_car_none,rate-aware,4,0,1,,,,-1.035,25.868,,,516.298,526.922,266,timeout
+60mph_car_none,rate-aware,5,1,1,52.447,24.051,3.480,-0.187,19.449,0.000,0.645,527.440,525.490,19,stopped
