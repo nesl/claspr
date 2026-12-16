@@ -24,15 +24,20 @@ def main():
         rgb = np.tile(np.linspace(60, 160, 1024, dtype=np.uint8)[None, :, None], (512, 1, 3))
     s = socket.create_connection((a.host, a.port))
     s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    ms, srv = [], []
     for i in range(a.n):
         t = time.time()
         send_msg(s, pack({"frame_id": i, "timestamp": t, "rgb_frame": rgb, "speed": a.speed,
                           "target_points": np.array([[30.0, 0.0], [40.0, 0.0]], np.float32)}, framing="jpeg"))
         r = unpack(recv_msg(s))
         r["route"], r["speed_wps"] = np.asarray(r["route"]), np.asarray(r["speed_wps"])
+        ms.append((time.time() - t) * 1000)
+        srv.append((r["server_processing_time"] * 1000, r["timings"].get("model_ms")))
         print(i, "rtt %.0f ms" % ((time.time() - t) * 1000), "route", r["route"].shape, "speed_wps", r["speed_wps"].shape,
               "server %.0f ms" % (r["server_processing_time"] * 1000), r["timings"], "route[0..2]", np.round(r["route"][:3].ravel(), 2),
               "speed_wps[0..2]", np.round(r["speed_wps"][:3].ravel(), 2))
+    if ms:
+        print("median rtt %.0f ms, server %.0f ms, model %.0f ms (n=%d)" % (np.median(ms), np.median([x[0] for x in srv]), np.median([x[1] for x in srv]), len(ms)))
     s.close()
 
 
