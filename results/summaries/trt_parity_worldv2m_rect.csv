@@ -1,0 +1,2 @@
+corr,count,engine,iou,matched,matched_ci95,model,n_frames,n_ref,n_trt,score_diff,verdict
+0.9991314286274136,0.995,$CLASPR_MODELS/rect/yolov8m-worldv2.engine,0.9959765642264382,0.99,0.969-1.000,yolov8m-worldv2,200,100,99,0.005084986939574733,PASS
