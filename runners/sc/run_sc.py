@@ -38,7 +38,7 @@ TICK_FIELDS = [
 
 FRAME_FIELDS = [
     "drop_injected",
-    "cam_arrival_ms", "cam_conv_ms", "orin_rtt_ms", "orin_infer_ms", "orin_decode_ms", "orin_server_ms", "orin_net_up_ms", "orin_net_down_ms",
+    "cam_arrival_ms", "cam_conv_ms", "orin_rtt_ms", "orin_infer_ms", "orin_decode_ms", "orin_server_ms",
     "encode_ms", "capture_to_encode_ms", "pickle_ms", "payload_kb", "decode_ms", "net_up_ms", "net_down_ms", "dev_recv_wall",
     "dev_reply_wall", "v_ref", "v_lead_est", "perceived_gap", "frame_id", "capture_sim_time", "capture_wall", "send_wall", "recv_wall", "apply_wall", "apply_tick", "pipeline_age_ms",
     "rtt_ms", "compress_ms", "infer_latency_ms", "infer_raw_ms", "pad_target_ms", "tracker_ms", "planner_ms",
@@ -507,7 +507,7 @@ class Run:
                    "pickle_ms": (send_wall - te0) * 1000 - encode_ms, "payload_kb": len(blob) / 1024.0,
                    "decode_ms": info.get("decode_ms"), "net_up_ms": info.get("net_up_ms"), "net_down_ms": info.get("net_down_ms"),
                    "dev_recv_wall": info.get("dev_recv_t"), "dev_reply_wall": info.get("dev_reply_t"),
-                   "orin_rtt_ms": info.get("orin_rtt_ms"), "orin_infer_ms": info.get("orin_infer_ms"), "orin_decode_ms": info.get("orin_decode_ms"), "orin_server_ms": info.get("orin_server_ms"), "orin_net_up_ms": info.get("orin_net_up_ms"), "orin_net_down_ms": info.get("orin_net_down_ms"), "drop_injected": info.get("drop_injected"),
+                   "orin_rtt_ms": info.get("orin_rtt_ms"), "orin_infer_ms": info.get("orin_infer_ms"), "orin_decode_ms": info.get("orin_decode_ms"), "orin_server_ms": info.get("orin_server_ms"), "drop_injected": info.get("drop_injected"),
                    "v_ref": info.get("v_ref"), "v_lead_est": info.get("v_lead_est"), "perceived_gap": info.get("perceived_gap"), "infer_latency_ms": info.get("infer_ms"),
                    "infer_raw_ms": info.get("infer_raw_ms"), "pad_target_ms": info.get("pad_target_ms"),
                    "tracker_ms": info.get("tracker_ms"), "planner_ms": info.get("planner_ms"),

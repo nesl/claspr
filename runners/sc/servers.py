@@ -90,7 +90,7 @@ def serve_device(a):
     orin = None
     if ploc == 'local' and a.orin_host:
         from runners.sc.pipeline import OrinDetector
-        orin = OrinDetector(a.orin_host, a.orin_port, trace, dlog, a.orin_save_dir, tuple(a.orin_drop) if a.orin_drop else None)   # network delay applies on the Orin leg for device perception
+        orin = OrinDetector(a.orin_host, a.orin_port, a.orin_save_dir, tuple(a.orin_drop) if a.orin_drop else None)
     perc = PerceptionStage(samples, random.Random(a.pad_seed), orin=orin) if ploc == 'local' else None
     ctrl = ControlStage() if cloc == 'local' else None
     cloud = None

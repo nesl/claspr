@@ -64,9 +64,9 @@ def decode_sensor(msg):
 class OrinDetector:
     """Remote YOLO11m TensorRT detector on the Orin (runners/sc/orin_det_server.py). Same obstacle logic as the Ch3
     ObjectDetector._run_yolo_model (label of the last box, coordinates of box 0), so only the detector backend differs.
-    Optional network delay (traced one-way, up before the send, down after the reply) is applied on this link."""
+    The device tier uses the real link to the Orin only: no emulated network delay is applied here."""
 
-    def __init__(self, host, port, trace=None, dlog=None, save_dir=None, drop=None):
+    def __init__(self, host, port, save_dir=None, drop=None):
         self.drop, self.t_first = drop, None   # drop = (start_s, duration_s) relative to the first frame: detections discarded (injection test)
         import socket
         self.save_dir = save_dir
@@ -74,18 +74,12 @@ class OrinDetector:
             os.makedirs(save_dir, exist_ok=True)
         self.sock = socket.create_connection((host, port), timeout=30)
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        self.trace, self.dlog, self.n, self._uid = trace, dlog, 0, 0
+        self.n, self._uid = 0, 0
         self.last = {}
 
     def get_obstacles(self, timestamp, frame, jpeg, sim_time=None):
         import struct
         from objects.objects import BoundingBox2D, Obstacle, VEHICLE_LABELS
-        up = down = 0.0
-        if self.trace is not None and self.trace.vals is not None:
-            up, i = self.trace.next("up")
-            if self.dlog:
-                self.dlog.write(self.n, "orin_up", time.time(), up, i)
-            time.sleep(up / 1000.0)
         if self.save_dir:
             open(os.path.join(self.save_dir, "%05d.jpg" % self.n), "wb").write(jpeg)
         t0 = time.time()
@@ -100,14 +94,9 @@ class OrinDetector:
             buf += self.sock.recv(min(1 << 20, n - len(buf)))
         rep = pickle.loads(buf)
         rtt = (time.time() - t0) * 1000
-        if self.trace is not None and self.trace.vals is not None:
-            down, i = self.trace.next("down")
-            if self.dlog:
-                self.dlog.write(self.n, "orin_down", time.time(), down, i)
-            time.sleep(down / 1000.0)
         self.n += 1
         self.last = {"orin_rtt_ms": rtt, "orin_infer_ms": rep["infer_ms"], "orin_decode_ms": rep["decode_ms"],
-                     "orin_server_ms": rep["orin_ms"], "orin_net_up_ms": up, "orin_net_down_ms": down}
+                     "orin_server_ms": rep["orin_ms"]}
         dets = rep["dets"]
         self.last['drop_injected'] = 0
         if self.drop and sim_time is not None:

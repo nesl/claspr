@@ -153,6 +153,11 @@ def sources(seq, mode, latency_file=None, trace=None, seed=0, overhead_ms=13.0):
     return up, svc, down
 
 
+def _pull(src, t):
+    """Next delay (s) from an iterator, or from a callable of the message time (a time-varying link)."""
+    return src(t) if callable(src) else next(src)
+
+
 def replay(seq, up, service, down, trigger=("time_window_rate", 2, 0.5), pickup_s=0.0, curve=None, send_lag_s=SEND_LAG_S):
     """Run the latest_only loop over the sequence. Returns a result dict (fired False when the frames run out).
     The client takes the newest captured frame when it is free and the frame leaves send_lag_s later (serialisation)."""
@@ -168,10 +173,11 @@ def replay(seq, up, service, down, trigger=("time_window_rate", 2, 0.5), pickup_
         send = max(free, t[j]) + send_lag_s
         last = j
         try:
-            u, s, dn = next(up), next(service), next(down)
+            u, s = _pull(up, send), next(service)
+            done = send + u + s
+            dn = _pull(down, done)
         except StopIteration:
             return {"fired": False, "n_requests": n}
-        done = send + u + s
         n += 1
         if tr.update(t[j], bool(seq["hit"][j]), j, now=done):
             break
