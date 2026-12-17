@@ -112,7 +112,7 @@ Stored Ch3 Class C files (`class_c_ch3_stored.csv`) hold actual and perceived di
 
 ## 5. Probes
 
-Dropped by user rule: no wifi (or any link) probe is run. The 11.478 and 0.526 Mbit/s fits come only from the recorded Ch3 probe logs (`rtt_log.csv`, `rtt_log_5G.csv`, 20480, 40960, 512000 B). The 5G fit is loose at 40 KB (+40%); this is reported as a limitation of the recorded data.
+Dropped by user rule: no wifi (or any link) probe is run. The 11.478 and 0.526 Mbit/s fits come only from the recorded Ch3 probe logs (`probe_logs/rtt_log.csv`, `rtt_log_5G.csv`, 20480, 40960, 512000 B). The 5G fit is loose at 40 KB (+40%); this is reported as a limitation of the recorded data.
 
 ## 6. Open questions, ranked
 
