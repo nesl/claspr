@@ -21,7 +21,7 @@ Status: code, CPU tests, smoke debugging and the matrix driver are done; the 3-r
 * Camera: SimLingo's own 1024x512, fov 110, at (-1.5, 0, 2.0), 20 Hz, for both scenarios (not the SB camera). Same preprocessing as the agent (verified on CPU).
 * SB: Ch3 launch and speed force at y < 90, then only SimLingo actuates. "First brake" = first contiguous brake of at least 0.3 s; postprocess unchanged.
 * SimLingo brakes by itself: no trigger, no rate-aware logic. Plan age at actuation is logged per control tick (`plan_age_ms`) and summarised (p50/p90/p99/max).
-* A6000 cells run at scheduler priority 5 (lead decision), Orin blocks take `/tmp/claspr_orin.lock` first; frames saved for rep 1 only; weights and envs on /mnt/ssd.
+* A6000 cells run at scheduler priority 5 (lead decision), Orin blocks take `/tmp/claspr_orin.lock` first; frames saved for rep 1 only; weights and envs on $CLASPR_SSD.
 * SD arbiter rung: profile row only (A6000 34.7 ms, Orin 151 ms); not added here.
 
 ## Smoke findings (SB edge, rep 1) and the changes they caused

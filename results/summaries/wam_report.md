@@ -8,11 +8,11 @@ The SimLingo side-by-side is NOT done (its open-loop interface is not in the rep
 
 | Item | Value |
 |---|---|
-| Repo | /mnt/ssd/claspr/epona/repo (Kevin-thu/Epona, commit 69b24c5, MIT) |
-| Env | /mnt/ssd/claspr/envs/claspr-epona, python 3.10, torch 2.1.0+cu121 (flash driver 550 / CUDA 12.4: works). Run with `PYTHONNOUSERSITE=1` |
+| Repo | $CLASPR_SSD/epona/repo (Kevin-thu/Epona, commit 69b24c5, MIT) |
+| Env | $CLASPR_SSD/envs/claspr-epona, python 3.10, torch 2.1.0+cu121 (flash driver 550 / CUDA 12.4: works). Run with `PYTHONNOUSERSITE=1` |
 | Weights | HF Kevin-thu/Epona (rev ebeed5a, not gated, MIT): epona_nuplan.pkl 5,183,675,556 B (sha256 49a3f228...), dcae_td_20000.pkl 1,324,577,898 B (sha256 aa3bda2d...); hashes equal the HF LFS hashes. Also available, not fetched: epona_nuplan+nusc.pkl, epona_nuplan+china.pkl (5.2 GB each) |
 | Parameters (as built) | STT 1.21 B, trajectory DiT 59 M, DC-AE 324 M (encoder 123 M); the 1.2 B image DiT is not loaded |
-| Disk | about 7 GB weights + env on /mnt/ssd; nothing new on / except pip temp |
+| Disk | about 7 GB weights + env on $CLASPR_SSD; nothing new on / except pip temp |
 
 Incident (logged in overnight_log): the first pip install in the new env saw the user site
 ~/.local (python3.10) and uninstalled torch 2.14.1, torchvision 0.29.2, triton 3.8.0 from there. I

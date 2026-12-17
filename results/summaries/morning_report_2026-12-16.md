@@ -57,7 +57,7 @@ What slipped: (1) the A6000 sat idle from about 01:16 to 05:45 because I did not
 - **D-024** (2026-12-15, active (refines D-022)): A6000 order after Qwen7B: 4 Epona, 5 VLA SimLingo (SB first, then SC_stress), 6 rate5 (paper-core cells first: 40 mph car, 20 mph person, all tiers), 7 VLM A6000 cells and everything else; enforced by the scheduler, not first come first served. _Why:_ User-approved night plan. _Evidence:_ a286ea7, 913484c; docs/internal/agent_rules_night2.md
 - **D-025** (2026-12-15, active): Epona GPU blocks run on the A6000 through the scheduler (priority 4), not on the 3090 Ti. _Why:_ The SD sweep held CARLA on the 3090 Ti all night; extra load there would perturb its timed camera latency. Deviates from the instruction to use the 3090 Ti when CARLA is idle. _Evidence:_ results/summaries/wam_report.md
 - **D-026** (2026-12-15, active): rate5 driver restarted on the updated priorities (it had been queued at priority 4 ahead of the VLA matrix from old worktree code). _Why:_ It would have starved the VLA matrix. Runs are resumable; no result was lost. _Evidence:_ sb worktree rebase onto main
-- **D-027** (2026-12-15, active): Disk: all new weights/envs on /mnt/ssd; frames saved only for rep 1 of each new cell; free disk reported at each hourly push. Hourly push is gated on the test suite (a red push at 20:16 was fixed in b7aee63). _Why:_ Disk floor 40 GB on /; avoid shipping a red suite. _Evidence:_ b7aee63, overnight_log.md
+- **D-027** (2026-12-15, active): Disk: all new weights/envs on $CLASPR_SSD; frames saved only for rep 1 of each new cell; free disk reported at each hourly push. Hourly push is gated on the test suite (a red push at 20:16 was fixed in b7aee63). _Why:_ Disk floor 40 GB on /; avoid shipping a red suite. _Evidence:_ b7aee63, overnight_log.md
 - **D-028** (2026-12-16, active): arbiter_emp ranks EMERGENCY choices by trigger lag (shrunk P(lag <= critical time)), not by expected trigger distance, with no deadline gating. Table built from SB/SB_long/Orin screens only (no SD episodes). _Why:_ Measured trigger distance saturates for the YOLO rungs at the SD reveal ranges (84-100 m vs obstacle at 45-60 m), so it cannot rank them there. Deviates from "max expected trigger distance". _Evidence:_ results/summaries/sd_empirical.md, runners/sd/empirical.py
 - **D-029** (2026-12-16, active): Hit-rate hypothesis for always_edge vs arbiter: partly supported. Per-frame hit rate is not the main cause (0.54 vs 0.68, Fisher p=0.13); the served-frame interval (0.156 s Orin vs 0.115 s edge) under the k=2 trigger explains most of the lag gap. Test uses SD tick logs (hit flag), not IoU. _Why:_ Sweep saved no per-frame detections. _Evidence:_ results/summaries/sd_hitrate.md
 - **D-030** (2026-12-16, active): Friday sweep preset (configs/sd_final_friday.yaml): classic scene, gaps 48/50/52/55, wifi/5g/dynamic, 5-rep first stage then 10; conflict_v1 only as a separate 75-episode stage; best_single_static screen must run first. Oracle and rule-filled policies are not in the preset yet. _Why:_ Gap list is defined on the classic scene; 600 episodes is about 18 h. _Evidence:_ docs/sd_final_sweep.md
@@ -918,11 +918,11 @@ Install, planning latency, open-loop delay test (ADE/FDE vs injected staleness, 
 
 | Item | Value |
 |---|---|
-| Repo | /mnt/ssd/claspr/epona/repo (Kevin-thu/Epona, commit 69b24c5, MIT) |
-| Env | /mnt/ssd/claspr/envs/claspr-epona, python 3.10, torch 2.1.0+cu121 (flash driver 550 / CUDA 12.4: works). Run with `PYTHONNOUSERSITE=1` |
+| Repo | $CLASPR_SSD/epona/repo (Kevin-thu/Epona, commit 69b24c5, MIT) |
+| Env | $CLASPR_SSD/envs/claspr-epona, python 3.10, torch 2.1.0+cu121 (flash driver 550 / CUDA 12.4: works). Run with `PYTHONNOUSERSITE=1` |
 | Weights | HF Kevin-thu/Epona (rev ebeed5a, not gated, MIT): epona_nuplan.pkl 5,183,675,556 B (sha256 49a3f228...), dcae_td_20000.pkl 1,324,577,898 B (sha256 aa3bda2d...); hashes equal the HF LFS hashes. Also available, not fetched: epona_nuplan+nusc.pkl, epona_nuplan+china.pkl (5.2 GB each) |
 | Parameters (as built) | STT 1.21 B, trajectory DiT 59 M, DC-AE 324 M (encoder 123 M); the 1.2 B image DiT is not loaded |
-| Disk | about 7 GB weights + env on /mnt/ssd; nothing new on / except pip temp |
+| Disk | about 7 GB weights + env on $CLASPR_SSD; nothing new on / except pip temp |
 
 Incident (logged in overnight_log): the first pip install in the new env saw the user site
 ~/.local (python3.10) and uninstalled torch 2.14.1, torchvision 0.29.2, triton 3.8.0 from there. I
@@ -995,11 +995,11 @@ Report tables:
 
 | Item | Value |
 |---|---|
-| Repo | /mnt/ssd/claspr/epona/repo (Kevin-thu/Epona, commit 69b24c5, MIT) |
-| Env | /mnt/ssd/claspr/envs/claspr-epona, python 3.10, torch 2.1.0+cu121 (flash driver 550 / CUDA 12.4: works). Run with `PYTHONNOUSERSITE=1` |
+| Repo | $CLASPR_SSD/epona/repo (Kevin-thu/Epona, commit 69b24c5, MIT) |
+| Env | $CLASPR_SSD/envs/claspr-epona, python 3.10, torch 2.1.0+cu121 (flash driver 550 / CUDA 12.4: works). Run with `PYTHONNOUSERSITE=1` |
 | Weights | HF Kevin-thu/Epona (rev ebeed5a, not gated, MIT): epona_nuplan.pkl 5,183,675,556 B (sha256 49a3f228...), dcae_td_20000.pkl 1,324,577,898 B (sha256 aa3bda2d...); hashes equal the HF LFS hashes. Also available, not fetched: epona_nuplan+nusc.pkl, epona_nuplan+china.pkl (5.2 GB each) |
 | Parameters (as built) | STT 1.21 B, trajectory DiT 59 M, DC-AE 324 M (encoder 123 M); the 1.2 B image DiT is not loaded |
-| Disk | about 7 GB weights + env on /mnt/ssd; nothing new on / except pip temp |
+| Disk | about 7 GB weights + env on $CLASPR_SSD; nothing new on / except pip temp |
 | Variant | encode | STT | traj DiT | preprocess (CPU) | total p50 | total p90 | first call |
 |---|---|---|---|---|---|---|---|
 | all 10 frames encoded per plan | 608 ms | 198 ms | 19 ms | 85 ms | 911 ms | 917 ms | 1831 ms |
@@ -1134,7 +1134,7 @@ Found tonight (lead's list): the A6000 was idle from about 01:16 to 05:45 (no wo
 8. VLM efficiency ablation: which proposed variants (see the VLM section) should get full SB / Orin runs? **Lead:** variants 1 (Qwen3-VL-2B decision on the crop) and 2 (Florence-2 on the crop) first, both need a 3-line hook in `make_backend`; variant 3 only as a 1 Hz class.
 9. SimLingo VLA and Epona: are the edge / Orin / cloud tiers and the open-loop delay test enough, given the domain gap (CARLA vs the Epona training data)? **Lead:** edge tier is the only usable SimLingo tier; add a 5g own-drive cell if you want cloud. Epona needs a SimLingo open-loop interface and a closer camera match before more delay tests.
 10. Qwen 7B decision (edge/cloud) vs 3B (device) cells: report them as separate rungs or as one Qwen rung with a size-by-tier note? **Lead:** separate rungs: 7B on edge/cloud and 3B on the Orin behave differently (cars versus nothing), a size-by-tier note would hide that.
-11. Disk: free space on `/` is near the 40 GB floor during long matrices; may we clear old frame dumps or move more to `/mnt/ssd/claspr`? **Lead:** yes please move more to `/mnt/ssd`; I will not delete frame dumps without your say. 60 GB free is above the floor but only just.
+11. Disk: free space on `/` is near the 40 GB floor during long matrices; may we clear old frame dumps or move more to `$CLASPR_SSD`? **Lead:** yes please move more to `$CLASPR_SSD`; I will not delete frame dumps without your say. 60 GB free is above the floor but only just.
 
 Closed since day 2 (decided by you or done tonight): controller fallback (coast-with-prediction default, Ch3 as parity), trigger default (`time_window_rate`, fixed W = `dnn_era`), integral term in the headway law, Qwen 7B/3B split, Class A device tier, Orin idle-power baseline.
 
@@ -1142,8 +1142,8 @@ Closed since day 2 (decided by you or done tonight): controller fallback (coast-
 
 State at 2026-12-16 06:48 PST (live at build time).
 
-- **Free disk**: `/` 60G free of 3.7T (99% used), `/mnt/ssd` 1.7T free of 3.6T (52% used) (floor 40 GB on `/`).
-- Disk `/`: 60G free of 3.7T (99% used) (floor 40 GB). `/mnt/ssd`: 1.7T free of 3.6T (52% used).
+- **Free disk**: `/` 60G free of 3.7T (99% used), `$CLASPR_SSD` 1.7T free of 3.6T (52% used) (floor 40 GB on `/`).
+- Disk `/`: 60G free of 3.7T (99% used) (floor 40 GB). `$CLASPR_SSD`: 1.7T free of 3.6T (52% used).
 - GPUs (idx, name, util %, mem used, mem total, temp):
   - 0, NVIDIA GeForce RTX 3090 Ti, 0 %, 208 MiB, 24564 MiB, 55
   - 1, NVIDIA RTX A6000, 0 %, 4522 MiB, 49140 MiB, 63

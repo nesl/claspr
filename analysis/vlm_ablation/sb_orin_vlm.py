@@ -11,14 +11,14 @@ import datetime
 import os
 import subprocess
 import time
-from runners.paths import LOG, ORIN_HOST, ORIN_SSH
+from runners.paths import HF, LOG, ORIN_HOST, ORIN_SSH
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 O = ORIN_SSH
 PY = os.path.expanduser("~/miniconda3/envs/claspr-core/bin/python")
 RUNGS = {"qwen3vl2b_decision_roi": ("Qwen--Qwen3-VL-2B-Instruct", 10640), "florence2_base_roi": ("florence-community--Florence-2-base", 10641)}
 CELLS = [(40, "car"), (20, "person")]
-HUB = "/mnt/ssd/claspr/claspr_hf/hub"
+HUB = os.path.join(HF, "hub")
 
 
 def log(m):

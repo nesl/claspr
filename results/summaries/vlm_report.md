@@ -5,7 +5,7 @@ Main deliverables: `results/summaries/vlm_ablation.md` (protocol, exact prompts,
 ## What ran where
 * Tier `orin` (real AGX Orin, MAXN unchanged), ~75 cells in lock-bounded blocks (<= ~3 min per hold, 60 s gap, queue files `analysis/vlm_ablation/queue_orin*.txt`, driver `analysis/vlm_ablation/orin_blocks.py`, one cell = `run_cell.py`, resumable). Models: Qwen2.5-VL-3B (bf16, AWQ), 7B (AWQ), Qwen3-VL-2B (exists, runs), Florence-2 base/large (florence-community port), InternVL3-1B-hf, SmolVLM-256M/500M. Modes: sb_decision, sc_perception, sc_decision, sa_perception (guided decoding), grounding_compact, grounding_long (reference). Axes: pixels 480k/240k/120k, ROI `road`/`road2x`, bf16 vs AWQ. Earlier Orin Qwen-3B decision and long-grounding runs were ingested as the unconstrained references.
 * Tier `a6000_edge`: 20 of 63 cells finished (05:45 to 06:47, stopped at 06:30); see vlm_ablation.md; remaining cells resume with `bash analysis/vlm_ablation/run_a6000.sh` (priority 7).
-* Raw per-frame data (outside git): `/mnt/ssd/claspr/vlm_raw/orin` (copy of the Orin results); Orin working dirs `~/claspr_vlm` and `/dev/shm/claspr_vlm` (volatile).
+* Raw per-frame data (outside git): `$CLASPR_SSD/vlm_raw/orin` (copy of the Orin results); Orin working dirs `~/claspr_vlm` and `/dev/shm/claspr_vlm` (volatile).
 
 ## Key results
 * Compact box on the road ROI upscaled 2x: Qwen2.5-VL-3B bf16 det 0.94 at 1.18 s p90 (full frame 0.62 at 1.57 s); Florence-2-base det 1.00, IoU 0.80, FP 0 at 190 ms; Florence-2-large full frame 0.86 at 374 ms.

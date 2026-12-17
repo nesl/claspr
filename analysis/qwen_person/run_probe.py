@@ -1,7 +1,7 @@
 """Run the live decision prompt and the pedestrian variant on the saved rep-1 frames of the Qwen7B SB runs.
 
   python3 -m runners.a6000_sched --prio 6 -- env CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 \
-     HF_HOME=/mnt/ssd/claspr/claspr_hf HF_HUB_OFFLINE=1 PYTHONNOUSERSITE=1 \
+     HF_HOME=$CLASPR_SSD/claspr_hf HF_HUB_OFFLINE=1 PYTHONNOUSERSITE=1 \
      ~/miniconda3/envs/claspr-vlm/bin/python -m analysis.qwen_person.run_probe --out results/qwen7b_person_probe.csv
 """
 import argparse

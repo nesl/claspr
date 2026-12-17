@@ -14,7 +14,7 @@ NEW = [
     ("VLM efficiency ablation: which proposed variants (see the VLM section) should get full SB / Orin runs? " + U.NARR),
     ("SimLingo VLA and Epona: are the edge / Orin / cloud tiers and the open-loop delay test enough, given the domain gap (CARLA vs the Epona training data)? " + U.NARR),
     ("Qwen 7B decision (edge/cloud) vs 3B (device) cells: report them as separate rungs or as one Qwen rung with a size-by-tier note? " + U.NARR),
-    ("Disk: free space on `/` is near the 40 GB floor during long matrices; may we clear old frame dumps or move more to `/mnt/ssd/claspr`? " + U.NARR),
+    ("Disk: free space on `/` is near the 40 GB floor during long matrices; may we clear old frame dumps or move more to `$CLASPR_SSD`? " + U.NARR),
 ]
 CLOSED = ("Closed since day 2 (decided by you or done tonight): controller fallback (coast-with-prediction default, Ch3 as parity), trigger default "
           "(`time_window_rate`, fixed W = `dnn_era`), integral term in the headway law, Qwen 7B/3B split, Class A device tier, Orin idle-power baseline.")

@@ -2,6 +2,8 @@
 import os
 import time
 
+from runners.paths import SSD
+
 from . import util_c as U
 
 PY = os.path.expanduser("~/miniconda3/envs/claspr-core/bin/python")
@@ -41,8 +43,8 @@ def build(with_tests=True):
     lines = [
         f"State at {time.strftime('%Y-%m-%d %H:%M')} PST (live at build time).",
         "",
-        f"- **Free disk**: `/` {_df('/')}, `/mnt/ssd` {_df('/mnt/ssd')} (floor 40 GB on `/`).",
-        f"- Disk `/`: {_df('/')} (floor 40 GB). `/mnt/ssd`: {_df('/mnt/ssd')}.",
+        f"- **Free disk**: `/` {_df('/')}, `$CLASPR_SSD` {_df(SSD)} (floor 40 GB on `/`).",
+        f"- Disk `/`: {_df('/')} (floor 40 GB). `$CLASPR_SSD`: {_df(SSD)}.",
         "- GPUs (idx, name, util %, mem used, mem total, temp):",
     ]
     lines += [f"  - {g}" for g in gpu.splitlines()] or ["  - nvidia-smi unavailable"]

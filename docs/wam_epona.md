@@ -9,9 +9,9 @@ transformer (1.21 B) -> 50 M trajectory DiT (59 M parameters as built). No video
 
 | Item | Where |
 |---|---|
-| Repo (MIT) | /mnt/ssd/claspr/epona/repo (clone of github.com/Kevin-thu/Epona, commit 69b24c5) |
-| Env | /mnt/ssd/claspr/envs/claspr-epona (python 3.10, torch 2.1.0+cu121, requirements minus nuplan-devkit/deepspeed/tensorboard) |
-| Weights | /mnt/ssd/claspr/epona/weights/{epona_nuplan.pkl 5.18 GB, dcae_td_20000.pkl 1.32 GB}; sha256 in /mnt/ssd/claspr/epona/logs/sha256.txt (match the HF LFS hashes) |
+| Repo (MIT) | $CLASPR_SSD/epona/repo (clone of github.com/Kevin-thu/Epona, commit 69b24c5) |
+| Env | $CLASPR_SSD/envs/claspr-epona (python 3.10, torch 2.1.0+cu121, requirements minus nuplan-devkit/deepspeed/tensorboard) |
+| Weights | $CLASPR_SSD/epona/weights/{epona_nuplan.pkl 5.18 GB, dcae_td_20000.pkl 1.32 GB}; sha256 in $CLASPR_SSD/epona/logs/sha256.txt (match the HF LFS hashes) |
 | HF repo | Kevin-thu/Epona, revision ebeed5a, license MIT, not gated |
 
 Always run the env python with `PYTHONNOUSERSITE=1` (otherwise pip/imports see ~/.local).
@@ -48,12 +48,12 @@ so only SB runs are used for the open-loop tests.
 # latency (GPU block, scheduler prio 4)
 python3 -m runners.a6000_sched --prio 4 -- env PYTHONNOUSERSITE=1 PYTHONPATH=. \
   CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1 \
-  /mnt/ssd/claspr/envs/claspr-epona/bin/python -m runners.wam.delay_test --mode bench --out results/wam/bench1
+  $CLASPR_SSD/envs/claspr-epona/bin/python -m runners.wam.delay_test --mode bench --out results/wam/bench1
 # open-loop staleness test
 ... -m runners.wam.delay_test --mode delay --out results/wam/delay1
 python -m runners.wam.delay_report results/wam/delay1     # table
 ```
-Tests (CPU): `PYTHONNOUSERSITE=1 /mnt/ssd/claspr/envs/claspr-epona/bin/python -m pytest -q tests/test_wam_epona.py`
+Tests (CPU): `PYTHONNOUSERSITE=1 $CLASPR_SSD/envs/claspr-epona/bin/python -m pytest -q tests/test_wam_epona.py`
 (the tiny-model test needs the Epona repo; it is skipped if absent).
 
 ## Delay-test definition

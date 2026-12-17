@@ -1,6 +1,6 @@
 # VLM efficiency ablation (offline profiling, batch 1)
 
-Tiers: `orin` = real Jetson AGX Orin (MAXN, unchanged; run 2026-12-15/16 night in lock-bounded blocks of at most 3 min); `a6000_edge` = the same cells on the A6000 (`analysis/vlm_ablation/run_a6000.sh`, priority 7, vLLM 0.8.5 enforce_eager, gpu_memory_utilization 0.45 (3B) / 0.70 (7B)), run 2026-12-16 05:45 to 06:47 and stopped at 06:30 (no new cell started after): 20 of the 63 queued cells finished, see the end of this file. Raw per-frame results are kept outside git (`/mnt/ssd/claspr/vlm_raw/orin`); the full table is `vlm_ablation.csv` (one row per tier x model x mode x pixels x roi x precision), plots in `vlm_ablation_figs/`.
+Tiers: `orin` = real Jetson AGX Orin (MAXN, unchanged; run 2026-12-15/16 night in lock-bounded blocks of at most 3 min); `a6000_edge` = the same cells on the A6000 (`analysis/vlm_ablation/run_a6000.sh`, priority 7, vLLM 0.8.5 enforce_eager, gpu_memory_utilization 0.45 (3B) / 0.70 (7B)), run 2026-12-16 05:45 to 06:47 and stopped at 06:30 (no new cell started after): 20 of the 63 queued cells finished, see the end of this file. Raw per-frame results are kept outside git (`$CLASPR_SSD/vlm_raw/orin`); the full table is `vlm_ablation.csv` (one row per tier x model x mode x pixels x roi x precision), plots in `vlm_ablation_figs/`.
 
 ## Protocol
 

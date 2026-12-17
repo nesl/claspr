@@ -14,10 +14,10 @@ def _load(path):
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _load(os.path.expanduser(os.environ.get("CLASPR_ENV", "~/.claspr/env")))
 for _k, _v in {"CLASPR_RESULTS": os.path.join(ROOT, "results"), "CLASPR_WT": ROOT + "-wt",
-               "CLASPR_MODELS": os.path.expanduser("~/claspr_models"), "HF_HOME": os.path.expanduser("~/claspr_hf"),
+               "CLASPR_SSD": os.path.expanduser("~"), "CLASPR_MODELS": os.path.expanduser("~/claspr_models"), "HF_HOME": os.path.expanduser("~/claspr_hf"),
                "ORIN_HOST": "orin", "ORIN_USER": getpass.getuser()}.items():
     os.environ.setdefault(_k, _v)
-RESULTS, WT, MODELS, HF = (os.environ[k] for k in ("CLASPR_RESULTS", "CLASPR_WT", "CLASPR_MODELS", "HF_HOME"))
+RESULTS, WT, MODELS, HF, SSD = (os.environ[k] for k in ("CLASPR_RESULTS", "CLASPR_WT", "CLASPR_MODELS", "HF_HOME", "CLASPR_SSD"))
 ORIN_USER = os.environ["ORIN_USER"]
 ORIN_SSH = os.environ.get("ORIN_SSH") or ORIN_USER + "@" + os.environ["ORIN_HOST"]
 ORIN_HOST = ORIN_SSH.split("@")[-1]

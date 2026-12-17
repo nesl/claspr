@@ -12,10 +12,10 @@ import sys
 
 import cv2
 import pandas as pd
-from runners.paths import RESULTS
+from runners.paths import RESULTS, SSD
 
 R = RESULTS
-OUT = sys.argv[1] if len(sys.argv) > 1 else "/mnt/ssd/claspr/vlm_frames"
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(SSD, "vlm_frames")
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRAKE_THR, THROTTLE_THR = 0.1, 0.4     # action label: brake>0.1 -> brake; throttle>0.4 -> accelerate; else hold
 

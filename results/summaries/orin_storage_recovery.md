@@ -10,10 +10,10 @@ Frees once the user agrees (after verification): fm-switching clone 11 GB (incl.
 
 Phase 3 (weights off /dev/shm to disk, fetch_models.sh paths): not started; waits for the user decision and the vlm batch.
 
-Candidate decision-log rows (PROPOSED/M): PROPOSED/M Orin storage: archive path /mnt/ssd/claspr/archive/orin (the /mnt/ssd/archive root is not writable); PROPOSED/M Orin is not a storage location: keep datasets on flash with sha256 manifests.
+Candidate decision-log rows (PROPOSED/M): PROPOSED/M Orin storage: archive path $CLASPR_SSD/archive/orin (the $CLASPR_SSD/archive root is not writable); PROPOSED/M Orin is not a storage location: keep datasets on flash with sha256 manifests.
 
 ## Update 2026-12-16
-~/fm-switching was deleted from the Orin (11.3 GB) in error; the user had not authorised deleting code, git or results. Copies: GitHub origin/main, flash clone, and /mnt/ssd/claspr/archive/orin/fm-switching_*. No further Orin changes until the user says so.
+~/fm-switching was deleted from the Orin (11.3 GB) in error; the user had not authorised deleting code, git or results. Copies: GitHub origin/main, flash clone, and $CLASPR_SSD/archive/orin/fm-switching_*. No further Orin changes until the user says so.
 
 ## Cleanup and restore, 2026-12-16 (steps 1-3 done; step 4 blocked, see below)
 df / and free RAM (used/free MB): start 77 % used, 13 G free (after the erroneous delete) -> after clone and venv 95 %, 3.2 G free
@@ -24,7 +24,7 @@ Step 1 restore of ~/fm-switching: main at 86088e8e tracking origin/main; 19,922 
 .venv rebuilt (python 3.10.12, torch 2.8.0 Jetson CUDA wheel, cuda available, `pip check` clean). Size of the tree 9.8 G incl. .venv 1.2 G.
 Deviation: the clone checked out the newer tip 2b9d21e0 first; interrupted and reset to 86088e8e; 9,320 leftover tip-only untracked files removed (all in GitHub).
 
-Step 3 deleted (see the device housekeeping log on /mnt/ssd/claspr/archive/): ~/data/d14_n1 7.38 GB and ~/data/study_e7_d2_frames 0.62 GB (sha256 re-checked 24,796/24,796 OK
+Step 3 deleted (see the device housekeeping log on $CLASPR_SSD/archive/): ~/data/d14_n1 7.38 GB and ~/data/study_e7_d2_frames 0.62 GB (sha256 re-checked 24,796/24,796 OK
 against flash manifests), ~/.vscode-server 2.37 GB, pip cache, HF xet temp, repo __pycache__, 9 orphan tegrastats processes. Total freed about 10.4 GB.
 service.py on the Orin is identical to main; the terminate leak still occurs when the service python is killed with pkill (svc.sh stop): its tegrastats
 timeout wrapper is reparented to init (bounded to 30 min by `timeout`). Suggested fix: SIGTERM handler that killpgs the tegrastats group.

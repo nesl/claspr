@@ -10,12 +10,12 @@ import datetime
 import os
 import subprocess
 import time
-from runners.paths import LOG, ORIN_SSH
+from runners.paths import HF, LOG, ORIN_SSH
 
 O = ORIN_SSH
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-HUB = "/mnt/ssd/claspr/claspr_hf/hub"
+HUB = os.path.join(HF, "hub")
 HF = {"qwen25vl_3b_bf16": "Qwen--Qwen2.5-VL-3B-Instruct", "qwen25vl_3b_awq": "Qwen--Qwen2.5-VL-3B-Instruct-AWQ",
       "qwen25vl_7b_bf16": "Qwen--Qwen2.5-VL-7B-Instruct", "qwen25vl_7b_awq": "Qwen--Qwen2.5-VL-7B-Instruct-AWQ",
       "qwen3vl_2b": "Qwen--Qwen3-VL-2B-Instruct", "florence2_base": "florence-community--Florence-2-base",

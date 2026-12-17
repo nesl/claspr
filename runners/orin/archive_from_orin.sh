@@ -1,8 +1,8 @@
 #!/bin/bash
 # Archive Orin-only datasets to flash with sha256 verification (read-only on the Orin except /tmp manifests).
-#   archive_from_orin.sh NAME ORIN_BASEDIR REL_PATH...     -> /mnt/ssd/claspr/archive/orin/NAME/ + MANIFEST.sha256 (+ verify log)
+#   archive_from_orin.sh NAME ORIN_BASEDIR REL_PATH...     -> $CLASPR_SSD/archive/orin/NAME/ + MANIFEST.sha256 (+ verify log)
 set -eu
-NAME=$1; BASE=$2; shift 2; . "$(dirname "$0")/../localenv.sh"; O=$ORIN_SSH; D=/mnt/ssd/claspr/archive/orin/$NAME
+NAME=$1; BASE=$2; shift 2; . "$(dirname "$0")/../localenv.sh"; O=$ORIN_SSH; D=$CLASPR_SSD/archive/orin/$NAME
 mkdir -p $D
 # manifest computed on the Orin (source side), then copy, then verify on flash against it
 ssh $O "cd $BASE && for p in $*; do find \$p -type f -print0; done | xargs -0 sha256sum > /tmp/MANIFEST_$NAME.sha256 && wc -l < /tmp/MANIFEST_$NAME.sha256"

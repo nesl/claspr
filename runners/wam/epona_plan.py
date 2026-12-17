@@ -24,8 +24,8 @@ DT = 1.0 / FPS
 TRAJ_LEN = 15             # 3 s at 5 Hz
 IMG_H, IMG_W = 512, 1024  # model resolution (2:1)
 
-DEFAULT_REPO = os.environ.get("EPONA_REPO", "/mnt/ssd/claspr/epona/repo")
-DEFAULT_WEIGHTS = os.environ.get("EPONA_WEIGHTS", "/mnt/ssd/claspr/epona/weights")
+DEFAULT_REPO = os.environ.get("EPONA_REPO", os.path.join(os.path.expanduser(os.environ.get("CLASPR_SSD", "~")), "epona", "repo"))
+DEFAULT_WEIGHTS = os.environ.get("EPONA_WEIGHTS", os.path.join(os.path.expanduser(os.environ.get("CLASPR_SSD", "~")), "epona", "weights"))
 
 
 # ----------------------------------------------------------------- geometry

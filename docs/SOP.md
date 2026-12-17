@@ -47,10 +47,10 @@ A failed check is a hard stop. A script that prints a failure and continues is a
 
 ## 3. Results
 
-1. [A] Raw frames, videos, media and datasets live on `/mnt/ssd` only. They never go in git and never stay on the root disk (use a symlink if a runner needs the old path). Keep a sha256 manifest beside them. [User]
+1. [A] Raw frames, videos, media and datasets live on `$CLASPR_SSD` only. They never go in git and never stay on the root disk (use a symlink if a runner needs the old path). Keep a sha256 manifest beside them. [User]
 2. [A] Per-run text data may be committed: CSVs, bounding-box databases, runtimes, which model ran. Pack it as `.tar.gz` when it is over 5 MB or over 50 files for one experiment. [User; 5 MB from FM D166; 50 files NEW]
    - Beside the tar, commit a small readable summary (`.md` or `.csv`) and the tar's sha256, so nobody has to unpack it to read the result. [NEW]
-   - If the tar itself is over 50 MB, keep it on `/mnt/ssd/claspr/archive/` and commit only the summary, path and sha256. [NEW]
+   - If the tar itself is over 50 MB, keep it on `$CLASPR_SSD/archive/` and commit only the summary, path and sha256. [NEW]
    - Nothing is dropped because of its size. Shared devices run out of space, so results move to the SSD or GitHub in a byte-identical, checksum-verified form before anything is removed from a device. [User]
 3. Every result records its commit, script, model, device, sample count and time in `run_meta`. [U-log standing rule 4; FM research notes, provenance]
 4. Save frames only for rep 1 of each new cell. [U-log D-027]
@@ -147,9 +147,9 @@ A timed run is any run whose latency, throughput, power or closed-loop outcome w
 
 1. You may delete only: (a) weights, checkpoints, engines and model caches that can be downloaded again or rebuilt, (b) datasets that can be downloaded again or have a verified sha256 copy on flash or the H100, (c) items the user explicitly listed. [U-log standing rule 6]
 2. Never delete results, code, git repos, reports, experiment logs, or anything you are unsure about without the user's approval of an itemized list. Never widen the scope given. [U-log standing rule 6]
-3. Before each deletion, record path, size, category and the copy or download source. [A] The log is device housekeeping, so it lives on the SSD (`/mnt/ssd/claspr/archive/`), never in the repo. [U-log standing rule 6; User]
+3. Before each deletion, record path, size, category and the copy or download source. [A] The log is device housekeeping, so it lives on the SSD (`$CLASPR_SSD/archive/`), never in the repo. [U-log standing rule 6; User]
 4. Agents may delete temporary files they created. [CLASPR agent_rules.md]
-5. Check free disk before any download, build or run. Keep 40 GB free on flash `/`. Put new weights and environments on `/mnt/ssd`. [U-log D-027]
+5. Check free disk before any download, build or run. Keep 40 GB free on flash `/`. Put new weights and environments on `$CLASPR_SSD`. [U-log D-027]
 6. A "no space left" message makes that run INVALID. It is not a zero or a missing value. [FM OVERNIGHT_HANDOFF.md]
 
 ## 9. Experiment quality
