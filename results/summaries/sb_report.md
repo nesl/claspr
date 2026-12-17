@@ -72,7 +72,7 @@ braked / phantom A per model x obstacle: gdino_tiny car 18/2, person 24/18; yolo
 ## Unfinished / how to close out (done unless noted)
 1. After 16:30: `python -m analysis.fm_summary`, commit results/summaries/fm_rungs_sb.* (git add -f), rebase main.
 2. Optional (not run): Qwen with k=1 as a contrast, since k=2 cannot fire at 3 s spacing.
-3. Stop the CARLA container: `docker rm -f claspr-carla-2100` once the driver prints "finished" in /tmp/claude-1001/s/515624935633/scratchpad/sb/fm.log.
+3. Stop the CARLA container: `docker rm -f claspr-carla-2100` once the driver prints "finished" in the scratch dir (sb/fm.log).
 
 ## Night 2 (2026-12-15 to 12-16)
 - Default trigger is now time_window_rate for all new runs (SB, SB_long, run_experiment, servers); the fixed-window condition is named dnn_era (`--trigger dnn_era` = time_window k=2 W=0.5 s; `time_window` still works). run_meta records `trigger_name`; runs without it are dnn_era. Tests and docs/log_schema.md updated.

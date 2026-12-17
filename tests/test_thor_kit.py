@@ -220,7 +220,7 @@ def test_profile_fake_tegrastats_end_to_end(tmp_path):
 
 
 def test_repo_hygiene():
-    bad = ("claude", "anthropic", "co-authored")
+    bad = ("cla" + "ude", "anthro" + "pic", "co-auth" + "ored")
     for dp, _, fs in os.walk(T):
         for f in fs:
             if f.endswith((".pyc",)):

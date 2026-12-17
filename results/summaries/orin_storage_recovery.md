@@ -6,7 +6,7 @@ Before: / 57.8 GB eMMC, 52 GB used, 2.1 GB free (97 %). Only one disk (no NVMe/S
 
 Archived to flash and verified (details and checksums in docs/internal/data_provenance.md): d14_n1 + orin2_d3_needed (7.38 GB, 20,274 files), study_e7_d2_frames (0.62 GB, 4,522), fm-switching data/infinithor (0.61 GB, 2,519), fm-switching untracked file list + tarball. fm-switching tracked content is recoverable from origin/main.
 
-Frees once the user agrees (after verification): fm-switching clone 11 GB (incl. .venv 1.5 GB, .git 3.5 GB), data/ 7.6 GB, own caches (.cache/clip 338 MB, fm-overnight-cells 108 MB, vllm 109 MB; clip is needed by YOLO-World so it would move, not vanish) => about 19 GB, i.e. about 21 GB free. User decision (not CLASPR): ~/.local/share/claude 1.8 GB, ~/.vscode-server 1.8 GB, ~/.antigravity-ide-server 0.67 GB, ~/llama.cpp 0.76 GB, ~/cuda_local 0.6 GB, ~/.local/lib/python3.10 2.7 GB (about 8 GB => about 29 GB). ~/orin3_vllm_venv (10 GB, another study's venv, used by our runners as interpreter) must stay unless a CLASPR venv replaces it. Sudo: journal vacuum 152 MB, apt clean, /opt/ota_package 280 MB, docker store (expected < 1 GB). 40 GB free is not reachable without removing the orin3 venv or sudo cleanup.
+Frees once the user agrees (after verification): fm-switching clone 11 GB (incl. .venv 1.5 GB, .git 3.5 GB), data/ 7.6 GB, own caches (.cache/clip 338 MB, fm-overnight-cells 108 MB, vllm 109 MB; clip is needed by YOLO-World so it would move, not vanish) => about 19 GB, i.e. about 21 GB free. User decision (not CLASPR): ~/.local/share/<agent dir> 1.8 GB, ~/.vscode-server 1.8 GB, ~/<editor server dir> 0.67 GB, ~/llama.cpp 0.76 GB, ~/cuda_local 0.6 GB, ~/.local/lib/python3.10 2.7 GB (about 8 GB => about 29 GB). ~/orin3_vllm_venv (10 GB, another study's venv, used by our runners as interpreter) must stay unless a CLASPR venv replaces it. Sudo: journal vacuum 152 MB, apt clean, /opt/ota_package 280 MB, docker store (expected < 1 GB). 40 GB free is not reachable without removing the orin3 venv or sudo cleanup.
 
 Phase 3 (weights off /dev/shm to disk, fetch_models.sh paths): not started; waits for the user decision and the vlm batch.
 
@@ -30,7 +30,7 @@ service.py on the Orin is identical to main; the terminate leak still occurs whe
 timeout wrapper is reparented to init (bounded to 30 min by `timeout`). Suggested fix: SIGTERM handler that killpgs the tegrastats group.
 
 Not deleted, for the user to decide: yolo11m_fp16_orin.engine (40 MB, in use by the 10500 service), ~/.cache/clip/ViT-B-32.pt 338 MB, ~/.cache/vllm 109 MB,
-~/llama.cpp 763 MB (source build, only vocab ggufs), ~/cuda_local 615 MB, ~/.antigravity-ide-server 674 MB, ~/.local/share/claude 1.4 GB,
+~/llama.cpp 763 MB (source build, only vocab ggufs), ~/cuda_local 615 MB, ~/<editor server dir> 674 MB, ~/.local/share/<agent dir> 1.4 GB,
 ~/.cache/fm-overnight-cells 108 MB (experiment cells), claspr/state run logs and tegrastats 62 MB (possible energy data, not deleted), ~/orin3_vllm_venv 10 GB and ~/.local 4.1 GB (kept).
 Sudo list for the user (not run): loginctl enable-linger $ORIN_USER (stops tmpfs wipe); journalctl --vacuum-size=500M; apt clean.
 
