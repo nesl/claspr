@@ -10,6 +10,7 @@ Files are not modified by hand.
 | wifi.txt | rtt_log.csv (2025-04-10 to 04-12, 48 h, probe every ~5 s) | c2b2fd317abe1003136caafe23b00a78 | 31737 | 19.0 | 20.67 | 24.37 | 39.82 | 326.65 |
 | 5g.txt | rtt_log_5G_normalized.csv | 56abce0c5e948cd44db0f7c85971fb4f | 1987 | 23.33 | 29.13 | 54.04 | 279.59 | 1040.32 |
 | public_cloud.txt | rtt_log_5G.csv (raw, 2025-04-20, 8 h, probe every ~13 s) | 2f3749247353534f5142853c4179f70e | 1987 | 81.22 | 120.92 | 186.48 | 381.77 | 1040.32 |
+| wired_lan.txt | ping log, edge_a6000 to device_device_b, 2026-12-16, 100 ms spacing, measured directly (not a quantile map) | 914e08e1262711f67ffebe1c02b0ba15 | 250 | 0.59 | 0.61 | 0.63 | 0.70 | 0.71 |
 
 ## Notes
 
