@@ -61,7 +61,8 @@ def test_trt_and_rfdetr_xl_names():
 
 def test_gemma4_and_rfdetr_engine_routes():
     from runners.fm import backends_ablation as A
-    assert isinstance(make_backend("gemma4_e2b"), A.QwenVLLM)
+    assert isinstance(make_backend("gemma4_e2b"), A.QwenVLLM) and isinstance(make_backend("gemma3_4b"), A.QwenVLLM)
+    assert isinstance(make_backend("gemma4hf_e2b"), A.Gemma4HF) and A.local_vlm("gemma4hf_e2b").endswith("gemma4/E2B")
     assert A.local_vlm("gemma4_e2b").endswith("gemma4/E2B") and A.local_vlm("qwen35_0.8b").endswith("qwen35/0.8B")
 
 
@@ -71,3 +72,9 @@ def test_vla_and_ovdeim_routes():
     assert isinstance(make_backend("ovdeim_m"), B.OvDeimBackend) and make_backend("ovdeim_m").size == "m"
     assert isinstance(make_backend("simlingo"), V.SimLingoBackend) and isinstance(make_backend("epona"), V.EponaBackend)
     assert isinstance(make_backend("alpamayo15"), V.AlpamayoBackend)
+
+
+def test_r0_and_fp32_names():
+    assert make_backend("yolo11n").stem == "yolo11n" and make_backend("yolov8s").stem == "yolov8s"
+    b = make_backend("yolo26m_trt32")
+    assert b.stem == "fp32/yolo26m" and b.ext == ".engine" and b.name == "yolo26m_trt32"

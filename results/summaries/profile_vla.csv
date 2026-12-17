@@ -1,0 +1,4 @@
+model,n_frames,reps,status,total_ms_med,total_ms_repmin,total_ms_repmax,total_ms_p99,ttft_ms_med,ttft_ms_repmax,sm_clock_mhz,temp_c,power_w,device,note,commit,time
+simlingo,200,5,ok,44.85175712034106,43.654035311192274,45.02379894256592,80.05817610770464,,,1875.0,83.0,248.6,edge_a6000,"no vLLM support, HF/native",04f1f87,2026-12-16 22:23
+epona,200,5,ok,917.6635616458952,916.874734684825,919.1901269368827,921.9844369404018,,,1785.0,87.0,274.3,edge_a6000,"no vLLM support, HF/native",b0105a0,2026-12-17 00:44
+alpamayo15,200,5,ok,775.4976907745004,773.9063198678195,776.5368423424661,962.7549905516207,,,1815.0,87.0,268.05,edge_a6000,"no vLLM support, HF/native",572fd41,2026-12-17 01:41

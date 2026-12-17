@@ -16,6 +16,7 @@ Axes of one backend (AblSpec):
            upscaled x2 before the model)
   quant    bf16 | awq (Qwen2.5-VL only, vLLM)
 """
+import glob
 import os
 import re
 import time
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 
 
 from runners.paths import MODELS
-from runners.fm.backends import (Backend, DECISION_PROMPT, GROUNDING_PROMPT, SB_CLASSES, parse_boxes)
+from runners.fm.backends import (Backend, DECISION_PROMPT, GROUNDING_PROMPT, SB_CLASSES, parse_boxes, strip_suffix)
 
 # ROI of the road ahead: all 248 screen2 GT boxes lie in x 378..429, y 176..194 (68..221 m, 800x600 frame).
 # The crop is the union of the GT boxes padded to a 400x200 window centred on it (>=170 px side and >=80 px
@@ -62,6 +63,9 @@ NUMERIC = ("sc_perception", "sa_perception")
 def local_vlm(model):
     """Local dir of a Qwen3.5 / Gemma 4 model name: qwen35_4b, gemma4_e2b."""
     fam, size = model.split("_")[:2]
+    fam = strip_suffix(fam, "hf")
+    if fam == "gemma3":   # gated google/gemma-3-4b-it, downloaded to the HF cache
+        return glob.glob(os.path.join(os.environ["HF_HOME"], "hub", "models--google--gemma-3-4b-it", "snapshots", "*"))[0]
     return os.path.join(MODELS, fam, size.upper())
 
 NO_THINK = {True: {"enable_thinking": False}, False: {}}
@@ -292,7 +296,7 @@ def _hf_prefix_fn(tok, c, prompt_len_ref):
 class QwenVLLM(AblationBackend):
     def __init__(self, spec):
         super().__init__(spec)
-        self.q35 = spec.model.startswith(("qwen35", "gemma4"))
+        self.q35 = spec.model.startswith(("qwen35", "gemma4", "gemma3"))
         self.size = spec.model.split("_")[1].upper() if self.q35 else "7B" if "7b" in spec.model else "3B"
         if spec.fmt not in MAX_TOK:
             raise NotSupported(spec.fmt)
@@ -324,7 +328,7 @@ class QwenVLLM(AblationBackend):
         self.sp = SamplingParams(temperature=0.0, max_tokens=MAX_TOK[self.spec.fmt], **kw)
         self.prompt = MODE_PROMPT.get(self.spec.fmt) or {"compact": COMPACT_PROMPT, "full": GROUNDING_PROMPT}[self.spec.fmt]
         msgs = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": self.prompt}]}]
-        self.text = self.processor.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, **NO_THINK[self.q35])
+        self.text = self.processor.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, **NO_THINK[self.q35 and not self.spec.model.startswith("gemma3")])
         return self
 
     def detect(self, frame):
@@ -374,6 +378,7 @@ class HFVLM(AblationBackend):
     MULT = 1
     COORD = "abs"   # abs | rel1000 | rel1
     SKIP_SPECIAL = True
+    CHAT_KW = {}
 
     def load(self):
         import torch
@@ -395,7 +400,7 @@ class HFVLM(AblationBackend):
 
     def _inputs(self, img, text):
         msgs = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": text}]}]
-        chat = self.processor.apply_chat_template(msgs, add_generation_prompt=True)
+        chat = self.processor.apply_chat_template(msgs, add_generation_prompt=True, **self.CHAT_KW)
         return self.processor(text=chat, images=[img], return_tensors="pt")
 
     def detect(self, frame):
@@ -467,6 +472,19 @@ class Qwen3VL(HFVLM):
         mp = max(self.spec.pixels, 480000)
         self.processor = AutoProcessor.from_pretrained("Qwen/Qwen3-VL-2B-Instruct", min_pixels=32 * 32 * 4, max_pixels=mp)
         self.model = M.from_pretrained("Qwen/Qwen3-VL-2B-Instruct", dtype=self.torch.bfloat16).eval().to(DEV)
+
+
+class Gemma4HF(HFVLM):
+    """Gemma 4 E2B through HF transformers (>=5), thinking off. vLLM supports Gemma 4 upstream, but our vLLM 0.19.1 build fails on its per-layer head_dim; this path is only for that rung."""
+    MULT = 32
+    COORD = "rel1000"
+    CHAT_KW = NO_THINK[True]
+
+    def _load(self):
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+        hf = local_vlm(self.spec.model)
+        self.processor = AutoProcessor.from_pretrained(hf)
+        self.model = AutoModelForImageTextToText.from_pretrained(hf, dtype=self.torch.bfloat16).eval().to(DEV)
 
 
 class SmolVLM(HFVLM):
@@ -630,7 +648,9 @@ def make_ablation_backend(model, fmt="full", pixels=480000, roi=None, quant="bf1
         raise NotSupported("format " + fmt)
     if model.startswith("qwen25vl"):
         return QwenVLLM(spec)
-    if model.startswith(("qwen35", "gemma4")):
+    if model.startswith("gemma4hf"):
+        return Gemma4HF(spec)
+    if model.startswith(("qwen35", "gemma4", "gemma3")):
         return QwenVLLM(spec)
     if quant != "bf16":
         raise NotSupported("quant only for Qwen")

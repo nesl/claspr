@@ -52,6 +52,9 @@ class Backend:
 
 
 class UltralyticsBackend(Backend):
+    conf = None     # detection confidence floor; None = the library default (0.25)
+    half = False    # FP16 PyTorch inference (suffix _pt16)
+
     def __init__(self, name, ext=".pt"):
         self.name = self.stem = name
         self.ext = ext
@@ -66,7 +69,7 @@ class UltralyticsBackend(Backend):
     def detect(self, frame):
         _sync()
         t0 = time.perf_counter()
-        res = self.model.predict(frame, verbose=False)
+        res = self.model.predict(frame, verbose=False, half=self.half, **({"conf": self.conf} if self.conf else {}))
         _sync()
         t1 = time.perf_counter()
         r = res[0]
@@ -410,20 +413,28 @@ def make_backend(name, **kw):
                 "alpamayo15": backends_vla.AlpamayoBackend}[n]()
     if n.startswith("rfdetr_"):
         return RfdetrBackend(strip_suffix(n[7:], "_trt"), engine=n.endswith("_trt"))
-    if n.endswith("_trt"):
-        # TensorRT engine built by runners.trt_build (vocabulary of open-vocab models is baked in)
-        stem = make_backend(n[:-4]).name
-        be = UltralyticsBackend(stem, ".engine")
+    if n.endswith("_pt16"):
+        be = make_backend(n[:-5])
+        be.half = True      # the weights path of open-vocab backends is derived from their name, which therefore stays
+        return be
+    if re.search(r"_trt(32)?r?$", n):
+        # TensorRT engine built by runners.trt_build (vocabulary of open-vocab models is baked in). Suffix: _trt FP16 640x640
+        # square; _trt32 FP32 square (MODELS/fp32); _trtr / _trt32r FP16 / FP32 at the rectangular 480x640 shape PyTorch uses for
+        # 800x600 frames (MODELS/rect, MODELS/rect32); the FP32 and rect variants are for plain detectors.
+        suffix = re.search(r"_trt(32)?r?$", n).group()
+        folder = {"_trt": "", "_trt32": "fp32", "_trtr": "rect", "_trt32r": "rect32"}[suffix]
+        stem = make_backend(n[:-len(suffix)]).name
+        be = UltralyticsBackend(os.path.join(folder, stem), ".engine")
         be.name = n
         return be
-    if n in ("yolo11m", "yolo11x"):
+    if re.fullmatch(r"yolo26[nsmlx]|yolo11[nmlx]|yolov8[sx]", n):
         return UltralyticsBackend(n)
-    if re.fullmatch(r"yolo26[nsmlx]", n):
-        return UltralyticsBackend(n)
+    if re.fullmatch(r"yoloe26[nsmlx]_baked", n):
+        return UltralyticsBackend("yoloe_baked/yoloe-26%s-seg-baked" % n[7])
     if re.fullmatch(r"yoloe26[nsmlx]", n):
         return YoloeBackend("yoloe-26%s-seg" % n[-1])
     if re.fullmatch(r"ovdeim_[sml]", n):
-        return OvDeimBackend(n[-1])
+        return OvDeimBackend(n[7])
     if n.startswith("yolov8") and "world" in n:
         return YoloWorldBackend(n)
     if n.startswith("yolo-world"):
@@ -444,7 +455,7 @@ def make_backend(name, **kw):
         be = make_ablation_backend(model, fmt, px, roi, quant)
         be.name = n
         return be
-    if n.startswith(("qwen35", "gemma4")):
+    if n.startswith(("qwen35", "gemma4", "gemma3")):
         # qwen35_2b / gemma4_e2b (vLLM only), optional _fp8 suffix: yes/no decision, thinking off
         from runners.fm.backends_ablation import make_ablation_backend
         be = make_ablation_backend(strip_suffix(n, "_fp8"), "sb_decision", quant="fp8" if n.endswith("_fp8") else "bf16")

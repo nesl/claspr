@@ -2,6 +2,7 @@
 them): detect(frame) -> ([], timing). They run the model on a recorded frame with fixed ego state; the output is not
 scored here. Each runs in its own env: SimLingo (envs/claspr-simlingo), Epona (envs/claspr-epona), Alpamayo 1.5
 (envs/alpamayo)."""
+import glob
 import os
 import time
 from collections import deque
@@ -65,8 +66,10 @@ class AlpamayoBackend(Backend):
         from alpamayo1_5 import helper
         from alpamayo1_5.models.alpamayo1_5 import Alpamayo1_5
         self.torch, self.helper = torch, helper
+        # the VLM backbone is the licensed local Cosmos-Reason2-8B snapshot: a directory path, not the repo id, so no hub lookup is made
+        cosmos = glob.glob(os.path.join(os.environ["HF_HOME"], "hub", "models--nvidia--Cosmos-Reason2-8B", "snapshots", "*"))[0]
         self.model = Alpamayo1_5.from_pretrained(os.path.join(os.environ.get("CLASPR_MODELS", os.path.expanduser("~/claspr_models")), "alpamayo", "1.5-10B"),
-                                                 dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda")
+                                                 vlm_name_or_path=cosmos, dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda")
         self.processor = helper.get_processor(self.model.tokenizer)
         return self
 

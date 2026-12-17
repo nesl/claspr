@@ -1,6 +1,6 @@
 """Parity of TensorRT engines with their PyTorch models on the profile frames (criteria: results/summaries/trt_parity.md).
 
-    python -m runners.trt_parity --frames DIR MODEL [MODEL ...] --out CSV     (MODEL = PyTorch name; MODEL_trt is its engine)
+    python -m runners.trt_parity --frames DIR MODEL [MODEL ...] --out CSV     (MODEL = PyTorch name, engine MODEL_trt; or MODEL:ENGINE_NAME)
 Untimed. Run one model per lock hold. CSV rows are appended, one per MODEL.
 """
 import argparse
@@ -12,6 +12,7 @@ import numpy as np
 from runners.fm.backends import SB_CLASSES, make_backend
 from runners.profile import load_frames
 
+BOOT = 2000                      # frame-resampling draws for the matched-fraction 95% CI (seed 0); reported, not part of the verdict
 PASS = dict(matched=0.95, iou=0.95, count=0.95, score_diff=0.05, corr=0.95)
 
 
@@ -50,6 +51,11 @@ def compare(ref, new):
            "count": float(np.mean([len(r) == len(n) for r, n in zip(ref, new)])),
            "score_diff": float(np.mean(np.abs(s_ref - s_new))) if ms else float("nan"),
            "corr": float(np.corrcoef(s_ref, s_new)[0, 1]) if len(ms) > 2 else float("nan")}
+    per = np.array([[len(r), len(match(r, n))] for r, n in zip(ref, new)])
+    rng = np.random.default_rng(0)
+    boots = [per[i].sum(0) for i in rng.integers(0, len(per), (BOOT, len(per)))]
+    rate = [m / n for n, m in (b for b in boots) if n]
+    row["matched_ci95"] = "%.3f-%.3f" % tuple(np.percentile(rate, [2.5, 97.5])) if rate else ""
     row["verdict"] = "PASS" if all(row[k] >= v if k != "score_diff" else row[k] < v for k, v in PASS.items()) else "MISMATCH"
     return row
 
@@ -61,8 +67,10 @@ if __name__ == "__main__":
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     frames = load_frames(a.frames)
-    for m in a.models:
-        row = {"model": m + "_trt", "n_frames": len(frames), **compare(detections(m, frames), detections(m + "_trt", frames))}
+    for spec in a.models:
+        ref, _, trt = spec.partition(":")
+        trt = trt or ref + "_trt"
+        row = {"model": trt, "n_frames": len(frames), **compare(detections(ref, frames), detections(trt, frames))}
         new = not os.path.exists(a.out)
         with open(a.out, "a", newline="") as fh:
             w = csv.DictWriter(fh, list(row))
