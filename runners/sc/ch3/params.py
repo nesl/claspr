@@ -135,5 +135,6 @@ gap_int_hi = 6.0
 gap_vcap = 15.0      # m/s, ego speed cap
 frame_encoding = 'zlib'   # 'jpeg' (quality jpeg_quality) or 'zlib' (Ch3)
 jpeg_quality = 90
+depth_encoding = '16bit1000'   # depth code of the jpeg path, see runners/depth_codec.py
 if _os.environ.get('CLASPR_SC_PARAMS'):
     globals().update(_json.loads(_os.environ['CLASPR_SC_PARAMS']))

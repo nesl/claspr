@@ -61,6 +61,7 @@ def build_params(cfg):
         "gap_hold_s": cfg.get("gap_hold_s", 1.0),     # perception-dropout hold before braking (controller)
         "frame_encoding": cfg.get("frame_encoding", "zlib" if cfg["controller"].startswith("ch3_parity") else "jpeg"),
         "jpeg_quality": cfg.get("jpeg_quality", 90),
+        "depth_encoding": cfg.get("depth_encoding", "16bit1000"),
         "perception_loc": PERC_MAP[cfg["perception"]],
         "control_loc": PERC_MAP[cfg["control"]],
         "distributed": True,
@@ -488,7 +489,7 @@ class Run:
             depth_c = copy.copy(depth)
             from runners.sc.pipeline import encode_frames
             te0 = time.time()
-            frame_c.frame, depth_c.frame = encode_frames(frame.frame, depth.frame, params.frame_encoding, params.jpeg_quality)
+            frame_c.frame, depth_c.frame = encode_frames(frame.frame, depth.frame, params.frame_encoding, params.jpeg_quality, params.depth_encoding)
             encode_ms = (time.time() - te0) * 1000
             msg = SensorMessage(timestamp=L["frame_id"], frame=frame_c, depth_frame=depth_c, pose=L["pose"])
             msg.encoding = params.frame_encoding

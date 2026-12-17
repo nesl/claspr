@@ -11,6 +11,7 @@ import zlib
 
 import numpy as np
 
+from runners import depth_codec
 from runners.sc import paths  # noqa: F401  (sys.path)
 import params
 from perception.object_tracking import ObjectTracker
@@ -24,9 +25,10 @@ from prediction.predictor import get_predictions
 _POOL = None
 
 
-def encode_frames(frame, depth, encoding, quality=90):
+def encode_frames(frame, depth, encoding, quality=90, depth_encoding="16bit1000"):
     """Client side. zlib = Ch3 (raw RGB uint8 + raw float32 depth). jpeg = JPEG(quality) RGB + 16-bit PNG depth
-    (normalised depth * 65535, 1.5 cm resolution at the 1000 m far plane, lossless PNG, compression level 1)."""
+    (normalised depth * 65535, 1.5 cm resolution at the 1000 m far plane, lossless PNG, compression level 1);
+    depth_encoding picks another depth code (runners/depth_codec.py)."""
     if encoding == 'zlib':
         return zlib.compress(frame), zlib.compress(depth)
     import cv2
@@ -36,8 +38,8 @@ def encode_frames(frame, depth, encoding, quality=90):
         _POOL = ThreadPoolExecutor(max_workers=1)
 
     def _depth():
-        d16 = np.clip(np.rint(depth * 65535.0), 0, 65535).astype(np.uint16)
-        return cv2.imencode('.png', d16, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
+        return cv2.imencode('.png', depth_codec.encode(depth * depth_codec.FAR_M, depth_encoding),
+                            [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
     fut = _POOL.submit(_depth)   # cv2 releases the GIL: RGB JPEG and depth PNG encode in parallel
     jb = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
     return jb, fut.result()
@@ -56,7 +58,7 @@ def decode_sensor(msg):
         msg.frame_jpeg = msg.frame.frame
         msg.frame.frame = cv2.imdecode(np.frombuffer(msg.frame.frame, dtype=np.uint8), cv2.IMREAD_COLOR)
         d16 = cv2.imdecode(np.frombuffer(msg.depth_frame.frame, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
-        msg.depth_frame.frame = (d16.astype(np.float32) / 65535.0)
+        msg.depth_frame.frame = depth_codec.decode(d16, params.depth_encoding, (params.camera_image_height, params.camera_image_width)) / depth_codec.FAR_M
     msg.decode_ms = (time.time() - t0) * 1000
     return msg
 

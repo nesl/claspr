@@ -14,6 +14,7 @@ import time
 
 import numpy as np
 import yaml
+from runners.depth_codec import MODES
 from runners.paths import ORIN_HOST
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -42,6 +43,7 @@ def main():
     ap.add_argument("--orin-host", default=ORIN_HOST)
     ap.add_argument("--orin-port", type=int, default=10530)
     ap.add_argument("--device-model", default=None)   # device tier detector name for the run id/meta (default: SA.yaml tiers.device.model)
+    ap.add_argument("--depth-encoding", default=None, choices=sorted(MODES))   # round-trip the depth through this code before sending (default: float depth as decoded)
     ap.add_argument("--save-depth", type=int, default=0)   # rep 1 only: save this many float32 depth frames (metres) with ground truth
     ap.add_argument("--depth-stride", type=int, default=2)
     ap.add_argument("--depth-dir", default=None)
@@ -104,7 +106,7 @@ def main():
     meta = {
         "run_id": run_id, "scenario": "SA", "tier": a.tier, "model": tier["model"], "weights": weights,
         "format": tier["format"], "rep": a.rep, "seed": seed, "send_policy": cl.policy,
-        "camera_fps": cl.camera_fps, "warmup_calls": scn["detector"]["warmup_calls"], "network": "none",
+        "camera_fps": cl.camera_fps, "depth_encoding": a.depth_encoding, "warmup_calls": scn["detector"]["warmup_calls"], "network": "none",
         "emulated": False, "git": git_info(), "end_reason": reason,
         "carla": {"image": os.environ.get("CARLA_IMAGE", "carlasim/carla:0.9.15"), "port": a.carla_port,
                   "flags": "-RenderOffScreen -quality-level=Epic -ResX=1280 -ResY=720 -benchmark -fps=20 -nosound",

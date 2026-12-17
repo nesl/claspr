@@ -22,6 +22,7 @@ import numpy as np
 
 from runners.framing import recv_msg, send_msg, unpack
 from runners.netdelay import DelayLog
+from runners.depth_codec import roundtrip
 from runners.depth_dump import DepthDump
 from runners.sa.geom import Camera, box_corners_world, decode_depth, project_box, ray_obb_distance
 
@@ -243,6 +244,8 @@ class SAClient:
             depth = decode_depth(draw, bgr.shape[0], bgr.shape[1])
             if self.depth_dump:
                 self.depth_dump.add(frame, depth)
+            if self.args.depth_encoding:
+                depth = roundtrip(depth, self.args.depth_encoding)
             ser = pack_fast({"frame_id": counter, "capture_frame": frame, "capture_sim": csim,
                              "bgr": bgr, "depth": depth})
             send_wall = time.time()
