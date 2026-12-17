@@ -5,6 +5,7 @@ dets   : list of {cls, conf, x1, y1, x2, y2} in pixels of the input frame
 timing : {preprocess_ms, model_ms, postprocess_ms, ...extra keys}
 Frames are RGB-ordered uint8 ndarrays (H, W, 3) as sent by the SB client.
 """
+import glob
 import json
 import os
 import re
@@ -12,11 +13,15 @@ import time
 
 import numpy as np
 
-MODELS_DIR = os.path.expanduser("~/claspr_models")
+from runners.paths import MODELS as MODELS_DIR
 SB_CLASSES = ["car", "truck", "motorcycle", "bicycle", "person"]
 # classes that count for the SB brake rule (truck is requested from open-vocab models only)
 TARGET_CLASSES = ["car", "motorcycle", "bicycle", "person"]
 GDINO_PROMPT = "car. truck. person. bicycle. motorcycle."
+
+
+def strip_suffix(s, suffix):
+    return s[:-len(suffix)] if s.endswith(suffix) else s
 
 
 def _sync():
@@ -47,13 +52,14 @@ class Backend:
 
 
 class UltralyticsBackend(Backend):
-    def __init__(self, name):
-        self.name = name
+    def __init__(self, name, ext=".pt"):
+        self.name = self.stem = name
+        self.ext = ext
 
     def load(self):
         from ultralytics import YOLO
-        w = os.path.join(MODELS_DIR, self.name + ".pt")
-        self.model = YOLO(w if os.path.exists(w) else self.name + ".pt")
+        w = os.path.join(MODELS_DIR, self.stem + self.ext)
+        self.model = YOLO(w if os.path.exists(w) else self.stem + ".pt", task="segment" if "seg" in self.stem else "detect")
         self.names = self.model.names
         return self
 
@@ -89,6 +95,77 @@ class YoloWorldBackend(UltralyticsBackend):
         self.model.set_classes(SB_CLASSES)
         self.names = self.model.names
         return self
+
+
+class YoloeBackend(UltralyticsBackend):
+    def load(self):
+        from ultralytics import YOLOE
+        self.model = YOLOE(os.path.join(MODELS_DIR, self.name + ".pt"))
+        self.model.set_classes(SB_CLASSES, self.model.get_text_pe(SB_CLASSES))
+        self.names = self.model.names
+        return self
+
+
+class RfdetrBackend(Backend):
+    """RF-DETR (rfdetr package, COCO ids); timing is one model_ms (the package does not split stages).
+    XL and 2XL come from rfdetr_plus. engine=True loads the FP16 TensorRT engine written by export_engine()."""
+    CLASSES = {"nano": "Nano", "small": "Small", "medium": "Medium", "large": "Large", "xl": "XLarge", "2xl": "2XLarge"}
+
+    def __init__(self, size, thr=0.25, engine=False):
+        self.name = "rfdetr_" + size + ("_trt" if engine else "")
+        self.size = size
+        self.thr = thr
+        self.use_engine = engine
+        self.engine_dir = os.path.join(MODELS_DIR, "rfdetr_trt", size)
+
+    def load(self):
+        import rfdetr
+        from rfdetr.assets.coco_classes import COCO_CLASSES
+        self.names = COCO_CLASSES
+        if self.use_engine:
+            self.model = rfdetr.RFDETRInference(glob.glob(os.path.join(self.engine_dir, "*_fp16.trt"))[0], device="cuda")
+        else:
+            if self.size in ("xl", "2xl"):
+                import rfdetr_plus as rfdetr
+            self.model = getattr(rfdetr, "RFDETR" + self.CLASSES[self.size])(device="cuda")
+        return self
+
+    def export_engine(self):
+        self.model.export(output_dir=self.engine_dir, format="tensorrt", fp16=True)
+
+    def detect(self, frame):
+        _sync()
+        t0 = time.perf_counter()
+        d = self.model.predict(frame, threshold=self.thr)
+        _sync()
+        t1 = time.perf_counter()
+        dets = [{"cls": self.names[int(c)], "conf": float(s), "x1": float(b[0]), "y1": float(b[1]),
+                 "x2": float(b[2]), "y2": float(b[3])} for b, s, c in zip(d.xyxy, d.confidence, d.class_id)]
+        return dets, {"preprocess_ms": 0.0, "model_ms": (t1 - t0) * 1000, "postprocess_ms": 0.0}
+
+
+class OvDeimBackend(Backend):
+    """OV-DEIM (LibreYOLO port, CC BY-NC weights). Run in the envs/ovdeim environment."""
+    def __init__(self, size):
+        self.name = "ovdeim_" + size
+        self.size = size
+
+    def load(self):
+        from libreyolo import LibreOpenVocab
+        self.model = LibreOpenVocab("ov-deim-" + self.size)
+        self.model.set_classes(SB_CLASSES)
+        return self
+
+    def detect(self, frame):
+        _sync()
+        t0 = time.perf_counter()
+        r = self.model.predict(frame)
+        r = r[0] if isinstance(r, (list, tuple)) else r
+        _sync()
+        t1 = time.perf_counter()
+        dets = [{"cls": r.names[int(c)], "conf": float(s), "x1": float(b[0]), "y1": float(b[1]), "x2": float(b[2]),
+                 "y2": float(b[3])} for b, s, c in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist())]
+        return dets, {"preprocess_ms": 0.0, "model_ms": (t1 - t0) * 1000, "postprocess_ms": 0.0}
 
 
 class HFDetectorBase(Backend):
@@ -327,9 +404,29 @@ ABLATION_RUNGS = {
 
 def make_backend(name, **kw):
     n = name.lower()
+    if n in ("simlingo", "epona", "alpamayo15"):
+        from runners.fm import backends_vla
+        return {"simlingo": backends_vla.SimLingoBackend, "epona": backends_vla.EponaBackend,
+                "alpamayo15": backends_vla.AlpamayoBackend}[n]()
+    if n.startswith("rfdetr_"):
+        return RfdetrBackend(strip_suffix(n[7:], "_trt"), engine=n.endswith("_trt"))
+    if n.endswith("_trt"):
+        # TensorRT engine built by runners.trt_build (vocabulary of open-vocab models is baked in)
+        stem = make_backend(n[:-4]).name
+        be = UltralyticsBackend(stem, ".engine")
+        be.name = n
+        return be
     if n in ("yolo11m", "yolo11x"):
         return UltralyticsBackend(n)
-    if n.startswith("yolo-world") or n.startswith("yolov8") and "world" in n:
+    if re.fullmatch(r"yolo26[nsmlx]", n):
+        return UltralyticsBackend(n)
+    if re.fullmatch(r"yoloe26[nsmlx]", n):
+        return YoloeBackend("yoloe-26%s-seg" % n[-1])
+    if re.fullmatch(r"ovdeim_[sml]", n):
+        return OvDeimBackend(n[-1])
+    if n.startswith("yolov8") and "world" in n:
+        return YoloWorldBackend(n)
+    if n.startswith("yolo-world"):
         return YoloWorldBackend(kw.get("weights", "yolov8x-worldv2"))
     if n == "yoloworld":
         return YoloWorldBackend(kw.get("weights", "yolov8x-worldv2"))
@@ -345,6 +442,12 @@ def make_backend(name, **kw):
         from runners.fm.backends_ablation import make_ablation_backend
         model, fmt, px, roi, quant = ABLATION_RUNGS[n]
         be = make_ablation_backend(model, fmt, px, roi, quant)
+        be.name = n
+        return be
+    if n.startswith(("qwen35", "gemma4")):
+        # qwen35_2b / gemma4_e2b (vLLM only), optional _fp8 suffix: yes/no decision, thinking off
+        from runners.fm.backends_ablation import make_ablation_backend
+        be = make_ablation_backend(strip_suffix(n, "_fp8"), "sb_decision", quant="fp8" if n.endswith("_fp8") else "bf16")
         be.name = n
         return be
     if n.startswith("qwen"):

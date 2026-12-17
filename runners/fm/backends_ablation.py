@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 
 
+from runners.paths import MODELS
 from runners.fm.backends import (Backend, DECISION_PROMPT, GROUNDING_PROMPT, SB_CLASSES, parse_boxes)
 
 # ROI of the road ahead: all 248 screen2 GT boxes lie in x 378..429, y 176..194 (68..221 m, 800x600 frame).
@@ -58,6 +59,12 @@ SA_PERCEPTION_PROMPT = ("This is the forward-facing camera image of a car drivin
 MODE_PROMPT = {"sb_decision": DECISION_PROMPT, "decision": DECISION_PROMPT, "sc_perception": SC_PERCEPTION_PROMPT,
                "sc_decision": SC_DECISION_PROMPT, "sa_perception": SA_PERCEPTION_PROMPT}
 NUMERIC = ("sc_perception", "sa_perception")
+def local_vlm(model):
+    """Local dir of a Qwen3.5 / Gemma 4 model name: qwen35_4b, gemma4_e2b."""
+    fam, size = model.split("_")[:2]
+    return os.path.join(MODELS, fam, size.upper())
+
+NO_THINK = {True: {"enable_thinking": False}, False: {}}
 
 
 def parse_number(text):
@@ -285,7 +292,8 @@ def _hf_prefix_fn(tok, c, prompt_len_ref):
 class QwenVLLM(AblationBackend):
     def __init__(self, spec):
         super().__init__(spec)
-        self.size = "7B" if "7b" in spec.model else "3B"
+        self.q35 = spec.model.startswith(("qwen35", "gemma4"))
+        self.size = spec.model.split("_")[1].upper() if self.q35 else "7B" if "7b" in spec.model else "3B"
         if spec.fmt not in MAX_TOK:
             raise NotSupported(spec.fmt)
 
@@ -294,14 +302,17 @@ class QwenVLLM(AblationBackend):
         from transformers import AutoProcessor
         from vllm import LLM, SamplingParams
         awq = self.spec.quant == "awq"
-        hf = "Qwen/Qwen2.5-VL-%s-Instruct%s" % (self.size, "-AWQ" if awq else "")
-        gm = float(os.environ.get("CLASPR_QWEN_GPU_MEM", 0) or 0) or {"3B": 0.30, "7B": 0.55 if not awq else 0.35}[self.size]
+        hf = local_vlm(self.spec.model) if self.q35 else "Qwen/Qwen2.5-VL-%s-Instruct%s" % (self.size, "-AWQ" if awq else "")
+        gm = float(os.environ.get("CLASPR_QWEN_GPU_MEM", 0) or 0) or (0.30 if self.q35 else {"3B": 0.30, "7B": 0.55 if not awq else 0.35}[self.size])
         mp = max(self.spec.pixels, 480000)
-        self.processor = AutoProcessor.from_pretrained(hf, min_pixels=28 * 28 * 4, max_pixels=mp)
+        self.processor = AutoProcessor.from_pretrained(hf) if self.q35 else AutoProcessor.from_pretrained(hf, min_pixels=28 * 28 * 4, max_pixels=mp)
         kw = dict(model=hf, max_model_len=4096, gpu_memory_utilization=gm, limit_mm_per_prompt={"image": 1},
                   dtype="float16" if awq else "bfloat16", enforce_eager=os.environ.get("QWEN_EAGER", "1") == "1",
-                  enable_prefix_caching=False, mm_processor_kwargs={"min_pixels": 28 * 28 * 4, "max_pixels": mp},
-                  disable_log_stats=True, seed=0)
+                  enable_prefix_caching=False, disable_log_stats=True, seed=0)
+        if self.q35:
+            kw["quantization"] = "fp8" if self.spec.quant == "fp8" else None
+        else:
+            kw["mm_processor_kwargs"] = {"min_pixels": 28 * 28 * 4, "max_pixels": mp}
         try:
             self.llm = LLM(mm_processor_cache_gb=0, **kw)
         except TypeError:
@@ -313,13 +324,13 @@ class QwenVLLM(AblationBackend):
         self.sp = SamplingParams(temperature=0.0, max_tokens=MAX_TOK[self.spec.fmt], **kw)
         self.prompt = MODE_PROMPT.get(self.spec.fmt) or {"compact": COMPACT_PROMPT, "full": GROUNDING_PROMPT}[self.spec.fmt]
         msgs = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": self.prompt}]}]
-        self.text = self.processor.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+        self.text = self.processor.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, **NO_THINK[self.q35])
         return self
 
     def detect(self, frame):
         h, w = frame.shape[:2]
         tp = time.perf_counter()
-        img, ox, oy, sx, sy = prep_image(frame, self.spec.pixels, self.spec.roi, mult=28)
+        img, ox, oy, sx, sy = prep_image(frame, self.spec.pixels, self.spec.roi, mult=32 if self.q35 else 28)
         eng = self.llm.llm_engine
         self._rid = getattr(self, "_rid", 0) + 1
         rid = "r%d" % self._rid
@@ -619,8 +630,10 @@ def make_ablation_backend(model, fmt="full", pixels=480000, roi=None, quant="bf1
         raise NotSupported("format " + fmt)
     if model.startswith("qwen25vl"):
         return QwenVLLM(spec)
+    if model.startswith(("qwen35", "gemma4")):
+        return QwenVLLM(spec)
     if quant != "bf16":
-        raise NotSupported("quant only for Qwen2.5-VL")
+        raise NotSupported("quant only for Qwen")
     if model == "qwen3vl_2b":
         return Qwen3VL(spec)
     if model.startswith("smolvlm"):

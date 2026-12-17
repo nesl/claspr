@@ -40,3 +40,34 @@ def test_backend_cpu(name):
     for k in ("preprocess_ms", "model_ms", "postprocess_ms"):
         assert k in tim
 
+
+
+def test_new_rung_names_route_without_loading():
+    from runners.fm import backends as B
+    from runners.fm import backends_ablation as A
+    assert isinstance(make_backend("yoloe26s"), B.YoloeBackend) and make_backend("yoloe26s").name == "yoloe-26s-seg"
+    assert make_backend("yolo26x").name == "yolo26x" and make_backend("rfdetr_small").size == "small"
+    assert make_backend("yolov8m-worldv2").name == "yolov8m-worldv2"
+    q = make_backend("qwen35_4b_fp8")
+    assert isinstance(q, A.QwenVLLM) and q.spec.quant == "fp8" and q.size == "4B"
+
+
+def test_trt_and_rfdetr_xl_names():
+    t = make_backend("yoloe26s_trt")
+    assert t.name == "yoloe26s_trt" and t.stem == "yoloe-26s-seg" and t.ext == ".engine"
+    r = make_backend("rfdetr_2xl_trt")
+    assert r.use_engine and r.size == "2xl" and r.name == "rfdetr_2xl_trt"
+
+
+def test_gemma4_and_rfdetr_engine_routes():
+    from runners.fm import backends_ablation as A
+    assert isinstance(make_backend("gemma4_e2b"), A.QwenVLLM)
+    assert A.local_vlm("gemma4_e2b").endswith("gemma4/E2B") and A.local_vlm("qwen35_0.8b").endswith("qwen35/0.8B")
+
+
+def test_vla_and_ovdeim_routes():
+    from runners.fm import backends as B
+    from runners.fm import backends_vla as V
+    assert isinstance(make_backend("ovdeim_m"), B.OvDeimBackend) and make_backend("ovdeim_m").size == "m"
+    assert isinstance(make_backend("simlingo"), V.SimLingoBackend) and isinstance(make_backend("epona"), V.EponaBackend)
+    assert isinstance(make_backend("alpamayo15"), V.AlpamayoBackend)
