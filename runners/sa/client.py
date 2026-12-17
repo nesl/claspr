@@ -22,6 +22,7 @@ import numpy as np
 
 from runners.framing import recv_msg, send_msg, unpack
 from runners.netdelay import DelayLog
+from runners.depth_dump import DepthDump
 from runners.sa.geom import Camera, box_corners_world, decode_depth, project_box, ray_obb_distance
 
 
@@ -56,6 +57,8 @@ class SAClient:
         self.events = {}
         self.dlog = DelayLog(os.path.join(out_dir, "delays.csv"))   # network none: header only
         self.ack_wall_by_id = {}
+        self.depth_dump = (DepthDump(args.depth_dir, args.save_depth, args.depth_stride)
+                           if args.save_depth and args.rep == 1 else None)
 
     # ---- scene -------------------------------------------------------
     def setup_scene(self):
@@ -238,6 +241,8 @@ class SAClient:
             frame, csim, cwall, bgr, draw = item
             ts = time.time()
             depth = decode_depth(draw, bgr.shape[0], bgr.shape[1])
+            if self.depth_dump:
+                self.depth_dump.add(frame, depth)
             ser = pack_fast({"frame_id": counter, "capture_frame": frame, "capture_sim": csim,
                              "bgr": bgr, "depth": depth})
             send_wall = time.time()
@@ -331,6 +336,8 @@ class SAClient:
 
     def finish(self):
         self.stop_threads = True
+        if self.depth_dump:
+            self.depth_dump.close({f: self._gt_row(f) for f, _ in self.depth_dump.names})
         rows = []
         for frame in sorted(self.captured):
             if self.run_start_frame is None or frame < self.run_start_frame:

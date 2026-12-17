@@ -27,6 +27,11 @@ from runners.netdelay import DelayedPipe, DelayLog, DelayTrace
 MPH = 0.44704
 
 
+def pace_period(control_hz):
+    """Seconds per control step; 0 leaves the loop unpaced."""
+    return 1.0 / control_hz if control_hz and control_hz > 0 else 0.0
+
+
 class SBClient:
     def __init__(self, scn, args, out_dir, delay_trace=None, frames_dir=None):
         self.scn, self.args, self.out = scn, args, out_dir
@@ -303,6 +308,8 @@ class SBClient:
         last_log = 0.0
         timeout_s = self.args.timeout_s
         stop_reason = "timeout"
+        period = pace_period(self.args.control_hz)
+        next_tick = self.t0
         while time.time() - self.t0 < timeout_s:
             now = time.time()
             rel = now - self.t0
@@ -418,6 +425,9 @@ class SBClient:
                              "%.3f" % tt.x if tt else "", "%.3f" % tt.y if tt else "",
                              "%.3f" % tt.z if tt else "", "0.0" if tt else "", "%.3f" % gap,
                              "%.3f" % throttle, "%.3f" % steer, "%.3f" % brake, int(sent >= 0)])
+            if period:
+                next_tick += period
+                time.sleep(max(0.0, next_tick - time.time()))
         tk.close()
         self.events["end"] = {"reason": stop_reason, "rel_time": time.time() - self.t0}
         time.sleep(0.15)                      # let a late collision callback arrive
@@ -425,6 +435,7 @@ class SBClient:
         self.events["safety"] = geo.safety_metrics(self.min_gap, self.stop_gap,
                                                    self.collisions)
         self.events["frames"] = {"policy": self.policy, "camera_fps": self.camera_fps,
+                                 "control_hz": self.args.control_hz,
                                  "captured": self.frames_captured, "sent": self.frame_counter,
                                  "dropped": self.frames_dropped}
         self.events["run_wall_start"] = self.t0

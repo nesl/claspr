@@ -106,16 +106,18 @@ def main():
     ap.add_argument("--pad-orin", action="store_true")        # device emulation: pad to Ch3 Orin server-time samples
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
     ap.add_argument("--camera-fps", type=float, default=None)
+    ap.add_argument("--control-hz", type=float, default=0)    # 0 = unpaced loop (legacy); >0 = one control step per 1/hz s
     ap.add_argument("--trigger", default=None, choices=["time_window", "time_window_rate", "frames_3", "dnn_era"])
     ap.add_argument("--k", type=int, default=None)
     ap.add_argument("--window-s", type=float, default=None)
     ap.add_argument("--warmup", type=int, default=None)
     ap.add_argument("--save-frames", action="store_true")      # every captured frame + ground truth
+    ap.add_argument("--skip-rtt-probe", action="store_true")   # do not ping the Orin before the run
     ap.add_argument("--label", default="")
     ap.add_argument("--timeout-s", type=float, default=120)
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     a = ap.parse_args()
-    rtt = measure_rtt()
+    rtt = None if a.skip_rtt_probe else measure_rtt()
 
     scn = yaml.safe_load(open(os.path.join(ROOT, "configs/scenarios/%s.yaml" % a.scenario)))
     net_cfg = yaml.safe_load(open(os.path.join(ROOT, "configs/network.yaml")))
@@ -179,7 +181,7 @@ def main():
     meta = {
         "run_id": run_id, "scenario": a.scenario, "tier": a.tier, "network": a.network, "model": a.model,
         "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph, "vehicle": a.vehicle, "obstacle": a.obstacle,
-        "send_policy": cl.policy, "camera_fps": cl.camera_fps,
+        "send_policy": cl.policy, "camera_fps": cl.camera_fps, "control_hz": a.control_hz,
         "warmup_calls": a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0),
         "trigger": trig["trigger"], "trigger_k": trig["k"], "trigger_window_s": trig["window_s"],
         "trigger_frame_time": "capture_wall" if trig["trigger"] != "frames_3" else None,

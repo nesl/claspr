@@ -23,6 +23,7 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
+from runners.depth_dump import DepthDump  # noqa: E402
 from runners.paths import expand  # noqa: E402
 
 PERC_MAP = {"device": "local", "cloud": "cloud"}
@@ -147,6 +148,8 @@ class Run:
         # state shared between threads
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
+        self.depth_dump = DepthDump(cfg["depth_dir"], cfg["save_depth"], cfg.get("depth_stride", 2)) if cfg.get("save_depth") else None
+        self.depth_gt = {}            # frame_id -> ground-truth distances of the saved depth frames
         self.latest = None            # dict: tick, frame, depth, pose, sim_time, wall, actual_distance
         self.ctrl_lock = threading.Lock()
         self.ctrl = None              # dict: throttle, steer, brake, frame_id, info, recv_wall, send_wall, ...
@@ -324,6 +327,8 @@ class Run:
             prev.update({"sim": sim_time, "acc": acc, "speed": speed, "accfd": acc_fd})
 
             if phase == "run":
+                if self.depth_dump and self.depth_dump.add(frame_id, dep.frame * 1000.0):   # frames hold depth / 1000 m
+                    self.depth_gt[frame_id] = {"sim_time": sim_time, "centre_distance": actual, "bumper_gap": bgap}
                 # publish newest frame
                 with self.cond:
                     self.latest = {"tick": tick, "frame_id": frame_id, "frame": rgb, "depth": dep, "pose": pose,
@@ -571,6 +576,8 @@ class Run:
                 pass
         if not self.error and len(self.frame_rows) < 5:
             self.error = "pipeline produced %d frames" % len(self.frame_rows)
+        if self.depth_dump:
+            self.depth_dump.close(self.depth_gt)
         self.write_outputs()
 
     def write_outputs(self):

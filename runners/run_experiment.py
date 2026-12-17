@@ -95,6 +95,7 @@ def main():
     ap.add_argument("--framing", default=None, choices=["pickle", "jpeg"])   # camera frame wire format (default: SB.yaml client.framing)
     ap.add_argument("--send-policy", default=None, choices=["latest_only", "fifo_all"])
     ap.add_argument("--camera-fps", type=float, default=None)
+    ap.add_argument("--control-hz", type=float, default=0)    # 0 = unpaced loop (legacy); >0 = one control step per 1/hz s
     ap.add_argument("--trigger", default=None, choices=["time_window", "time_window_rate", "frames_3", "dnn_era"])
     ap.add_argument("--k", type=int, default=None)
     ap.add_argument("--window-s", type=float, default=None)
@@ -181,7 +182,7 @@ def main():
     meta = {
         "run_id": run_id, "scenario": a.scenario, "tier": a.tier, "network": a.network, "model": a.model,
         "rep": a.rep, "seed": a.seed, "speed_mph": a.speed_mph, "vehicle": a.vehicle, "obstacle": a.obstacle,
-        "send_policy": cl.policy, "camera_fps": cl.camera_fps,
+        "send_policy": cl.policy, "camera_fps": cl.camera_fps, "control_hz": a.control_hz,
         "warmup_calls": a.warmup if a.warmup is not None else scn["detector"].get("warmup_calls", 0),
         "trigger": trig["trigger"], "trigger_name": tname, "trigger_k": trig["k"], "trigger_window_s": trig["window_s"],
         "trigger_frame_time": "capture_wall" if trig["trigger"] != "frames_3" else None, "framing": framing,

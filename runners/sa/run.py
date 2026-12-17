@@ -42,6 +42,9 @@ def main():
     ap.add_argument("--orin-host", default=ORIN_HOST)
     ap.add_argument("--orin-port", type=int, default=10530)
     ap.add_argument("--device-model", default=None)   # device tier detector name for the run id/meta (default: SA.yaml tiers.device.model)
+    ap.add_argument("--save-depth", type=int, default=0)   # rep 1 only: save this many float32 depth frames (metres) with ground truth
+    ap.add_argument("--depth-stride", type=int, default=2)
+    ap.add_argument("--depth-dir", default=None)
     ap.add_argument("--label", default="run")
     ap.add_argument("--out-root", default=os.path.join(ROOT, "results"))
     ap.add_argument("--scenario-file", default=os.path.join(ROOT, "configs/scenarios/SA.yaml"))
