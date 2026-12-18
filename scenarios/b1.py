@@ -14,7 +14,7 @@ import math
 
 from scenarios import _common as C
 from scenarios.b2 import CAM
-from scenarios.c1 import Route, straight_start
+from scenarios.c1 import Route, SPAN_MAX_DEG, straight_start
 from scenarios.c2 import C2
 
 EGO_KMH = 40.0
@@ -64,7 +64,7 @@ class B1(C.Pilot):
         self.ego_s = 0.0
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(ego_kmh=EGO_KMH, onset_ttc_s=onset_ttc, walker_start_m=start_s, walker_speed_mps=walk, curb_offset_m=offset,
-                           walker_bp=bp.id, spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, turn_s=TURN_S, cross_speed_mps=CROSS_SPEED_MPS,
+                           walker_bp=bp.id, spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, turn_s=TURN_S, cross_speed_mps=CROSS_SPEED_MPS,
                            onset_distance_m=onset_ttc * C.kmh(EGO_KMH), curb_line_m=CURB_LINE_M)
 
     def _find_start(self, order, start_s):

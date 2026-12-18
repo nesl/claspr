@@ -20,7 +20,7 @@ import math
 
 from scenarios import _common as C
 from scenarios.b2 import CAM, LANE_SAMPLES_M, project
-from scenarios.c1 import KP, Route, straight_start, smoothstep, SPEED_BIAS_MPS, VAN, VAN_LEN_M, EGO_LEN_M, MAX_KMH
+from scenarios.c1 import KP, Route, SPAN_MAX_DEG, straight_start, smoothstep, SPEED_BIAS_MPS, VAN, VAN_LEN_M, EGO_LEN_M, MAX_KMH
 
 EGO_KMH = 30.0
 LEADER_KMH = 30.0
@@ -94,7 +94,7 @@ class C2(C.Pilot):
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
             ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, lead_gap_m=lead_gap, zone_start_m=self.s0, taper_m=TAPER_M, zone_end_m=self.zone_end,
-            lane_width_m=self.lane_w, route_yaw_span_deg=self.yaw_span, route_yaw_span_full_deg=self._yaw_span(), shift_m=self.dir * self.lane_w / 2, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
+            lane_width_m=self.lane_w, route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, route_yaw_span_full_deg=self._yaw_span(), shift_m=self.dir * self.lane_w / 2, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
             n_barriers=BARRIERS, target_gap_m=TARGET_GAP_M, default_action="HOLD", shift_rate_mps=SHIFT_RATE_MPS,
             inner_controller="stand-in for the depth PID: kp*(gap-target) on the leader's speed", spawn_index=int(order[rank]),
             contacts_counted="geometric (ego box vs cone/barrier centres) and the collision sensor, both logged",

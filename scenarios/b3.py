@@ -13,7 +13,7 @@ import math
 
 from scenarios import _common as C
 from scenarios.b2 import CAM, project
-from scenarios.c1 import Route, VAN, VAN_LEN_M, straight_start
+from scenarios.c1 import Route, SPAN_MAX_DEG, VAN, VAN_LEN_M, straight_start
 from scenarios.c2 import C2
 
 EGO_KMH = 40.0
@@ -71,7 +71,7 @@ class B3(C.Pilot):
         self.params.update(
             ego_kmh=EGO_KMH, launch_ttc_s=launch_ttc, gap_m=gap_s, child_delay_s=CHILD_DELAY_S, box_speed_mps=BOX_SPEED_MPS,
             child_speed_mps=CHILD_SPEED_MPS, child_bp=child_bp.id, ball_substituted_by=self.ball_bp, parked_vans=2 * PARKED_PER_SIDE,
-            spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, prop_launch="set_target_velocity (labelled stand-in for a thrown ball)")
+            spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, prop_launch="set_target_velocity (labelled stand-in for a thrown ball)")
 
     def _find_start(self, order, gap_s):
         sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, gap_s + 80.0)

@@ -102,20 +102,28 @@ class Route:
         return best[1], best[2]
 
 
+C1_SPAN_MAX_DEG = 30.0              # C1 accepts a gentle bend (its vans follow the lane polyline); the other pilots keep SPAN_MAX_DEG
 SPAN_MAX_DEG = 5.0                   # the lane must stay within this many degrees of its start heading over the pilot's length
 
 
-def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG):
-    """The first spawn point (in the seeded order) whose lane, followed with ``wp.next`` exactly as :class:`Route` does, keeps its heading
-    within ``max_span`` degrees of the start over ``length`` metres. Returns (spawn transform, waypoint, rank, yaw span)."""
-    routes = []
+def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG, straightest=False):
+    """A spawn point whose lane, followed with ``wp.next`` exactly as :class:`Route` does, keeps its heading within ``max_span`` degrees of the
+    start over ``length`` metres: the first in the seeded ``order``, or with ``straightest`` the one with the smallest span (ties: seeded
+    order). Returns (spawn transform, waypoint, rank, yaw span). Raises with the best span by length when none passes."""
+    routes, best = [], None
     for rank, index in enumerate(order):
         sp = ctx.spawn_points[int(index)]
         wp = ctx.map.get_waypoint(sp.location)
         route = Route(wp)
-        if route.span(length) <= max_span:
-            return sp, wp, rank, route.span(length)
+        span = route.span(length)
+        if span <= max_span:
+            if not straightest:
+                return sp, wp, rank, span
+            if best is None or span < best[3]:
+                best = (sp, wp, rank, span)
         routes.append(route)
+    if best:
+        return best
     table = ", ".join("%d m: %.1f" % (n, min(r.span(n) for r in routes)) for n in range(100, int(length) + 1, 50))
     raise RuntimeError("no spawn lane keeps its heading within %.1f deg over %.0f m; best span (deg) by length: %s" % (max_span, length, table))
 
@@ -164,13 +172,13 @@ class C1(C.Pilot):
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
             instruction=self.INSTRUCTION, ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, lead_gap_m=lead_gap, left_van_ahead_m=left_ahead,
-            target_gap_m=TARGET_GAP_M, spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, cutin=self.cut, cutin_side="left" if self.side > 0 else "right",
+            target_gap_m=TARGET_GAP_M, spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=C1_SPAN_MAX_DEG, route_m=ROUTE_M, cutin=self.cut, cutin_side="left" if self.side > 0 else "right",
             cutin_side_sign=self.side, inner_controller="stand-in for the depth PID: kp*(gap-target) on the selected van's speed",
             van_lengths_m="constants %s ego %s (extents not read)" % (VAN_LEN_M, EGO_LEN_M), vans_moved_by="set_transform, physics off",
             colours={"white": "white", "grey": "grey (cutter: grey look-alike of it)"})
 
     def _find_start(self, order):
-        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, ROUTE_M)
+        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, ROUTE_M, C1_SPAN_MAX_DEG, straightest=True)
         return sp, wp, rank
 
     def _spawn_van(self, name, van):
