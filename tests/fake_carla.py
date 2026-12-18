@@ -32,8 +32,8 @@ class Transform:
 
 
 class VehicleControl:
-    def __init__(self, throttle=0.0, steer=0.0, brake=0.0, **kw):
-        self.throttle, self.steer, self.brake = throttle, steer, brake
+    def __init__(self, throttle=0.0, steer=0.0, brake=0.0, hand_brake=False, **kw):
+        self.throttle, self.steer, self.brake, self.hand_brake = throttle, steer, brake, hand_brake
 
 
 class WalkerControl:
@@ -137,12 +137,28 @@ class Light(Actor):
         return self.state
 
 
+class LaneType:
+    Driving = "Driving"
+
+
+class CityObjectLabel:
+    Vehicles = "Vehicles"
+
+
 class Waypoint:
     lane_width = 3.5
+    lane_type = "Driving"
+    lane_id = -1
 
     def __init__(self, x, y=0.0, yaw=0.0):
         self.x, self.y, self.yaw = x, y, yaw
         self.transform = Transform(Location(x, y, 0.0), Rotation(yaw=yaw))
+
+    def get_left_lane(self):
+        a = math.radians(self.yaw)
+        left = Waypoint(self.x + math.sin(a) * self.lane_width, self.y - math.cos(a) * self.lane_width, self.yaw)
+        left.lane_id = self.lane_id
+        return left
 
     def next(self, d):
         a = math.radians(self.yaw)
@@ -212,6 +228,34 @@ class World:
         self.tick()
         return self.get_snapshot()
 
+    def cast_ray(self, start, end):
+        """Hits of the segment start-end with parked buses (a box 7 x 2.5 m per ``vehicle.mitsubishi.fusorosa``): the entry
+        and exit points, labelled Vehicles."""
+        hits = []
+        for a in self.actors:
+            if a.type_id != "vehicle.mitsubishi.fusorosa" or a.destroyed:
+                continue
+            t = a.get_transform()
+            yaw = math.radians(t.rotation.yaw)
+            c, s = math.cos(yaw), math.sin(yaw)
+            def local(p):
+                dx, dy = p.x - t.location.x, p.y - t.location.y
+                return dx * c + dy * s, -dx * s + dy * c
+            (x0, y0), (x1, y1) = local(start), local(end)
+            lo, hi = 0.0, 1.0
+            for p0, d, half in ((x0, x1 - x0, 3.5), (y0, y1 - y0, 1.25)):
+                if abs(d) < 1e-9:
+                    if abs(p0) > half:
+                        lo, hi = 1.0, 0.0
+                    continue
+                ta, tb = sorted(((-half - p0) / d, (half - p0) / d))
+                lo, hi = max(lo, ta), min(hi, tb)
+            if lo <= hi:
+                for k in (lo, hi):
+                    hits.append(types.SimpleNamespace(label="Vehicles", point=Location(
+                        start.x + (end.x - start.x) * k, start.y + (end.y - start.y) * k, start.z + (end.z - start.z) * k)))
+        return hits
+
     def get_traffic_lights_from_waypoint(self, wp, distance):
         out = []
         for light in self.lights:
@@ -274,7 +318,7 @@ def make_ctx(seed=1, out_dir="/tmp"):
 
 def install(monkeypatch):
     names = ("Location", "Rotation", "Vector3D", "Transform", "VehicleControl", "WalkerControl", "WalkerBoneControlIn",
-             "TrafficLightState", "VehicleLightState")
+             "TrafficLightState", "VehicleLightState", "LaneType", "CityObjectLabel")
     mod = types.ModuleType("carla")
     for n in names:
         setattr(mod, n, globals()[n])
