@@ -35,6 +35,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stall_check
+
 HOME = os.path.expanduser(os.environ.get("QRUN_HOME", "~/claspr_queue"))
 GPU_LANES = ("gpu0", "gpu1")
 LANES = GPU_LANES + ("cpu",)
@@ -143,13 +146,13 @@ def seconds(text):
 def read_header(path):
     """``{lane, timed, max_s}`` of a job file: its ``# key: value`` comments, else its name, else the defaults."""
     name = os.path.basename(path)
-    meta = {"lane": None, "timed": False, "max_s": DEFAULT_MAX_S}
+    meta = {"lane": None, "timed": False, "carla": False, "max_s": DEFAULT_MAX_S}
     for line in open(path):
-        m = re.match(r"#\s*(lane|timed|max_runtime)\s*:\s*(\S+)", line)
+        m = re.match(r"#\s*(lane|timed|carla|max_runtime)\s*:\s*(\S+)", line)
         if m:
             key, val = m.groups()
-            meta["lane" if key == "lane" else "timed" if key == "timed" else "max_s"] = (
-                val if key == "lane" else val.lower() in ("yes", "true", "1") if key == "timed" else seconds(val))
+            meta["max_s" if key == "max_runtime" else key] = (
+                val if key == "lane" else seconds(val) if key == "max_runtime" else val.lower() in ("yes", "true", "1"))
     if meta["lane"] is None:
         m = re.match(r"\d+_(gpu\d|cpu)_", name)
         meta["lane"] = m.group(1) if m else "cpu"
@@ -172,6 +175,7 @@ class Queue:
         self.state.setdefault("idle", {})
         self.state.setdefault("own_done", {})   # lane -> when a job of ours last ended there and nothing foreign has used it since
         self.state.setdefault("changed", {})
+        self.stall = None
 
     def path(self, *parts):
         return os.path.join(self.home, *parts)
@@ -220,6 +224,7 @@ class Queue:
         for lane in GPU_LANES:
             self._start_gpu(lane)
         self._start_cpu()
+        self._stall()
         self._status()
         _write_json(self._state_path, self.state)
 
@@ -312,6 +317,12 @@ class Queue:
             idle[lane] = self.now()
         if any(m["lane"] == lane for _, m in self.running()):
             return
+        queue = self.pending(lane)
+        if queue and read_header(self.path("pending", queue[0]))["carla"]:   # its CARLA server keeps the GPU busy: no idle or foreign test
+            self._start(queue[0])
+            idle[lane] = None
+            self.state["own_done"].pop(lane, None)
+            return
         # A job of ours has just ended here and the GPU is quiet with no foreign process on it: the next job goes at once.
         # (Anything foreign on it since, or no way to tell, and the full idle wait applies again.)
         own = self.state["own_done"].get(lane) is not None
@@ -322,7 +333,6 @@ class Queue:
             return
         if not (self.force or own) and self.now() - idle[lane] < self.idle_s:   # --force: a lane known idle starts at once
             return
-        queue = self.pending(lane)
         if not queue:
             return
         if read_header(self.path("pending", queue[0]))["timed"]:
@@ -350,6 +360,26 @@ class Queue:
             self._start(fname)
             run.append({})
 
+    def _stall(self):
+        """Name a stall in ``self.stall`` (for status.txt) and start the next job of each GPU lane that has none running."""
+        now = self.now()
+        running = self.running()
+        pending = {l for l in LANES if self.pending(l)}
+        logs = [self.path("logs", n + ".log") for n, _ in running]
+        activity = stall_check.last_activity(now, list(self.state["changed"].values()) + [self.state.setdefault("watching_since", now)],
+                                             logs, stall_check.roots())
+        named, start = stall_check.stalled_lanes(now, activity, pending, {m["lane"] for _, m in running})
+        if not named:
+            self.state.pop("stall_since", None)
+            self.stall = None
+            return
+        since = self.state.setdefault("stall_since", now)
+        self.stall = stall_check.status_line(since, named)
+        for lane in start:
+            queue = self.pending(lane)
+            if lane in GPU_LANES and not (read_header(self.path("pending", queue[0]))["timed"] and self.gpus.foreign(lane, set()) is not False):
+                self._start(queue[0])
+
     def _status(self):
         stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t)) if t else "never"
         lines = []
@@ -361,6 +391,8 @@ class Queue:
             lines.append("{} job={} util={} queue={} changed={}{}".format(
                 lane, ",".join(jobs) or "-", "-" if util is None else "{}%".format(util), queued,
                 stamp(self.state["changed"].get(lane)), warn))
+        if self.stall:
+            lines.append(self.stall)
         with open(self.path("status.txt"), "w") as fh:
             fh.write("\n".join(lines) + "\n")
 

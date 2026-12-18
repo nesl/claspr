@@ -61,7 +61,7 @@ def settle(q, clock, minutes=16):
 def test_header_name_and_durations(tmp_path):
     f = tmp_path / "03_gpu1_x.sh"
     f.write_text("#!/bin/bash\n# timed: yes\n# max_runtime: 90m\necho hi\n")
-    assert qrun.read_header(str(f)) == {"lane": "gpu1", "timed": True, "max_s": 5400.0}
+    assert qrun.read_header(str(f)) == {"lane": "gpu1", "timed": True, "carla": False, "max_s": 5400.0}
     f.write_text("#!/bin/bash\n# lane: cpu\n")
     assert qrun.read_header(str(f))["lane"] == "cpu" and qrun.seconds("2h") == 7200 and qrun.seconds("45") == 45
     f.write_text("# lane: gpu7\n")
@@ -289,11 +289,11 @@ def test_add_keeps_the_scripts_own_header_unless_a_flag_overrides_it(env):
     assert kept == "01_gpu1_kept.sh"
     head = open(q.path("pending", kept)).read()
     assert "# lane: gpu1\n# timed: yes\n# max_runtime: 90m\n" in head and head.count("# timed:") == 1 and "echo hi" in head
-    assert qrun.read_header(q.path("pending", kept)) == {"lane": "gpu1", "timed": True, "max_s": 5400.0}
+    assert qrun.read_header(q.path("pending", kept)) == {"lane": "gpu1", "timed": True, "carla": False, "max_s": 5400.0}
     over = q.add(script, lane="cpu", timed=False, max_runtime="2h", name="over")
-    assert qrun.read_header(q.path("pending", over)) == {"lane": "cpu", "timed": False, "max_s": 7200.0}
+    assert qrun.read_header(q.path("pending", over)) == {"lane": "cpu", "timed": False, "carla": False, "max_s": 7200.0}
     plain = q.add("echo hi\n", name="plain")                               # no header, no flags: the defaults
-    assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "max_s": 4 * 3600.0}
+    assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "carla": False, "max_s": 4 * 3600.0}
     with pytest.raises(ValueError):
         q.add("echo hi\n", max_runtime="soon", name="bad")
 
@@ -392,3 +392,63 @@ def test_no_way_to_tell_about_foreign_processes_means_the_full_wait(env):
     clock.t += 16 * 60
     q.tick()
     assert [n for n, _ in q.running()] == ["02_gpu0_second"]
+
+
+# ---- carla lane opt-in and stall check
+def test_carla_job_starts_on_busy_gpu_with_foreign_process(env):
+    q, gpus, clock = env
+    gpus.utils["gpu0"], gpus.foreign_on = 99, {"gpu0"}
+    plain = job(q, name="plain")
+    q.tick()
+    assert q.running() == []
+    os.remove(q.path("pending", plain))
+    carla = q.add("#!/bin/bash\n# carla: yes\ntrue\n", "gpu0", True, "1h", "c")
+    q.add("#!/bin/bash\n# carla: yes\ntrue\n", "gpu0", False, "1h", "c2")
+    q.tick()
+    assert [n for n, _ in q.running()] == [carla[:-3]]
+    q.tick()
+    assert len(q.running()) == 1          # one job per lane
+
+
+@pytest.fixture
+def stall_env(env, tmp_path, monkeypatch):
+    root = tmp_path / "watched"
+    root.mkdir()
+    monkeypatch.setenv("QRUN_STALL_ROOTS", str(root))
+    q, gpus, clock = env
+    gpus.utils["gpu0"] = 99            # busy: the normal path never starts anything
+    clock.t = time.time()
+    return q, gpus, clock, root
+
+
+def test_stall_forces_one_start_then_clears(stall_env):
+    q, gpus, clock, root = stall_env
+    name = job(q, body="sleep 30")
+    job(q, name="second")
+    q.tick()
+    assert "STALL" not in open(q.path("status.txt")).read() and q.running() == []
+    clock.t += 16 * 60
+    q.tick()
+    assert [n for n, _ in q.running()] == [name[:-3]]
+    q.tick()
+    status = open(q.path("status.txt")).read()
+    assert "STALL" not in status and len(q.running()) == 1
+    for _, m in q.running():
+        qrun.Queue._kill(m["pid"])
+
+
+def test_stall_not_declared_while_files_appear_or_log_grows(stall_env):
+    q, gpus, clock, root = stall_env
+    job(q)
+    clock.t += 16 * 60
+    (root / "new.txt").write_text("x")
+    os.utime(root / "new.txt", (clock.t, clock.t))
+    q.tick()
+    assert q.running() == [] and "STALL" not in open(q.path("status.txt")).read()
+
+
+def test_stalled_lanes_pure():
+    sc = qrun.stall_check
+    assert sc.stalled_lanes(1000, 0, set(), set(), 900) == ([], [])
+    assert sc.stalled_lanes(1000, 200, {"gpu0"}, set(), 900) == ([], [])
+    assert sc.stalled_lanes(1000, 0, {"gpu0", "gpu1"}, {"gpu1"}, 900) == (["gpu0", "gpu1"], ["gpu0"])
