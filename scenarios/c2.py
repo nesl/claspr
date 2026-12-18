@@ -73,18 +73,21 @@ class C2(C.Pilot):
         self.lane_w = float(wp.lane_width)
         self.spawn_ego(start, C.kmh(EGO_KMH))
         self.zone_end = self.s0 + TAPER_M + STRAIGHT_M
+        self.approach = self.opt("approach_m", APPROACH_M)          # options (after every seeded draw): where the zone window (the oracle, the onset) starts
+        self.cone_gap = self.opt("cone_spacing_taper_m", CONE_SPACING_TAPER_M)
+        self.boards = self.opt("barrier_boards", BARRIERS)
         self.leader = dict(s=lead_gap + (EGO_LEN_M + VAN_LEN_M) / 2, v=C.kmh(LEADER_KMH))
         self.spawn(VAN, self._tf(self.leader["s"], 0.0, 0.0), name="leader", color="255,255,255").set_simulate_physics(False)
         self.cones = []                                              # (s, lateral, actor-less record, kind)
         s = self.s0
         while s <= self.s0 + TAPER_M + 1e-6:
             self._prop(CONE, s, self.cone_line(s))
-            s += CONE_SPACING_TAPER_M
+            s += self.cone_gap
         s = self.s0 + TAPER_M + CONE_SPACING_STRAIGHT_M
         while s <= self.zone_end + 1e-6:
             self._prop(CONE, s, 0.0)
             s += CONE_SPACING_STRAIGHT_M
-        for k in range(BARRIERS):
+        for k in range(self.boards):
             self._prop(BARRIER, self.s0 + TAPER_M + 2.0 + 3.0 * k, -self.dir * self.lane_w / 4, kind="barrier")
         self.front_camera()
         self.history = []
@@ -150,7 +153,7 @@ class C2(C.Pilot):
         for i, (s, lat, _, kind) in enumerate(self.cones):
             if abs(s - self.ego_s) <= EGO_LEN_M / 2 + 0.25 and abs(lat - self.ego_lat) <= CONTACT_HALF_M:
                 self.contacts.add(i)
-        in_zone = self.s0 - APPROACH_M <= self.ego_s <= self.zone_end
+        in_zone = self.s0 - self.approach <= self.ego_s <= self.zone_end
         speed = C.speed_of(self.ego)
         if in_zone and speed < 0.3:
             self.stuck_since = self.stuck_since if self.stuck_since is not None else t_sim
@@ -217,7 +220,7 @@ class C2(C.Pilot):
 
     # -- the oracle and what the arms get in camera pixels
     def oracle(self, t_sim):
-        if self.s0 - APPROACH_M <= self.ego_s <= self.zone_end:
+        if self.s0 - self.approach <= self.ego_s <= self.zone_end:
             return ("SHIFT_RIGHT" if self.dir > 0 else "SHIFT_LEFT", "SLOW_DOWN")
         return ("KEEP_LANE", "HOLD")
 

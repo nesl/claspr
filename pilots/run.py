@@ -177,7 +177,7 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
         world_info = {"world": world_mode, "label": "screening (synchronous world)" if world_mode == "sync" else "live (asynchronous world)"}
         json.dump({"versions": vers or versions(), "argv": argv or sys.argv, "pilot": built.get("pilot"), "arm": arm_name,
                    "variant": variant, "seed": seed, "params": built["params"], "actions": built["actions"],
-                   "map": getattr(ctx.map, "name", None) or getattr(module, "MAP", MAP), **world_info},
+                   "map": getattr(ctx.map, "name", None) or getattr(module, "MAP", MAP), "bridge_gpu": BRIDGE_GPU(), **world_info},
                   open(os.path.join(directory, "manifest.json"), "w"), indent=1, default=str)
         gt, decisions, outcome = [], [], None
         tick, last_frame, last_capture, wall0 = -1, None, None, time.monotonic()
@@ -234,7 +234,7 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
     write_csv(os.path.join(directory, "gt.csv"), gt)
     write_csv(os.path.join(directory, "decisions.csv"), decisions, DECISION_FIELDS)
     result = {"outcome": outcome, "metrics": metrics, "seed": seed, "variant": variant, "arm": arm_name,
-              "versions": vers or versions(), "frame_writer": writer, **world_info}
+              "versions": vers or versions(), "frame_writer": writer, "bridge_gpu": BRIDGE_GPU(), **world_info}
     json.dump(result, open(os.path.join(directory, "outcome.json"), "w"), indent=1, default=str)
     if os.path.exists(os.path.join(directory, "progress.json")):     # only for a run that has to be killed
         os.remove(os.path.join(directory, "progress.json"))
@@ -301,6 +301,11 @@ def seeds(text):
         lo, _, hi = part.partition("-")
         out += list(range(int(lo), int(hi or lo) + 1))
     return out
+
+
+def BRIDGE_GPU():
+    """The GPU the YOLO bridge (arm server) runs on, as the operator says: env BRIDGE_GPU (e.g. "3090Ti", "A6000"); None when unset."""
+    return os.environ.get("BRIDGE_GPU") or None
 
 
 def _progress(directory, tick, t_sim):

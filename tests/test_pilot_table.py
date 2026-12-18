@@ -208,3 +208,18 @@ def test_c1_det_attr_is_its_own_baseline_and_paired_success_is_per_seed(tmp_path
     md = pt.markdown(cells, pt.verdicts(cells, seeds=3), [], [], 3)
     assert "FM vs det_attr (white): fm 3/3, det_attr 3/3" in md and "FM vs det_attr (grey_left): fm 2/3, det_attr 1/3" in md
     assert "paired success fm: 2/3 (seeds 1, 2)" in md and "paired success det_attr: 1/3 (seeds 1)" in md
+
+
+def test_bridge_gpu_column_and_the_colocated_aoi_label(tmp_path):
+    note = tmp_path / "note.txt"
+    note.write_text("# chains\nb2/old: 3090Ti\nb2/other = A6000\n")
+    for arm, gpu in (("fm_a", "3090Ti"), ("fm_b", "A6000"), ("old", None)):
+        d = tmp_path / "root" / "b2" / arm / "stop" / "s1"
+        d.mkdir(parents=True)
+        (d / "outcome.json").write_text(json.dumps({"outcome": "x", "seed": 1, "metrics": {"success": True}, "bridge_gpu": gpu}))
+        (d / "decisions.csv").write_text("aoi_s\n0.25\n")
+    d = tmp_path / "root" / "b2" / "old" / "stop" / "s1"
+    runs, _, _ = pt.scan(str(tmp_path / "root"), str(note))
+    assert {r["arm"]: r["bridge_gpu"] for r in runs} == {"fm_a": "3090Ti", "fm_b": "A6000", "old": "3090Ti"}      # the note fills in the unrecorded one
+    md = pt.markdown(pt.summarize(runs), pt.verdicts(pt.summarize(runs)), [], [], 5)
+    assert "0.250 (bridge co-located with CARLA) | 3090Ti" in md and "| 0.250 | A6000 |" in md

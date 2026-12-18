@@ -16,3 +16,4 @@ class Ctx:
     cam_hz: int = 10
     dt: float = 0.05
     ego_bp: str = "vehicle.tesla.model3"
+    options: dict = field(default_factory=dict)   # per-run scene options (--opt key=value), applied after every seeded draw

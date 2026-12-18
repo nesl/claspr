@@ -113,7 +113,10 @@ class B2(C.Pilot):
         rx, ry = -C.forward(yaw)[1], C.forward(yaw)[0]
         side = spot.lane_width / 2 + lateral
         loc = carla.Location(spot.transform.location.x + rx * side, spot.transform.location.y + ry * side, spot.transform.location.z + 0.1)
-        self.spawn_ego(start, C.kmh(EGO_KMH))
+        self.ego_kmh = self.opt("ego_kmh", EGO_KMH)                   # scene options (ctx.options), read after every seeded draw
+        if self.opt("officer_in_lane", 0):                            # in the lane centre, facing the camera
+            loc = carla.Location(spot.transform.location.x, spot.transform.location.y, spot.transform.location.z + 0.1)
+        self.spawn_ego(start, C.kmh(self.ego_kmh))
         heights = {}
         if opts["officer_scale"] == "tall":
             officer_bp, heights = self._tallest_walker(loc, yaw)
@@ -132,17 +135,17 @@ class B2(C.Pilot):
         self.min_dist = math.inf
         self.history = []     # (t_sim, ego pose (x, y, z, yaw), lane edges in world xyz or None): what the arm callbacks read
         self.params.update(officer_pose={"x": loc.x, "y": loc.y, "z": loc.z, "yaw": yaw + 180.0}, officer_nudge_m=nudge,
-                           officer_spawn_attempts=attempts, ego_kmh=EGO_KMH, onset_ttc_s=ONSET_TTC_S, officer_bp=officer_bp.id, officer_lateral_m=lateral,
+                           officer_spawn_attempts=attempts, ego_kmh=self.ego_kmh, onset_ttc_s=ONSET_TTC_S, officer_bp=officer_bp.id, officer_lateral_m=lateral,
                            stop_line_m=d_line, officer_m=d_line - OFFICER_BEFORE_LINE_M, spawn_index=int(order[self._spawn_rank]),
                            pose_labelled="scripted set_bones/blend_pose stand-in", options=dict(opts),
                            officer_pose_option=opts["officer_pose"], officer_yaw_deg=officer_yaw, context=opts["context"], **police,
                            onset_dist_m=opts["onset_dist_m"], onset_rule="distance" if opts["onset_dist_m"] is not None else "ttc",
-                           onset_dist_nominal_m=ONSET_TTC_S * C.kmh(EGO_KMH) if opts["onset_dist_m"] is None else opts["onset_dist_m"],
+                           onset_dist_nominal_m=ONSET_TTC_S * C.kmh(self.ego_kmh) if opts["onset_dist_m"] is None else opts["onset_dist_m"],
                            officer_scale=opts["officer_scale"], officer_scale_note=(
                                "none: CARLA 0.9.15 cannot scale a walker; 'tall' picks the tallest adult blueprint by measured bounding box"
                                if opts["officer_scale"] == "tall" else "default blueprint (drawn by the seed)"),
                            officer_height_m=self._height(self.actors["officer"]), blueprint_heights_m=heights)
-        self.control.target_speed = C.kmh(EGO_KMH)
+        self.control.target_speed = C.kmh(self.ego_kmh)
 
     @staticmethod
     def _height(actor):
@@ -263,7 +266,7 @@ class B2(C.Pilot):
 
     def _apply(self, action, tick):
         self.control.brake = 1.0 if action == "BRAKE" else 0.0
-        self.control.target_speed = {"GO": C.kmh(EGO_KMH), "SLOW": C.kmh(15.0), "BRAKE": 0.0}[action]
+        self.control.target_speed = {"GO": C.kmh(self.ego_kmh), "SLOW": C.kmh(15.0), "BRAKE": 0.0}[action]
 
     # -- what the arms get in camera pixels. The arm bridge calls these from its own thread, so they read only what _step recorded
     def _lane_world(self, et):

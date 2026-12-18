@@ -37,6 +37,21 @@ def is_baseline(arm):
     return any(arm == b or arm.startswith(b + ":") or arm.startswith(b + "_") for b in BASELINES)
 
 
+COLOCATED_GPU = "3090"                 # the bridge GPU that is CARLA's own: its AoI is "bridge co-located with CARLA"
+
+
+def read_bridge_note(path):
+    """``[(substring, gpu)]`` from flash's BRIDGE_NOTE.txt: lines ``<chain or path fragment> : <gpu>`` (also ``=``, ``->`` or a tab/space); # comments."""
+    out = []
+    if path and os.path.exists(path):
+        for line in open(path):
+            line = line.split("#")[0].strip()
+            parts = re.split(r"\s*(?:->|:|=|\t)\s*|\s+", line, maxsplit=1)
+            if len(parts) == 2 and parts[0] and parts[1]:
+                out.append((parts[0], parts[1].strip()))
+    return out
+
+
 def marked(name):
     return any(token in name for token in SKIP_TOKENS)
 
@@ -68,8 +83,10 @@ def success(pilot, variant, outcome, metrics, amb_delay_ok=AMB_DELAY_OK_S):
     return clean
 
 
-def scan(root):
-    """``(runs, skipped, unfinished)``: runs are dicts (pilot, arm, variant, seed, outcome, metrics, aoi, path)."""
+def scan(root, bridge_note=None):
+    """``(runs, skipped, unfinished)``: runs are dicts (pilot, arm, variant, seed, outcome, metrics, aoi, bridge_gpu, path); ``bridge_gpu`` is the
+    run's own record, else the first ``bridge_note`` entry whose fragment is in the run's path (None when neither says)."""
+    notes = read_bridge_note(bridge_note) if isinstance(bridge_note, str) else (bridge_note or [])
     runs, skipped, unfinished = [], [], []
     for here, dirs, files in os.walk(root):
         rel = os.path.relpath(here, root)
@@ -95,7 +112,8 @@ def scan(root):
                 if os.path.exists(path):
                     aoi = [float(r["aoi_s"]) for r in csv.DictReader(open(path)) if r.get("aoi_s") not in (None, "")]
                 runs.append({"pilot": parts[0], "arm": parts[1], "variant": parts[2], "run": parts[3], "seed": out.get("seed", parts[3]),
-                             "outcome": out.get("outcome"), "metrics": out.get("metrics") or {}, "aoi": aoi, "path": rel})
+                             "outcome": out.get("outcome"), "metrics": out.get("metrics") or {}, "aoi": aoi, "path": rel,
+                             "bridge_gpu": out.get("bridge_gpu") or next((g for frag, g in notes if frag in rel), None)})
             dirs[:] = []
     return runs, sorted(skipped), sorted(unfinished)
 
@@ -104,11 +122,12 @@ def summarize(runs, amb_delay_ok=AMB_DELAY_OK_S):
     """``{(pilot, arm, variant): {n, ok, aoi, outcomes}}`` over the valid runs."""
     cells = {}
     for r in runs:
-        c = cells.setdefault((r["pilot"], r["arm"], r["variant"]), {"n": 0, "ok": 0, "aoi": [], "outcomes": [], "seeds": {}})
+        c = cells.setdefault((r["pilot"], r["arm"], r["variant"]), {"n": 0, "ok": 0, "aoi": [], "outcomes": [], "seeds": {}, "gpus": set()})
         ok = success(r["pilot"], r["variant"], r["outcome"], r["metrics"], amb_delay_ok)
         c["n"] += 1
         c["ok"] += int(ok)
         c["seeds"][str(r["seed"])] = ok
+        c["gpus"].add(r.get("bridge_gpu") or "unknown")
         c["aoi"] += r["aoi"]
         c["outcomes"].append(r["outcome"])
     return cells
@@ -195,13 +214,23 @@ def _counts(det, det_fail, human, stuck):
     return "; ".join(parts) or "-"
 
 
+def aoi_note(gpus):
+    """The label an AoI carries: the bridge on CARLA's own GPU skips the network and the second GPU's queue, so it is not comparable with the others."""
+    if gpus and all(COLOCATED_GPU in g for g in gpus):
+        return "bridge co-located with CARLA"
+    if any(COLOCATED_GPU in g for g in gpus):
+        return "mixed: some runs bridge co-located with CARLA"
+    return ""
+
+
 def rows(cells):
     out = []
     for (pilot, arm, variant), c in sorted(cells.items()):
         control = variant == CONTROL.get(pilot)
         out.append({"pilot": pilot, "arm": arm, "variant": variant, "role": "control" if control else "hazard", "n": c["n"],
                     "success": c["ok"], "false_alarms": (c["n"] - c["ok"]) if control else "",
-                    "median_aoi_s": "%.3f" % statistics.median(c["aoi"]) if c["aoi"] else "", "outcomes": " ".join(sorted(set(map(str, c["outcomes"]))))})
+                    "median_aoi_s": "%.3f" % statistics.median(c["aoi"]) if c["aoi"] else "", "bridge_gpu": "+".join(sorted(c["gpus"])),
+                    "aoi_note": aoi_note(c["gpus"]) if c["aoi"] else "", "outcomes": " ".join(sorted(set(map(str, c["outcomes"]))))})
     return out
 
 
@@ -213,9 +242,9 @@ def markdown(cells, verdict, skipped, unfinished, seeds):
             lines.append("- %s: **%s** (%s)" % (variant, v, why))
         if pilot == "c1":
             lines += ["- " + l for l in c1_lines(cells)]
-        lines += ["", "| arm | variant | role | success | false alarms | median AoI (s) | outcomes |", "|---|---|---|---|---|---|---|"]
+        lines += ["", "| arm | variant | role | success | false alarms | median AoI (s) | bridge GPU | outcomes |", "|---|---|---|---|---|---|---|---|"]
         for r in rows({k: c for k, c in cells.items() if k[0] == pilot}):
-            lines.append("| {arm} | {variant} | {role} | {success}/{n} | {fa} | {median_aoi_s} | {outcomes} |".format(
+            lines.append("| {arm} | {variant} | {role} | {success}/{n} | {fa} | {median_aoi_s}{note} | {bridge_gpu} | {outcomes} |".format(note=(" (%s)" % r["aoi_note"]) if r["aoi_note"] else "", 
                 fa=("%s/%s" % (r["false_alarms"], r["n"])) if r["role"] == "control" else "", **r))
         lines.append("")
     if skipped or unfinished:
@@ -229,17 +258,18 @@ def main(argv=None):
     ap.add_argument("--out", default=None, help="prefix of the .md and .csv to write (default: print only)")
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--low-false", type=float, default=0.2)
+    ap.add_argument("--bridge-note", default=None, help="BRIDGE_NOTE.txt: lines '<chain/path fragment>: <gpu>' for runs that predate the bridge_gpu record")
     ap.add_argument("--amb-delay-ok", type=float, default=AMB_DELAY_OK_S, help="A1 ambulance success: delay at most this (s)")
     ap.add_argument("--require", choices=("any", "all"), default="any", help="how many hazard variants must pass for a pilot to pass")
     a = ap.parse_args(argv)
-    runs, skipped, unfinished = scan(a.root)
+    runs, skipped, unfinished = scan(a.root, a.bridge_note)
     cells = summarize(runs, a.amb_delay_ok)
     md = markdown(cells, verdicts(cells, a.seeds, a.low_false, a.require), skipped, unfinished, a.seeds)
     print(md)
     if a.out:
         open(a.out + ".md", "w").write(md)
         with open(a.out + ".csv", "w", newline="") as fh:
-            w = csv.DictWriter(fh, ["pilot", "arm", "variant", "role", "n", "success", "false_alarms", "median_aoi_s", "outcomes"])
+            w = csv.DictWriter(fh, ["pilot", "arm", "variant", "role", "n", "success", "false_alarms", "median_aoi_s", "bridge_gpu", "aoi_note", "outcomes"])
             w.writeheader()
             w.writerows(rows(cells))
     return 0

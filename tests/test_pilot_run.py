@@ -210,3 +210,9 @@ def test_connect_loads_the_requested_map(monkeypatch):
     assert loaded == []                                                      # already on the default map
     R.connect("h", 1, "Town04")
     assert loaded == ["Town04"]
+
+
+def test_the_bridge_gpu_is_recorded_in_outcome_and_manifest(carla, tmp_path, monkeypatch):
+    monkeypatch.setenv("BRIDGE_GPU", "3090Ti")
+    d, res, _ = go(tmp_path, "fake:GO")
+    assert res["bridge_gpu"] == "3090Ti" and json.load(open(os.path.join(d, "manifest.json")))["bridge_gpu"] == "3090Ti"

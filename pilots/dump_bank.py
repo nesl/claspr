@@ -1,0 +1,411 @@
+"""The frame bank for offline FM evaluation (docs: prompts/fm_offline_plan.md, step 1).
+
+    python -m pilots.dump_bank --pilot b2,c2,b3 [--level L0,L1,L2] [--opt k=v] [--seeds 1-3] [--variant all] [--out /mnt/ssd/claspr/pilots/bank] [--host H --port P]
+    python -m pilots.dump_bank --det --weights yolo26m.pt --pilot b2         # no CARLA: add the DET box to a dumped bank
+
+Difficulty ladder (``--level``, L0 first for every pilot; see LEVELS): L0 exaggerated and close (8-12 m), L1 the design, L2 the design from 35 m or
+more; each level is a set of scene options of the pilot (``ctx.options``, ``--opt``), same seeds, same seeded scene. A1 and C1 have no ladder yet.
+
+Per pilot, per seed (default 1-3) and variant (hazard variants first, then the paired control), the scene of the pilot runs in a synchronous
+world with NO model in the loop: the ego keeps its start speed and lane and nobody ever brakes it (the DET arm stops early on some seeds, B1 seed 1
+~30 m short, so the event would never play out). The camera of the pilot (the ego front camera, the pole camera for A1/A2) is sampled every
+0.25 s from 3 s before the onset to 2 s after it (the nearest 10 Hz frame, at most 0.06 s off; the real offset is stored). Onset: the pilot's own
+trigger (B1/B2 ``onset``, B3 ``launch``, C1 the cut-in, C2 the zone approach), else the first change of the GT oracle label; a control variant with no
+onset of its own (A2 wait, A1 control) borrows the one of the hazard run of the same seed (same time since the run start; recorded).
+
+Each frame is written as ``<out>/<pilot>/<variant>_s<seed>_<k>.png`` (lossless, native RGB: CARLA's BGRA bytes reversed to RGB, ``rgb_check``
+in the manifest) and listed in ``<out>/<pilot>/manifest.json`` with: the GT oracle action label, ``keys``: for each key actor (officer, walker, prop,
+child, ambulance, van, the cone group) the GT pixel box of its bounding box (None when it is out of view), the distance from the ego (centre to
+centre) and the depth along the camera axis, and ``det``: the DET box (best IoU >= 0.3 with a GT box, from ``--det``; None when the detector has none).
+Each run entry records ``ego_policy``, the onset and where it came from, the world mode and ``bridge_gpu`` (env BRIDGE_GPU). Every run is a child
+process under a wall-clock kill (``--max-wall``), like pilots/run.py.
+"""
+import argparse
+import collections
+import json
+import math
+import os
+import queue
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+from pilots import run as R
+from scenarios.ctx import Ctx
+
+BANK_ROOT = os.environ.get("PILOT_BANK", "/mnt/ssd/claspr/pilots/bank")
+BEFORE_S, AFTER_S, EVERY_S, MAX_OFFSET_S = 3.0, 2.0, 0.25, 0.06
+EGO_POLICY = "constant speed, lane keeping, no arm: nobody brakes before or after the onset (brake disabled), the oracle label says what was right"
+HAZARD_FIRST = {"b2": ("stop", "wave"), "b1": ("step_out", "parallel"), "b3": ("prop_child", "prop_only"), "a2": ("step_out", "wait"),
+                "a1": ("ambulance", "walker", "conflict", "control"), "c1": ("white", "grey_left"), "c2": ("taper",)}
+CAMERA = {"a1": "pole", "a2": "pole"}
+KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["walker"], "a1": ["ambulance", "walker"], "c1": ["@correct_van"],
+        "c2": ["group:static.prop.constructioncone"]}
+# The difficulty ladder: L0 exaggerated and close (the cue is large and unambiguous at 8-12 m), L1 the current design, L2 the current design from 35 m or
+# more. Each is a set of scene options (``--opt k=v`` adds to or overrides them); the same seeds draw the same scene at every level. A pilot with no
+# entry for a level has none yet (A1, C1): it is refused rather than dumped as something else.
+LEVELS = {
+    "b2": {"L0": {"officer_in_lane": 1, "officer_pose": "both_arms_up", "onset_dist_m": 10.0, "ego_kmh": 15.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
+    "c2": {"L0": {"approach_m": 12.0, "cone_spacing_taper_m": 0.7, "barrier_boards": 8}, "L1": {}, "L2": {"approach_m": 40.0}},
+    "b1": {"L0": {"onset_dist_m": 10.0, "ego_kmh": 15.0, "turn_s": 0.2, "cross_speed_mps": 2.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
+    "a2": {"L0": {"step_ttc_s": 0.9, "halfout_m": 1.0}, "L1": {}, "L2": {"step_ttc_s": 3.3}},
+    "b3": {"L0": {"launch_dist_m": 12.0, "ego_kmh": 15.0, "box_speed_mps": 7.0, "prop_hop_mps": 2.5}, "L1": {}, "L2": {"launch_dist_m": 45.0}},
+}
+CAM_FOV = 90.0
+DET_IOU = 0.3
+RANGE_M = 70.0                # key actors further than this get no GT box (a group such as the cone line is only boxed where it is near)
+
+
+def _flag(column):
+    return lambda row: bool(row.get(column))
+
+
+def _not_nan(column):
+    return lambda row: isinstance(row.get(column), (int, float)) and not math.isnan(row[column])
+
+
+ONSET = {"b1": _flag("onset"), "b2": _flag("onset"), "b3": _flag("launch"), "c1": _not_nan("gap_cutter_m"), "c2": _flag("in_zone")}
+
+
+# ---- geometry and encoding (CARLA-free)
+def to_rgb(bgr):
+    """The runner's BGR array (CARLA's BGRA bytes without alpha) as RGB."""
+    return np.ascontiguousarray(bgr[:, :, ::-1])
+
+
+def sky_check(rgb):
+    """Mean blue minus mean red over the top tenth of the frame: positive for a front camera that sees sky (RGB order); informational."""
+    top = rgb[: max(1, rgb.shape[0] // 10)].astype(float)
+    return float(top[:, :, 2].mean() - top[:, :, 0].mean())
+
+
+def project_vertices(vertices, cam_xyz, cam_rot, width, height, fov=CAM_FOV):
+    """Pixel box ``[x1, y1, x2, y2]`` of world points seen by a camera at ``cam_xyz`` with ``cam_rot`` = (pitch, yaw) degrees (roll 0), clipped to
+    the image; None when nothing is in front of the camera or the box is outside the image. Also the depth of the points' mean along the axis."""
+    pitch, yaw = math.radians(cam_rot[0]), math.radians(cam_rot[1])
+    f = (math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), math.sin(pitch))
+    r = (-math.sin(yaw), math.cos(yaw), 0.0)
+    u = (f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0])      # F x R: up
+    focal = width / (2.0 * math.tan(math.radians(fov) / 2.0))
+    dot = lambda a, b: a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    pts = []
+    for p in vertices:
+        d = (p[0] - cam_xyz[0], p[1] - cam_xyz[1], p[2] - cam_xyz[2])
+        depth = dot(d, f)
+        if depth > 0.1:
+            pts.append((width / 2.0 + focal * dot(d, r) / depth, height / 2.0 - focal * dot(d, u) / depth))
+    if not pts:
+        return None
+    x1, x2 = max(0.0, min(p[0] for p in pts)), min(float(width), max(p[0] for p in pts))
+    y1, y2 = max(0.0, min(p[1] for p in pts)), min(float(height), max(p[1] for p in pts))
+    return [x1, y1, x2, y2] if x2 > x1 and y2 > y1 else None
+
+
+def iou(a, b):
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    inter = max(0.0, w) * max(0.0, h)
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def grid(onset_t, before=BEFORE_S, after=AFTER_S, every=EVERY_S):
+    """``[(k, time)]``: k counts ``every`` steps from the onset (negative before), the times from ``-before`` to ``+after`` seconds."""
+    return [(k, onset_t + k * every) for k in range(-int(round(before / every)), int(round(after / every)) + 1)]
+
+
+def select(buffer, onset_t, before=BEFORE_S, after=AFTER_S, every=EVERY_S, max_offset=MAX_OFFSET_S):
+    """The buffered ``(t, record, rgb)`` frames nearest each grid time (within ``max_offset``), as ``[(k, t_offset, (t, record, rgb))]``."""
+    out = []
+    for k, t in grid(onset_t, before, after, every):
+        best = min(buffer, key=lambda b: abs(b[0] - t), default=None)
+        if best is not None and abs(best[0] - t) <= max_offset + 1e-9:
+            out.append((k, best[0] - t, best))
+    return out
+
+
+def label_text(label):
+    return "|".join(label) if isinstance(label, (tuple, list)) else str(label)
+
+
+def find_onset(rows, pilot, oracle_label):
+    """Time (``t_sim``) of the first row that meets the pilot's onset rule, else of the first change of ``oracle_label(t_sim)``; None if neither."""
+    rule = ONSET.get(pilot)
+    if rule:
+        return next((r["t_sim"] for r in rows if rule(r)), None)
+    first = None
+    for r in rows:
+        label = label_text(oracle_label(r["t_sim"]))
+        first = label if first is None else first
+        if label != first:
+            return r["t_sim"]
+    return None
+
+
+# ---- CARLA side
+def _vertices(actor):
+    box = getattr(actor, "bounding_box", None)
+    if box is not None and hasattr(box, "get_world_vertices"):
+        return [(v.x, v.y, v.z) for v in box.get_world_vertices(actor.get_transform())]
+    t = actor.get_transform().location                       # a fake world: a 1 x 1 x 2 m box
+    return [(t.x + dx, t.y + dy, t.z + dz) for dx in (-0.5, 0.5) for dy in (-0.5, 0.5) for dz in (0.0, 2.0)]
+
+
+def key_actors(world, pilot, built):
+    """``{name: [actors]}`` of the key actors of this run (names that do not exist in this variant are left out)."""
+    out = {}
+    for spec in KEYS[pilot]:
+        if spec.startswith("@"):
+            name = built["params"][spec[1:]]
+            if name in built["actors"]:
+                out[name] = [built["actors"][name]]
+        elif spec.startswith("group:"):
+            out["cones"] = [a for a in world.get_actors().filter(spec[6:]) if not getattr(a, "destroyed", False)]
+        elif spec in built["actors"]:
+            out[spec] = [built["actors"][spec]]
+    return out
+
+
+def key_boxes(keys, ego, cam_t, width, height):
+    """Per key actor: GT pixel box (union over a group), distance from the ego (nearest member) and camera depth, from the actors' poses now."""
+    cam_xyz = (cam_t.location.x, cam_t.location.y, cam_t.location.z)
+    cam_rot = (cam_t.rotation.pitch, cam_t.rotation.yaw)
+    e = ego.get_transform().location
+    out = {}
+    for name, actors in keys.items():
+        near = [a for a in actors if math.dist((a.get_transform().location.x, a.get_transform().location.y), (e.x, e.y)) <= RANGE_M]   # a cone line is 100 m long
+        boxes = [project_vertices(_vertices(a), cam_xyz, cam_rot, width, height) for a in near]
+        boxes = [b for b in boxes if b]
+        locs = [a.get_transform().location for a in actors]
+        dist = min((math.dist((l.x, l.y, l.z), (e.x, e.y, e.z)) for l in locs), default=None)
+        out[name] = {"box": [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None,
+                     "distance_m": dist, "n": len(actors)}
+    return out
+
+
+def parse_opts(items):
+    """``['k=v', ...]`` as a dict of numbers (or strings)."""
+    out = {}
+    for item in items or ():
+        key, _, value = item.partition("=")
+        try:
+            out[key] = float(value)
+        except ValueError:
+            out[key] = value
+    return out
+
+
+def apply_options(module, ctx, options):
+    """Scene options of a level: the ones a scenario declares in its own ``OPTIONS`` (B2 v2) go to ``set_options``, the rest to ``ctx.options``."""
+    own = {k: v for k, v in options.items() if k in getattr(module, "OPTIONS", {})}
+    if own:
+        module.set_options(**own)
+    ctx.options = {k: v for k, v in options.items() if k not in own}
+
+
+def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1"):
+    """One run, no model in the loop; returns the run entry (dict) and the frame entries; writes the PNGs. ``onset_borrowed``: seconds since the run
+    start of the paired hazard's onset, used when this variant has none of its own."""
+    import cv2
+
+    frames, buffer, rows = queue.Queue(), collections.deque(maxlen=int((BEFORE_S + 1.0) * ctx.cam_hz) + 2), []
+    R.clean_world(ctx.world)
+    built = module.build(ctx, seed, variant)
+    camera_name = CAMERA.get(pilot, "front")
+    camera = built["cameras"][camera_name]
+    listening = [s for s in built["cameras"].values()]
+    for s in listening:
+        s.listen(lambda image, s=s: frames.put((s, image)))
+    oracle = built.get("oracle") or (lambda t: "")
+    keys = key_actors(ctx.world, pilot, built)
+    t_start, onset_t, source, entries, end_t, checked, got_last = None, None, None, [], None, None, False
+    wall0 = time.monotonic()
+    try:
+        tick = -1
+        while True:
+            frame_id = ctx.world.tick()
+            tick += 1
+            out = module.step(tick)
+            row = out["gt"]
+            rows.append(row)
+            t_start = row["t_sim"] if t_start is None else t_start
+            if onset_t is None and (own := find_onset([row], pilot, oracle)) is not None:
+                onset_t, source = own, "pilot"
+            elif onset_t is None and ONSET.get(pilot) is None and len(rows) > 1:
+                onset_t = find_onset(rows, pilot, oracle)
+                source = "oracle change" if onset_t is not None else None
+            if onset_t is None and onset_borrowed is not None and row["t_sim"] - t_start >= onset_borrowed:
+                onset_t, source = row["t_sim"], "borrowed from the hazard run of the same seed"
+            image = None
+            wait = 0.0 if got_last else 1.0           # the camera runs at every other world tick: wait for it only when the last tick had none
+            while True:
+                try:
+                    sensor, img = frames.get(timeout=wait) if wait else frames.get_nowait()
+                except queue.Empty:
+                    break
+                wait = 0.0
+                if sensor is camera and (frame_id is None or getattr(img, "frame", frame_id) >= frame_id):
+                    image = img
+            got_last = image is not None
+            if image is not None:
+                bgr = R.to_bgr(image) if hasattr(image, "raw_data") else image
+                rgb = to_rgb(bgr)
+                checked = sky_check(rgb) if checked is None else checked
+                cam_t = getattr(image, "transform", None) or camera.get_transform()
+                record = {"t_rel": row["t_sim"] - t_start, "label": label_text(oracle(row["t_sim"])), "ego_speed": row["ego_speed"],
+                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height)}
+                buffer.append((row["t_sim"], record, rgb))
+            if onset_t is not None and end_t is None:
+                end_t = onset_t + AFTER_S
+            if (end_t is not None and row["t_sim"] >= end_t + MAX_OFFSET_S) or out["done"]:
+                break
+            if time.monotonic() - wall0 > max_wall_s or row["t_sim"] - t_start > sim_limit_s:
+                break
+        outcome = out["outcome"]
+    finally:
+        for s in listening:
+            try:
+                s.stop()
+            except (AttributeError, RuntimeError):
+                pass
+        module.teardown()
+        R.clean_world(ctx.world)
+    entry = {"level": level, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
+             "outcome": outcome, "world": "sync", "ego_policy": EGO_POLICY, "camera": camera_name, "channel_order": "RGB",
+             "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
+             "key_actors": sorted(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
+             "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction") if k in built["params"]}}
+    if entry["status"] == "ok":
+        os.makedirs(out_dir, exist_ok=True)
+        for k, offset, (t, record, rgb) in select(list(buffer), onset_t):
+            name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
+            cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
+            entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": k * EVERY_S, "capture_offset_s": offset,
+                            "label": record["label"], "keys": record["keys"], "det": None, "ego_speed": record["ego_speed"]})
+    return entry, entries
+
+
+def merge_manifest(path, pilot, entry, entries):
+    """Replace this (variant, seed) in the pilot's manifest (an atomic write)."""
+    data = {"pilot": pilot, "frame_every_s": EVERY_S, "window_s": [-BEFORE_S, AFTER_S], "runs": [], "frames": []}
+    if os.path.exists(path):
+        data = json.load(open(path))
+    same = lambda r: (r.get("level"), r["variant"], r["seed"]) == (entry["level"], entry["variant"], entry["seed"])
+    data["runs"] = sorted([r for r in data["runs"] if not same(r)] + [entry], key=lambda r: (r["level"], r["seed"], r["variant"]))
+    data["frames"] = sorted([f for f in data["frames"] if not same(f)] + entries, key=lambda f: (f["level"], f["seed"], f["variant"], f["k"]))
+    json.dump(data, open(path + ".tmp", "w"), indent=1)
+    os.replace(path + ".tmp", path)
+    return data
+
+
+# ---- DET boxes (no CARLA: the detector is the arm server's)
+def attach_det(manifest_path, detect, bank_dir=None, min_iou=DET_IOU):
+    """Run ``detect(bgr) -> [{cls, conf, box}]`` on every frame; ``det`` of a frame: per key actor the detection with the best IoU >= ``min_iou``
+    with its GT box, else None (the detector has no box for it: a cone, a ball)."""
+    import cv2
+
+    data = json.load(open(manifest_path))
+    bank_dir = bank_dir or os.path.dirname(manifest_path)
+    for frame in data["frames"]:
+        bgr = cv2.imread(os.path.join(bank_dir, frame["file"]))
+        dets = detect(bgr)
+        det = {}
+        for name, key in frame["keys"].items():
+            best = max(((iou(key["box"], d["box"]), d) for d in dets), key=lambda x: x[0], default=(0.0, None)) if key["box"] else (0.0, None)
+            det[name] = {"box": list(best[1]["box"]), "cls": best[1]["cls"], "conf": best[1]["conf"], "iou": best[0]} if best[0] >= min_iou else None
+        frame["det"], frame["n_detections"] = det, len(dets)
+    json.dump(data, open(manifest_path + ".tmp", "w"), indent=1)
+    os.replace(manifest_path + ".tmp", manifest_path)
+    return data
+
+
+# ---- the command line
+def child_main(spec):
+    module = R.module_of(spec["pilot"])
+    client, world = R.connect(spec["host"], spec["port"])
+    ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(), spawn_points=world.get_map().get_spawn_points(),
+              rng=np.random.default_rng(spec["seed"]), out_dir=spec["out"])
+    apply_options(module, ctx, spec["options"])
+    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"])
+    merge_manifest(os.path.join(spec["out"], "manifest.json"), spec["pilot"], entry, entries)
+    print("{} {} {} s{}: {} ({} frames, onset {})".format(spec["pilot"], spec["level"], spec["variant"], spec["seed"], entry["status"], len(entries), entry["onset_t_rel"]), flush=True)
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--pilot", default="", help="comma-separated pilot ids (b2,c2,b3,a2,b1,a1,c1)")
+    ap.add_argument("--variant", default="all")
+    ap.add_argument("--level", default="L0,L1,L2", help="difficulty levels, in this order (L0 close and exaggerated, L1 the design, L2 from 35 m)")
+    ap.add_argument("--opt", action="append", default=[], metavar="K=V", help="extra scene options on top of the level's")
+    ap.add_argument("--seeds", default="1-3")
+    ap.add_argument("--out", default=BANK_ROOT)
+    ap.add_argument("--host", default="localhost")
+    ap.add_argument("--port", type=int, default=2600)
+    ap.add_argument("--max-wall", type=float, default=240.0)
+    ap.add_argument("--hard-grace", type=float, default=30.0)
+    ap.add_argument("--det", action="store_true", help="add DET boxes to the dumped banks (needs --weights; no CARLA)")
+    ap.add_argument("--weights", help="YOLO26m .pt for --det")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--child", help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    if a.child:
+        return child_main(json.loads(a.child))
+    pilots = [p for p in a.pilot.split(",") if p]
+    if not pilots:
+        ap.error("--pilot is required")
+    if a.det:
+        from runners import fm_loop
+        detect = fm_loop.yolo26m_fp16(a.weights)
+        for p in pilots:
+            attach_det(os.path.join(a.out, p, "manifest.json"), detect)
+            print(p, "DET boxes added", flush=True)
+        return 0
+    import carla
+    client, world = R.connect(a.host, a.port)
+    settings = world.get_settings()
+    world.apply_settings(carla.WorldSettings(synchronous_mode=True, fixed_delta_seconds=R.DT))
+    failed = 0
+    extra = parse_opts(a.opt)
+    try:
+        for level in a.level.split(","):               # level first: L0 of every pilot is dumped before any L1
+            for pilot in pilots:
+                if level not in LEVELS.get(pilot, {}):
+                    print("{}: no {} defined (levels: {}); skipped".format(pilot, level, ", ".join(LEVELS.get(pilot, {})) or "none"), flush=True)
+                    continue
+                out_dir = os.path.join(a.out, pilot)
+                done = set()
+                if os.path.exists(os.path.join(out_dir, "manifest.json")) and not a.force:
+                    done = {(r["level"], r["variant"], r["seed"]) for r in json.load(open(os.path.join(out_dir, "manifest.json")))["runs"] if r["status"] == "ok"}
+                variants = HAZARD_FIRST[pilot] if a.variant == "all" else a.variant.split(",")
+                for seed in R.seeds(a.seeds):
+                    borrow = None
+                    for variant in variants:
+                        if (level, variant, seed) in done:
+                            continue
+                        spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
+                                "host": a.host, "port": a.port, "max_wall": a.max_wall, "borrow": borrow}
+                        os.makedirs(out_dir, exist_ok=True)
+                        proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
+                        try:
+                            code = proc.wait(timeout=a.max_wall + a.hard_grace)
+                        except subprocess.TimeoutExpired:
+                            R.kill_group(proc)
+                            code = "killed by the wall-clock limit"
+                        if code != 0:
+                            failed += 1
+                            open(os.path.join(out_dir, "error_{}_{}_s{}.txt".format(level, variant, seed)), "w").write("exit: %s\n" % (code,))
+                            print("{} {} {} s{}: FAILED ({})".format(pilot, level, variant, seed, code), flush=True)
+                            continue
+                        data = json.load(open(os.path.join(out_dir, "manifest.json")))
+                        run = next((r for r in data["runs"] if (r["level"], r["variant"], r["seed"]) == (level, variant, seed)), None)
+                        if run and run["onset_t_rel"] is not None and borrow is None:
+                            borrow = run["onset_t_rel"]
+    finally:
+        world.apply_settings(settings)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

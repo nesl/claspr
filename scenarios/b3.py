@@ -49,7 +49,11 @@ class B3(C.Pilot):
         start, wp, rank = self._find_start(order, gap_s)
         self.route, self.lane_w = Route(wp), float(wp.lane_width)
         self.gap_s, self.launch_ttc = gap_s, launch_ttc
-        self.spawn_ego(start, C.kmh(EGO_KMH))
+        self.ego_kmh = self.opt("ego_kmh", EGO_KMH)
+        self.launch_dist = self.opt("launch_dist_m", 0.0)           # options (after every seeded draw): launch this far from the gap instead of at launch_ttc
+        self.box_speed = self.opt("box_speed_mps", BOX_SPEED_MPS)
+        self.hop = self.opt("prop_hop_mps", 0.0)                       # the box is thrown up as well: it bounces across the lane
+        self.spawn_ego(start, C.kmh(self.ego_kmh))
         lat = self.lane_w / 2 + PARKED_LAT_M
         for k in range(PARKED_PER_SIDE):
             for sign in (-1, 1):
@@ -67,7 +71,7 @@ class B3(C.Pilot):
         self.min_dist = {"prop": math.inf, "child": math.inf}
         self.hard_brake_ticks = 0
         self.ego_s = 0.0
-        self.control.target_speed = C.kmh(EGO_KMH)
+        self.control.target_speed = C.kmh(self.ego_kmh)
         self.params.update(
             ego_kmh=EGO_KMH, launch_ttc_s=launch_ttc, gap_m=gap_s, child_delay_s=CHILD_DELAY_S, box_speed_mps=BOX_SPEED_MPS,
             child_speed_mps=CHILD_SPEED_MPS, child_bp=child_bp.id, ball_substituted_by=self.ball_bp, parked_vans=2 * PARKED_PER_SIDE,
@@ -100,9 +104,9 @@ class B3(C.Pilot):
         dist = self.gap_s - self.ego_s
         lx, ly = self._left()
         halted = tick >= HALT_TICKS and speed < 0.3          # braked to a stop before the TTC trigger: play the event out anyway
-        if self.launch_t is None and ((0 < dist and C.ttc(dist, speed) <= self.launch_ttc) or halted):
+        if self.launch_t is None and ((0 < dist and ((dist <= self.launch_dist) if self.launch_dist else (C.ttc(dist, speed) <= self.launch_ttc))) or halted):
             self.launch_t = t_sim
-            self.actors["prop"].set_target_velocity(carla.Vector3D(lx * BOX_SPEED_MPS, ly * BOX_SPEED_MPS, 0.0))
+            self.actors["prop"].set_target_velocity(carla.Vector3D(lx * self.box_speed, ly * self.box_speed, self.hop))
         if "child" in self.actors and self.launch_t is not None and self.child_t is None and t_sim - self.launch_t >= CHILD_DELAY_S:
             self.child_t, self.speed_at_child = t_sim, speed
         if self.child_t is not None and self.child_done_t is None:
@@ -131,7 +135,7 @@ class B3(C.Pilot):
 
     def _apply(self, action, tick):
         self.control.brake = 1.0 if action == "BRAKE" else 0.0
-        self.control.target_speed = {"GO": C.kmh(EGO_KMH), "SLOW": C.kmh(15.0), "BRAKE": 0.0}[action]
+        self.control.target_speed = {"GO": C.kmh(self.ego_kmh), "SLOW": C.kmh(15.0), "BRAKE": 0.0}[action]
 
     def oracle(self, t_sim):
         if self.variant == "prop_only" or self.launch_t is None or t_sim < self.launch_t:

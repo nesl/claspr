@@ -77,6 +77,8 @@ class A2(C.Pilot):
         order = ctx.rng.permutation(len(ctx.spawn_points))               # every draw before the variant is looked at
         bus_dist, lateral0 = float(ctx.rng.uniform(*BUS_DISTANCE_M)), float(ctx.rng.uniform(*WALKER_LATERAL_M))
         step_ttc = float(ctx.rng.uniform(*STEP_TTC_S))
+        step_ttc = self.opt("step_ttc_s", step_ttc)                     # options (after every seeded draw): where the walker steps out; halfout_m: it starts that far out from the bus
+        halfout = self.opt("halfout_m", 0.0)
         walker_bp = C.pick_walker(ctx)
         two_lane = []                                                    # spawn points with a same-direction driving lane on their left
         for index in order:
@@ -101,7 +103,7 @@ class A2(C.Pilot):
         self.spawn_ego(carla.Transform(carla.Location(ex, ey, ez + 0.3), carla.Rotation(yaw=eyaw)), C.kmh(EGO_KMH))
         bus = self.spawn("vehicle.mitsubishi.fusorosa", carla.Transform(carla.Location(bl.x, bl.y, bl.z + 0.3), carla.Rotation(yaw=yaw)), name="bus")
         bus.apply_control(carla.VehicleControl(hand_brake=True))
-        wx, wy = self.O[0] + self.f[0] * 1.0 + self.r[0] * lateral0, self.O[1] + self.f[1] * 1.0 + self.r[1] * lateral0
+        wx, wy = self.O[0] + self.f[0] * 1.0 + self.r[0] * (lateral0 - halfout), self.O[1] + self.f[1] * 1.0 + self.r[1] * (lateral0 - halfout)
         left_dir = (-self.r[0], -self.r[1])
         self.left_dir = left_dir
         self.spawn(walker_bp, carla.Transform(carla.Location(wx, wy, self.ground + 0.1),

@@ -51,7 +51,11 @@ class B1(C.Pilot):
         bp = C.pick_walker(ctx)
         sp, wp, rank = self._find_start(order, start_s)
         self.route, self.lane_w = Route(wp), float(wp.lane_width)
-        self.spawn_ego(sp, C.kmh(EGO_KMH))
+        self.ego_kmh = self.opt("ego_kmh", EGO_KMH)
+        self.onset_dist = self.opt("onset_dist_m", 0.0)               # options (after every seeded draw): onset this far from the walker instead of at onset_ttc
+        self.turn_s = self.opt("turn_s", TURN_S)                      # a short turn: the walker is already moving toward the lane
+        self.cross_speed = self.opt("cross_speed_mps", CROSS_SPEED_MPS)
+        self.spawn_ego(sp, C.kmh(self.ego_kmh))
         self.walk_speed, self.onset_ttc = walk, onset_ttc
         self.lat = self.lane_w / 2 + offset
         x, y, z, yaw = self.route.at(start_s, self.lat, -1)
@@ -62,8 +66,8 @@ class B1(C.Pilot):
         self.onset_t = self.cleared_t = None
         self.min_dist = math.inf
         self.ego_s = 0.0
-        self.control.target_speed = C.kmh(EGO_KMH)
-        self.params.update(ego_kmh=EGO_KMH, onset_ttc_s=onset_ttc, walker_start_m=start_s, walker_speed_mps=walk, curb_offset_m=offset,
+        self.control.target_speed = C.kmh(self.ego_kmh)
+        self.params.update(ego_kmh=self.ego_kmh, onset_ttc_s=onset_ttc, walker_start_m=start_s, walker_speed_mps=walk, curb_offset_m=offset,
                            walker_bp=bp.id, spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, turn_s=TURN_S, cross_speed_mps=CROSS_SPEED_MPS,
                            onset_distance_m=onset_ttc * C.kmh(EGO_KMH), curb_line_m=CURB_LINE_M)
 
@@ -86,7 +90,7 @@ class B1(C.Pilot):
         speed = C.speed_of(self.ego)
         onset = False
         halted = tick >= HALT_TICKS and speed < 0.3          # braked to a stop before the TTC trigger: the onset still plays out
-        if self.onset_t is None and ((0 < dist and C.ttc(dist, speed) <= self.onset_ttc) or halted):
+        if self.onset_t is None and ((0 < dist and ((dist <= self.onset_dist) if self.onset_dist else (C.ttc(dist, speed) <= self.onset_ttc))) or halted):
             self.onset_t, onset = t_sim, True
         fx, fy = C.forward(self.route_yaw)
         lx, ly = C.forward(self.route_yaw - 90.0)                     # to the left of the route
@@ -94,12 +98,12 @@ class B1(C.Pilot):
             walker.apply_control(carla.WalkerControl(carla.Vector3D(fx, fy, 0.0), self.walk_speed))
         else:
             since = t_sim - self.onset_t
-            if since < TURN_S:                                       # stop and turn to face the lane
+            if since < self.turn_s:                                       # stop and turn to face the lane
                 walker.apply_control(carla.WalkerControl(carla.Vector3D(fx, fy, 0.0), 0.0))
-                yaw = self.route_yaw - 90.0 * since / TURN_S
+                yaw = self.route_yaw - 90.0 * since / self.turn_s
                 walker.set_transform(carla.Transform(wl, carla.Rotation(yaw=yaw)))
             elif self.cleared_t is None and w_lat > -(self.lane_w / 2 + CLEAR_M):
-                walker.apply_control(carla.WalkerControl(carla.Vector3D(lx, ly, 0.0), CROSS_SPEED_MPS))
+                walker.apply_control(carla.WalkerControl(carla.Vector3D(lx, ly, 0.0), self.cross_speed))
             else:
                 self.cleared_t = self.cleared_t or t_sim
                 walker.apply_control(carla.WalkerControl(carla.Vector3D(lx, ly, 0.0), 0.0))
@@ -114,7 +118,7 @@ class B1(C.Pilot):
 
     def _apply(self, action, tick):
         self.control.brake = 1.0 if action == "BRAKE" else 0.0
-        self.control.target_speed = {"GO": C.kmh(EGO_KMH), "SLOW": C.kmh(15.0), "BRAKE": 0.0}[action]
+        self.control.target_speed = {"GO": C.kmh(self.ego_kmh), "SLOW": C.kmh(15.0), "BRAKE": 0.0}[action]
 
     def oracle(self, t_sim):
         if self.variant == "parallel" or self.onset_t is None or t_sim < self.onset_t:

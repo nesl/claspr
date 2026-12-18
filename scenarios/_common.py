@@ -127,9 +127,18 @@ class Pilot:
         self.done, self.outcome = False, None
         self._t_capture, self._t0 = 0.0, None
 
+    def opt(self, name, default=None):
+        """A scene option (``ctx.options``), converted to the type of ``default``; options never change what the seed draws, only what is done with it."""
+        value = getattr(self.ctx, "options", {}).get(name, default)
+        if value is None or default is None or isinstance(value, type(default)):
+            return value
+        return type(default)(float(value)) if isinstance(default, int) and not isinstance(default, bool) else type(default)(value)
+
     # -- the runner's side
     def build(self):
         self._build()
+        if getattr(self.ctx, "options", None):
+            self.params["options"] = dict(self.params.get("options", {}), **self.ctx.options)
         self._collision_sensor()
         return {"ego": self.ego, "actors": dict(self.actors), "cameras": dict(self.cameras), "variants": list(self.VARIANTS),
                 "instruction": self.INSTRUCTION, "actions": list(self.ACTIONS), "params": dict(self.params)}

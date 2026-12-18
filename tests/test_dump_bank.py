@@ -1,0 +1,128 @@
+import json
+import math
+import os
+import types
+
+import numpy as np
+import pytest
+
+from pilots import dump_bank as D
+from pilots import run as R
+from scenarios import b2
+from tests import fake_carla as fc
+
+
+@pytest.fixture(autouse=True)
+def default_b2_options():
+    b2.reset_options()
+    yield
+    b2.reset_options()
+
+
+@pytest.fixture
+def carla(monkeypatch):
+    fc.install(monkeypatch)
+
+
+def test_bgra_bytes_become_rgb():
+    raw = np.zeros((2, 2, 4), np.uint8)
+    raw[:, :, 2] = 255                                    # CARLA delivers BGRA: this is a pure red image
+    image = types.SimpleNamespace(raw_data=raw.tobytes(), width=2, height=2)
+    rgb = D.to_rgb(R.to_bgr(image))
+    assert (rgb[:, :, 0] == 255).all() and (rgb[:, :, 1:] == 0).all()
+    sky = np.zeros((10, 4, 3), np.uint8)
+    sky[:, :, 2] = 200                                    # blue top rows in RGB order
+    assert D.sky_check(sky) > 0 and D.sky_check(D.to_rgb(sky)) < 0
+
+
+def test_projection_matches_the_front_camera_geometry():
+    # a camera at the origin looking along +x: a point 10 m ahead and 1 m to the right (CARLA y is right) is right of the centre and above/below by height
+    box = D.project_vertices([(10, 1, 0), (10, 2, 1.8)], (0, 0, 1.6), (0.0, 0.0), 1280, 720)
+    assert box[0] > 640 and box[2] > box[0] and box[1] < 360 < box[3]
+    assert D.project_vertices([(-5, 0, 0)], (0, 0, 1.6), (0.0, 0.0), 1280, 720) is None       # behind
+    pole = lambda x: D.project_vertices([(x, -1, 0), (x + 1, 1, 0)], (0, 0, 22.0), (-90.0, 0.0), 1280, 720)   # looking straight down: image up is +x
+    near, far = pole(3), pole(-3)
+    assert near[1] < far[1] and abs((near[0] + near[2]) / 2 - 640) < 1.0
+
+
+def test_grid_and_selection_keep_the_window_and_skip_missing_frames():
+    g = D.grid(10.0)
+    assert [k for k, _ in g][0] == -12 and [k for k, _ in g][-1] == 8 and len(g) == 21
+    buffer = [(10.0 + 0.1 * i, {"i": i}, None) for i in range(-40, 30) if i % 2 == 0 or abs(i) > 5]       # a hole around the onset
+    got = D.select(buffer, 10.0)
+    assert all(abs(off) <= D.MAX_OFFSET_S + 1e-9 for _, off, _ in got) and len(got) == 19
+    assert D.select([(0.0, {}, None)], 10.0) == []
+
+
+def test_det_box_is_the_best_iou_match_or_none(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    cv2.imwrite(str(tmp_path / "f.png"), np.zeros((20, 20, 3), np.uint8))
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"frames": [{"file": "f.png", "keys": {"officer": {"box": [10, 10, 50, 90]}, "prop": {"box": [100, 100, 120, 120]},
+                                                                          "child": {"box": None}}}]}))
+    D.attach_det(str(manifest), lambda bgr: [{"cls": "person", "conf": 0.9, "box": (12, 8, 52, 92)}, {"cls": "car", "conf": 0.8, "box": (300, 300, 400, 400)}])
+    det = json.load(open(manifest))["frames"][0]["det"]
+    assert det["officer"]["cls"] == "person" and det["officer"]["iou"] > 0.8 and det["prop"] is None and det["child"] is None
+
+
+def test_levels_change_options_not_the_seeded_scene(carla):
+    assert set(D.LEVELS["b2"]) == {"L0", "L1", "L2"} and D.LEVELS["b2"]["L1"] == {}
+    params = []
+    for level in ("L1", "L0"):
+        ctx = fc.make_ctx(1)
+        D.apply_options(b2, ctx, D.LEVELS["b2"][level])
+        params.append((b2.build(ctx, 1, "stop"), ctx))
+        b2.teardown()
+    a, b = params[0][0]["params"], params[1][0]["params"]
+    assert a["spawn_index"] == b["spawn_index"] and a["officer_lateral_m"] == b["officer_lateral_m"]
+    assert b["options"]["officer_pose"] == "both_arms_up" and b["options"]["onset_dist_m"] == 10.0 and a["options"]["officer_pose"] == "raised_arm"
+
+
+
+def test_a_b2_run_dumps_rgb_frames_with_labels_boxes_and_a_manifest(carla, tmp_path):
+    pytest.importorskip("cv2")
+    ctx = fc.make_ctx(1)
+    ctx.options = {"onset_dist_m": 30.0}
+    entry, frames = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path), level="L2")
+    assert entry["status"] == "ok" and entry["channel_order"] == "RGB" and entry["level"] == "L2" and "brake disabled" in entry["ego_policy"]
+    assert entry["onset_source"] == "pilot" and frames
+    ks = [f["k"] for f in frames]
+    assert ks == sorted(ks) and min(ks) < 0 <= max(ks)
+    assert all(os.path.exists(tmp_path / f["file"]) for f in frames) and all(f["file"].startswith("L2_stop_s1_") for f in frames)
+    assert {f["label"] for f in frames if f["k"] < 0} == {"GO"} and {f["label"] for f in frames if f["k"] > 0} == {"BRAKE"}
+    assert all("officer" in f["keys"] and f["keys"]["officer"]["distance_m"] is not None for f in frames)
+    path = str(tmp_path / "manifest.json")
+    D.merge_manifest(path, "b2", entry, frames)
+    data = D.merge_manifest(path, "b2", entry, frames)                     # merging the same run again replaces it
+    assert len(data["runs"]) == 1 and len(data["frames"]) == len(frames)
+
+
+def test_a_control_without_its_own_onset_borrows_the_hazard_one(carla, tmp_path):
+    pytest.importorskip("cv2")
+    ctx = fc.make_ctx(1)
+    ctx.options = {"onset_dist_m": 30.0}
+    hazard, _ = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path))
+    assert D.find_onset([{"t_sim": 1.0}, {"t_sim": 2.0}], "a2", lambda t: "CLEAR" if t < 2 else "WARN") == 2.0
+    assert D.find_onset([{"t_sim": 1.0}], "a2", lambda t: "CLEAR") is None
+    assert hazard["onset_t_rel"] is not None
+
+
+def test_parse_opts():
+    assert D.parse_opts(["a=1", "b=x"]) == {"a": 1.0, "b": "x"}
+
+
+@pytest.mark.parametrize("pilot", sorted(D.LEVELS))
+def test_every_level_builds_and_keeps_the_seeded_scene(carla, pilot):
+    module = R.module_of(pilot)
+    scenes = {}
+    for level, options in D.LEVELS[pilot].items():
+        ctx = fc.make_ctx(1)
+        D.apply_options(module, ctx, options)
+        built = module.build(ctx, 1, D.HAZARD_FIRST[pilot][0])
+        scenes[level] = built["params"].get("spawn_index")
+        assert options.items() <= built["params"].get("options", {}).items()
+        for tick in range(3):
+            ctx.world.tick()
+            module.step(tick)
+        module.teardown()
+    assert len(set(scenes.values())) == 1, scenes
