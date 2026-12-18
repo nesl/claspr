@@ -72,6 +72,18 @@ class FakeArm:
         pass
 
 
+def apply_options(module, items):
+    """``--opt key=value`` items to the scenario's ``set_options`` (a scenario without options refuses them); returns the options in force."""
+    if not items:
+        return {}
+    if not hasattr(module, "set_options"):
+        raise ValueError("scenario %s has no options (--opt)" % module.__name__.split(".")[-1])
+    pairs = [item.split("=", 1) for item in items]
+    if any(len(p) != 2 for p in pairs):
+        raise ValueError("--opt wants key=value, got %s" % ", ".join(items))
+    return module.set_options(**dict(pairs))
+
+
 def make_arm(name, host="127.0.0.1", port=5600):
     """An arm by name: ``fake:<ACTION>[:<latency_s>]`` here, anything else an ``ArmProxy`` to the arm server (runners/arm_server.py)."""
     if name.startswith("fake:"):
@@ -319,6 +331,7 @@ def module_of(pilot_id):
 def child_main(spec):
     """One run, in this process (the parent starts it with ``--child <json>``)."""
     module = module_of(spec["id"])
+    apply_options(module, spec.get("opts", []))                  # the child is a fresh process: the options travel in the spec
     client, world = connect(spec["host"], spec["port"])
     directory, seed = spec["directory"], spec["seed"]
     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(),
@@ -397,6 +410,8 @@ def main(argv=None):
     ap.add_argument("--hard-grace", type=float, default=HARD_GRACE_S, help="seconds beyond --max-wall before the parent kills the run's process group")
     ap.add_argument("--inline", action="store_true", help="run in this process, with no watchdog (debugging)")
     ap.add_argument("--child", help=argparse.SUPPRESS)
+    ap.add_argument("--opt", action="append", default=[], metavar="KEY=VALUE",
+                    help="a scenario option, e.g. --opt officer_pose=both_arms_up (B2 v2: officer_pose, context, onset_dist_m, officer_scale); logged in params")
     ap.add_argument("--save-frames", action="store_true")
     ap.add_argument("--force", action="store_true", help="redo runs that already have an outcome.json")
     a = ap.parse_args(argv)
@@ -405,6 +420,10 @@ def main(argv=None):
     if not a.id or not a.arm or not a.variant:
         ap.error("--id, --arm and --variant are required")
     module = module_of(a.id)
+    try:
+        apply_options(module, a.opt)
+    except ValueError as exc:
+        ap.error(str(exc))
     client, world = connect(a.host, a.port)
     import carla
     settings = world.get_settings()
@@ -423,7 +442,7 @@ def main(argv=None):
                     if not a.inline:
                         spec = {"id": a.id, "arm": arm_name, "variant": variant, "seed": seed, "directory": directory, "host": a.host, "port": a.port,
                                 "arm_host": a.arm_host, "arm_port": a.arm_port, "pace": a.pace, "save_frames": a.save_frames,
-                                "argv": sys.argv, "world": a.world, "max_wall": a.max_wall}
+                                "argv": sys.argv, "world": a.world, "max_wall": a.max_wall, "opts": a.opt}
                         if supervise(spec, a.max_wall + a.hard_grace, world) == "failed":
                             failed += 1
                         continue

@@ -57,8 +57,15 @@ class TrafficLightState:
     Red, Yellow, Green, Off, Unknown = "Red", "Yellow", "Green", "Off", "Unknown"
 
 
+class _Flag(str):
+    """A light-state flag: equal to its name, and ``a | b`` gives "a|b" (the real enum ORs)."""
+
+    def __or__(self, other):
+        return _Flag(str(self) + "|" + str(other))
+
+
 class VehicleLightState:
-    Special1 = "Special1"
+    Special1, Special2 = _Flag("Special1"), _Flag("Special2")
 
     def __init__(self, value=None):
         self.value = value
@@ -71,6 +78,10 @@ class Actor:
         self._t, self._v, self.attach_to = transform, Vector3D(), attach_to
         self._control, self.destroyed, self.calls = VehicleControl(), False, []
         self.listener = None
+        walker = bp.id.startswith("walker")
+        z = 0.85 + (int(bp.id[-4:]) % 7) * 0.02 if walker else 0.8                 # walker heights differ by blueprint, deterministically
+        self.bounding_box = types.SimpleNamespace(extent=types.SimpleNamespace(x=0.3 if walker else 2.4, y=0.3 if walker else 1.0, z=z))
+        self.light_state = None
 
     def get_transform(self):
         if self.attach_to is not None:
@@ -104,6 +115,7 @@ class Actor:
         self.calls.append(("blend", v))
 
     def set_light_state(self, state):
+        self.light_state = state
         self.calls.append(("lights", state))
 
     def set_simulate_physics(self, on):
@@ -202,7 +214,7 @@ class BpLib:
         walkers = [Blueprint("walker.pedestrian.%04d" % i, age="child" if i % 5 == 0 else "adult") for i in range(1, 16)]
         self.bps = {b.id: b for b in walkers}
         for i in ("vehicle.tesla.model3", "vehicle.mercedes.sprinter", "vehicle.ford.ambulance", "sensor.camera.rgb",
-                  "sensor.other.collision", "static.prop.box01", "static.prop.constructioncone", "static.prop.trafficcone01",
+                  "sensor.other.collision", "static.prop.box01", "static.prop.constructioncone", "static.prop.trafficcone01", "vehicle.dodge.charger_police_2020",
                   "static.prop.streetbarrier", "vehicle.mitsubishi.fusorosa"):
             self.bps[i] = Blueprint(i, color="0,0,0")
 
@@ -210,8 +222,8 @@ class BpLib:
         return Blueprint(self.bps[id].id, **self.bps[id].attributes)
 
     def filter(self, pattern):
-        stem = pattern.rstrip("*")
-        return [Blueprint(b.id, **b.attributes) for b in self.bps.values() if b.id.startswith(stem)]
+        import fnmatch
+        return [Blueprint(b.id, **b.attributes) for b in self.bps.values() if fnmatch.fnmatch(b.id, pattern)]
 
 
 class World:

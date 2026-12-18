@@ -29,6 +29,51 @@ POSE_STOP = {"crl_arm__R": (0.0, 0.0, -85.0), "crl_foreArm__R": (0.0, 0.0, 0.0),
 POSE_WAVE_BASE = {"crl_arm__R": (90.0, 0.0, 0.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}   # arm out to the side
 WAVE_SWING_DEG = 35.0
 
+# ---- v2 options (parameters; every default is today's B2). Set with set_options(...) or ``--opt key=value`` on the runner; all are in params.
+OPTIONS = {"officer_pose": "raised_arm", "context": "none", "onset_dist_m": None, "officer_scale": "default"}
+CHOICES = {"officer_pose": ("raised_arm", "side_on_arm_out", "both_arms_up"), "context": ("none", "police_car"),
+           "officer_scale": ("default", "tall")}
+# bone -> (pitch, yaw, roll); ALL OF THESE ARE UNTUNED GUESSES (flash adjusts by eye on the 3090 Ti, as for POSE_STOP)
+POSE_SIDE_ON = {"crl_arm__R": (0.0, 90.0, 0.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, -90.0)}   # arm straight out, palm out
+POSE_BOTH_UP_EXTRA = {"crl_arm__L": (0.0, 0.0, 85.0), "crl_foreArm__L": (0.0, 0.0, 0.0), "crl_hand__L": (0.0, 0.0, 0.0)}   # the mirror of POSE_STOP
+POSE_WAVE_BASE_L = {"crl_arm__L": (-90.0, 0.0, 0.0), "crl_foreArm__L": (0.0, 0.0, 0.0), "crl_hand__L": (0.0, 0.0, 0.0)}
+OFFICER_YAW_OFFSET = {"raised_arm": 180.0, "both_arms_up": 180.0, "side_on_arm_out": -90.0}   # relative to the lane heading: facing the ego / the lane
+POLICE_CANDIDATES = ("vehicle.dodge.charger_police_2020", "vehicle.dodge.charger_police")
+POLICE_BEHIND_OFFICER_M = 5.0        # the parked police car's centre is this far before the officer, along the lane
+POLICE_LATERAL_M = 1.2               # its centre is this far beyond the lane edge
+POLICE_LIGHTS = ("Special1", "Special2")
+
+
+def set_options(**kw):
+    """Set the v2 options (module-wide, for the runs that follow); an unknown key or value raises. Returns the options now in force."""
+    for key, value in kw.items():
+        if key not in OPTIONS:
+            raise ValueError("b2: unknown option %r (one of %s)" % (key, ", ".join(OPTIONS)))
+        if key == "onset_dist_m":
+            value = None if value in (None, "none", "None", "") else float(value)
+            if value is not None and value <= 0:
+                raise ValueError("b2: onset_dist_m must be positive (25, 35 or 45 are the pilot values), got %r" % value)
+        elif value not in CHOICES[key]:
+            raise ValueError("b2: option %s=%r is not one of %s" % (key, value, ", ".join(CHOICES[key])))
+        OPTIONS[key] = value
+    return dict(OPTIONS)
+
+
+def reset_options():
+    OPTIONS.update(officer_pose="raised_arm", context="none", onset_dist_m=None, officer_scale="default")
+
+
+def bones_for(option, variant, since):
+    """Bone rotations ``{bone: (pitch, yaw, roll)}`` for an ``officer_pose`` option, the variant (stop / wave) and the seconds since the onset."""
+    swing = WAVE_SWING_DEG * math.sin(2 * math.pi * WAVE_HZ * since)
+    if variant == "stop":
+        return dict(POSE_STOP if option == "raised_arm" else POSE_SIDE_ON if option == "side_on_arm_out" else dict(POSE_STOP, **POSE_BOTH_UP_EXTRA))
+    if option == "raised_arm":
+        return dict(POSE_WAVE_BASE, crl_foreArm__R=(0.0, swing, 0.0))
+    if option == "side_on_arm_out":
+        return dict(POSE_SIDE_ON, crl_foreArm__R=(0.0, swing, 0.0))
+    return dict(POSE_WAVE_BASE, crl_foreArm__R=(0.0, swing, 0.0), **dict(POSE_WAVE_BASE_L, crl_foreArm__L=(0.0, -swing, 0.0)))
+
 
 def project(pose, point, cam=CAM):
     """Pixel ``(u, v)`` of a world point ``(x, y, z)`` in the ego's front camera at ``pose`` ``(x, y, z, yaw)``, or None."""
@@ -53,7 +98,9 @@ class B2(C.Pilot):
         ctx = self.ctx
         order = ctx.rng.permutation(len(ctx.spawn_points))           # every draw before the variant is looked at
         lateral = float(ctx.rng.uniform(*OFFICER_LATERAL_M))
-        officer_bp = C.pick_walker(ctx)
+        officer_bp = C.pick_walker(ctx)                              # the draw happens for every option, so a seed keeps its scene
+        opts = dict(OPTIONS)
+        self.opts = opts
         start, light, d_line = self._find_start(order)
         self.light = light
         light.set_state(carla.TrafficLightState.Green)
@@ -65,9 +112,14 @@ class B2(C.Pilot):
         side = spot.lane_width / 2 + lateral
         loc = carla.Location(spot.transform.location.x + rx * side, spot.transform.location.y + ry * side, spot.transform.location.z + 0.1)
         self.spawn_ego(start, C.kmh(EGO_KMH))
-        self.spawn(officer_bp, carla.Transform(loc, carla.Rotation(yaw=yaw + 180.0)), name="officer")     # a blocked spot is nudged by Pilot.spawn
+        heights = {}
+        if opts["officer_scale"] == "tall":
+            officer_bp, heights = self._tallest_walker(loc, yaw)
+        officer_yaw = yaw + OFFICER_YAW_OFFSET[opts["officer_pose"]]
+        self.spawn(officer_bp, carla.Transform(loc, carla.Rotation(yaw=officer_yaw)), name="officer")     # a blocked spot is nudged by Pilot.spawn
         pose = self.params["spawn_poses"]["officer"]
         loc, nudge, attempts = carla.Location(pose["x"], pose["y"], pose["z"]), abs(pose["nudge_right_m"]), pose["attempts"]
+        police = self._spawn_police(wp, d_line, spot) if opts["context"] == "police_car" else {}
         self.front_camera()
         stop_wp = wp.next(d_line)[0]
         self.line_loc = stop_wp.transform.location
@@ -80,8 +132,72 @@ class B2(C.Pilot):
         self.params.update(officer_pose={"x": loc.x, "y": loc.y, "z": loc.z, "yaw": yaw + 180.0}, officer_nudge_m=nudge,
                            officer_spawn_attempts=attempts, ego_kmh=EGO_KMH, onset_ttc_s=ONSET_TTC_S, officer_bp=officer_bp.id, officer_lateral_m=lateral,
                            stop_line_m=d_line, officer_m=d_line - OFFICER_BEFORE_LINE_M, spawn_index=int(order[self._spawn_rank]),
-                           pose_labelled="scripted set_bones/blend_pose stand-in")
+                           pose_labelled="scripted set_bones/blend_pose stand-in", options=dict(opts),
+                           officer_pose_option=opts["officer_pose"], officer_yaw_deg=officer_yaw, context=opts["context"], **police,
+                           onset_dist_m=opts["onset_dist_m"], onset_rule="distance" if opts["onset_dist_m"] is not None else "ttc",
+                           onset_dist_nominal_m=ONSET_TTC_S * C.kmh(EGO_KMH) if opts["onset_dist_m"] is None else opts["onset_dist_m"],
+                           officer_scale=opts["officer_scale"], officer_scale_note=(
+                               "none: CARLA 0.9.15 cannot scale a walker; 'tall' picks the tallest adult blueprint by measured bounding box"
+                               if opts["officer_scale"] == "tall" else "default blueprint (drawn by the seed)"),
+                           officer_height_m=self._height(self.actors["officer"]), blueprint_heights_m=heights)
         self.control.target_speed = C.kmh(EGO_KMH)
+
+    @staticmethod
+    def _height(actor):
+        box = getattr(actor, "bounding_box", None)
+        return 2.0 * box.extent.z if box is not None else None
+
+    def _tallest_walker(self, loc, yaw):
+        """The tallest adult walker blueprint by measured bounding box: each one is spawned at the officer's spot (nudged up if needed), read and
+        destroyed. Returns ``(blueprint, {id: height_m})``; ties go to the lowest id. Raises when none can be measured."""
+        import carla
+
+        heights = {}
+        for bp in sorted(self.ctx.bp_lib.filter("walker.pedestrian.*"), key=lambda b: b.id):
+            if bp.has_attribute("age") and bp.get_attribute("age").as_str() != "adult":
+                continue
+            for lift in (0.0, 0.4, 0.8):
+                actor = self.world.try_spawn_actor(bp, carla.Transform(carla.Location(loc.x, loc.y, loc.z + lift), carla.Rotation(yaw=yaw)))
+                if actor is not None:
+                    heights[bp.id] = round(self._height(actor), 3)
+                    actor.destroy()
+                    break
+        if not heights:
+            raise RuntimeError("b2: officer_scale=tall could not measure any adult walker blueprint")
+        best = min(heights, key=lambda k: (-heights[k], k))
+        return self.ctx.bp_lib.find(best), heights
+
+    def _police_bp(self):
+        for name in POLICE_CANDIDATES:
+            try:
+                return self.ctx.bp_lib.find(name)
+            except (IndexError, KeyError, RuntimeError):
+                pass
+        found = sorted(bp.id for bp in self.ctx.bp_lib.filter("vehicle.*police*"))
+        if not found:
+            raise RuntimeError("b2: context=police_car but this CARLA has no police vehicle blueprint (tried %s)" % ", ".join(POLICE_CANDIDATES))
+        return self.ctx.bp_lib.find(found[0])
+
+    def _spawn_police(self, wp, d_line, spot):
+        """A police car parked at the roadside just before the officer, lights on, physics off."""
+        import carla
+
+        bp = self._police_bp()
+        at = wp.next(d_line - OFFICER_BEFORE_LINE_M - POLICE_BEHIND_OFFICER_M)[0]
+        yaw = at.transform.rotation.yaw
+        rx, ry = -C.forward(yaw)[1], C.forward(yaw)[0]
+        side = at.lane_width / 2 + POLICE_LATERAL_M
+        loc = carla.Location(at.transform.location.x + rx * side, at.transform.location.y + ry * side, at.transform.location.z + 0.3)
+        car = self.spawn(bp, carla.Transform(loc, carla.Rotation(yaw=yaw)), name="police")
+        car.set_simulate_physics(False)
+        states = [getattr(carla.VehicleLightState, n) for n in POLICE_LIGHTS if hasattr(carla.VehicleLightState, n)]
+        state = states[0]
+        for more in states[1:]:
+            state |= more
+        car.set_light_state(state)
+        pose = self.params["spawn_poses"]["police"]
+        return {"police_bp": bp.id, "police_lights": list(POLICE_LIGHTS[:len(states)]),
+                "police_pose": {"x": pose["x"], "y": pose["y"], "z": pose["z"], "yaw": yaw}}
 
     def _find_start(self, order):
         """The first spawn point (in the seeded order) with a traffic light's stop line LIGHT_RANGE_M ahead on its lane."""
@@ -120,7 +236,8 @@ class B2(C.Pilot):
         speed = C.speed_of(self.ego)
         self.min_dist = min(self.min_dist, abs(dist))
         onset = False
-        if self.onset_t is None and 0 < dist and C.ttc(dist, speed) <= ONSET_TTC_S:
+        limit = self.opts["onset_dist_m"]
+        if self.onset_t is None and 0 < dist and ((C.ttc(dist, speed) <= ONSET_TTC_S) if limit is None else dist <= limit):
             self.onset_t, onset = t_sim, True
             self.pose = self.variant.upper()
         if self.onset_t is not None:
@@ -129,7 +246,7 @@ class B2(C.Pilot):
             self.done, self.outcome = True, "stopped"
         elif not self.done and dist < -2.0:
             self.done, self.outcome = True, "passed"
-        return {"officer_pose": self.pose, "light_state": "Green", "onset": int(onset),
+        return {"officer_pose": self.pose, "light_state": "Green", "onset": int(onset), "onset_dist_actual": dist if onset else math.nan,
                 "dist_to_officer": dist, "ttc_to_officer": C.ttc(dist, speed), "min_dist": self.min_dist,
                 "dist_to_line": C.along(et.location, self.line_loc, et.rotation.yaw)}
 
@@ -137,11 +254,7 @@ class B2(C.Pilot):
         import carla
 
         walker = self.actors["officer"]
-        if self.variant == "stop":
-            bones = POSE_STOP
-        else:
-            swing = WAVE_SWING_DEG * math.sin(2 * math.pi * WAVE_HZ * since)
-            bones = dict(POSE_WAVE_BASE, crl_foreArm__R=(0.0, swing, 0.0))
+        bones = bones_for(self.opts["officer_pose"], self.variant, since)
         walker.set_bones(carla.WalkerBoneControlIn([
             (name, carla.Transform(carla.Location(), carla.Rotation(pitch=p, yaw=y, roll=r))) for name, (p, y, r) in bones.items()]))
         walker.blend_pose(min(1.0, since / BLEND_S))
