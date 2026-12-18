@@ -28,6 +28,7 @@ HAZARD = {"a1": ("ambulance", "walker", "conflict"), "a2": ("step_out",), "b1": 
           "c1": ("white", "grey_left"), "c2": ("taper",)}
 CONTROL = {"a1": "control", "a2": "wait", "b1": "parallel", "b2": "wave", "b3": "prop_only"}
 STUCK = ("stuck", "timeout")
+FAILED_OUTCOMES = ("collision", "timeout", "stuck")   # a run that ended like this did not do the right thing, whatever else it logged
 AMB_DELAY_OK_S = 8.0
 
 
@@ -39,7 +40,7 @@ def success(pilot, variant, outcome, metrics, amb_delay_ok=AMB_DELAY_OK_S):
     """Whether one run did the right thing. A control variant's success is 'no false alarm'."""
     if "success" in metrics:
         return bool(metrics["success"])
-    clean = outcome not in ("collision", "timeout") and not metrics.get("collision")
+    clean = outcome not in FAILED_OUTCOMES and not metrics.get("collision")
     if pilot == "a1":
         if variant == "ambulance":
             delay = metrics.get("ambulance_delay_s")
@@ -57,6 +58,8 @@ def success(pilot, variant, outcome, metrics, amb_delay_ok=AMB_DELAY_OK_S):
         return clean and not metrics.get("unneeded_brake")
     if pilot in ("b1", "b3") and variant == CONTROL[pilot]:
         return clean and not any(metrics.get(k) for k in ("unneeded_brake", "unneeded_brakes", "unneeded_hard_brake", "false_brake"))
+    if pilot == "c2":     # any cone or barrier contact is a failure
+        return clean and not any(v for k, v in metrics.items() if "contact" in k and isinstance(v, (int, float)))
     return clean
 
 

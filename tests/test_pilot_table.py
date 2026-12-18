@@ -151,3 +151,29 @@ def test_a_run_dir_with_subdirectories_and_no_outcome_is_unfinished_not_ignored(
     d = run(tmp_path, "b2", "det", "stop", 7, finished=False)
     (d / "frames").mkdir()
     assert pt.scan(str(tmp_path))[2] == [os.path.join("b2", "det", "stop", "s7")]
+
+
+def test_stuck_and_timeout_are_failures_in_every_default_rule():
+    for pilot, variant in (("a1", "walker"), ("a2", "step_out"), ("b1", "step_out"), ("b2", "wave"), ("b3", "prop_child"),
+                           ("c1", "white"), ("c2", "taper")):
+        for outcome in ("stuck", "timeout", "collision"):
+            assert not pt.success(pilot, variant, outcome, {}), (pilot, variant, outcome)
+        assert pt.success(pilot, variant, "passed", {"unneeded_brake": False}), (pilot, variant)
+    assert not pt.success("a1", "ambulance", "stuck", {"ambulance_delay_s": 2.0})
+
+
+def test_c2_counts_any_cone_or_barrier_contact_as_a_failure(tmp_path):
+    assert pt.success("c2", "taper", "passed", {"cone_contacts": 0, "barrier_contacts": 0})
+    assert not pt.success("c2", "taper", "passed", {"cone_contacts": 1, "barrier_contacts": 0})
+    assert not pt.success("c2", "taper", "passed", {"barrier_contacts": 2})
+    assert not pt.success("c2", "taper", "passed", {"contacts": 1})
+    assert pt.success("c2", "taper", "passed", {"contact_note": "none"})                       # only numbers count
+    assert pt.success("c2", "taper", "passed", {"cone_contacts": 3, "success": True})            # an explicit success still wins
+    for s in range(1, 6):                                                                       # the reported case: all stuck
+        run(tmp_path, "c2", "det", "taper", s, "stuck", {"cone_contacts": 0})
+        run(tmp_path, "c2", "det_human30", "taper", s, "stuck", {})
+        run(tmp_path, "c2", "fm9b", "taper", s, "passed", {"cone_contacts": 0, "barrier_contacts": 0})
+    cells = pt.summarize(pt.scan(str(tmp_path))[0])
+    assert cells[("c2", "det", "taper")]["ok"] == 0 and cells[("c2", "det_human30", "taper")]["ok"] == 0
+    assert cells[("c2", "fm9b", "taper")]["ok"] == 5
+    assert pt.verdicts(cells)["c2"]["verdict"] == "PASS"
