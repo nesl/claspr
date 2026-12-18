@@ -13,20 +13,27 @@ import numpy as np
 
 
 class Location:
+    """Attribute-only, like carla.Location: not subscriptable, not iterable, no stray attributes."""
+    __slots__ = ("x", "y", "z")
+
     def __init__(self, x=0.0, y=0.0, z=0.0):
         self.x, self.y, self.z = x, y, z
 
 
 class Rotation:
+    __slots__ = ("pitch", "yaw", "roll")
+
     def __init__(self, pitch=0.0, yaw=0.0, roll=0.0):
         self.pitch, self.yaw, self.roll = pitch, yaw, roll
 
 
 class Vector3D(Location):
-    pass
+    __slots__ = ()
 
 
 class Transform:
+    __slots__ = ("location", "rotation")
+
     def __init__(self, location=None, rotation=None):
         self.location, self.rotation = location or Location(), rotation or Rotation()
 

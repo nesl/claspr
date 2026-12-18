@@ -21,6 +21,9 @@ import time
 from dataclasses import dataclass
 
 
+NUDGE_MAX_M, NUDGE_STEP_M = 2.0, 0.5
+
+
 def kmh(v):
     """km/h to m/s."""
     return v / 3.6
@@ -173,20 +176,38 @@ class Pilot:
 
     # -- helpers for subclasses
     def spawn(self, blueprint, transform, name=None, **attributes):
-        """Spawn a blueprint (id or object) at ``transform``; tracked as actor ``name`` (None: owned but not in the GT row)."""
-        import carla  # noqa: F401  (the real module is on the runner's path)
+        """Spawn a blueprint (id or object) at ``transform``; tracked as actor ``name`` (None: owned but not in the GT row).
+
+        When the spot is taken (walkers and vans do fail on a curb or a prop) retry sideways, keeping the along-lane distance, up to
+        ``NUDGE_MAX_M`` either side in ``NUDGE_STEP_M`` steps, each at the given height and then 0.4 m higher; the pose that took is
+        recorded in ``params['spawn_poses']`` and nothing fitting raises with every attempt listed."""
+        import carla
 
         bp = self.ctx.bp_lib.find(blueprint) if isinstance(blueprint, str) else blueprint
         for key, value in attributes.items():
             bp.set_attribute(key, str(value))
-        actor = self.world.try_spawn_actor(bp, transform)
-        if actor is None:
-            raise RuntimeError("{}: could not spawn {} at {}".format(self.id, bp.id, transform))
-        if name:
-            self.actors[name] = actor
-        else:
-            self._owned.append(actor)
-        return actor
+        t = transform
+        yaw = math.radians(t.rotation.yaw)
+        rx, ry = -math.sin(yaw), math.cos(yaw)                       # CARLA: y is to the right, so right = (-sin yaw, cos yaw)
+        steps = int(round(NUDGE_MAX_M / NUDGE_STEP_M))
+        offsets = [0.0] + [sign * NUDGE_STEP_M * k for k in range(1, steps + 1) for sign in (1, -1)]
+        tried = []
+        for side in offsets:
+            for lift in (0.0, 0.4):
+                loc = carla.Location(t.location.x + rx * side, t.location.y + ry * side, t.location.z + lift)
+                actor = self.world.try_spawn_actor(bp, carla.Transform(loc, t.rotation))
+                tried.append((round(side, 2), lift))
+                if actor is not None:
+                    key = name or "%s#%d" % (bp.id, len(self._owned))
+                    self.params.setdefault("spawn_poses", {})[key] = {
+                        "bp": bp.id, "x": loc.x, "y": loc.y, "z": loc.z, "yaw": t.rotation.yaw, "nudge_right_m": side, "lift_m": lift}
+                    if name:
+                        self.actors[name] = actor
+                    else:
+                        self._owned.append(actor)
+                    return actor
+        raise RuntimeError("{}: could not spawn {} at ({:.1f}, {:.1f}, {:.1f}) after {} attempts (sideways m, lift m): {}".format(
+            self.id, bp.id, t.location.x, t.location.y, t.location.z, len(tried), tried))
 
     def spawn_ego(self, transform, speed_mps=0.0):
         """The ego, at ``transform`` and already moving at ``speed_mps`` along its heading."""
