@@ -1,0 +1,24 @@
+{
+ "device": "orin3",
+ "l4t": "R36.5.0",
+ "nvpmodel": "MAXN",
+ "gpu_mhz": 1300.5,
+ "cpu_mhz": 2201.6,
+ "cpu_governor": "schedutil (not locked)",
+ "libs": {
+  "torch": "2.11.0",
+  "tensorrt": "10.3.0",
+  "ultralytics": "8.4.244 for YOLO26 rows; 8.3.253 for R0/YOLO-World rows (YOLOE 8.4.239); YOLO26 8.3.253 rows are runtime invalid",
+  "transformers": "5.20.2",
+  "vllm": "0.20.0",
+  "rfdetr": "1.13.2",
+  "rfdetr_plus": "1.3.1",
+  "libreyolo": "1.8.0 (staged, OV-DEIM not yet run)"
+ },
+ "python_env": "orin3_vllm_venv (python 3.10); ultralytics from separate target dirs",
+ "frames": "profile_frames_200.tar.zst sha256 2d36a46f41c05bff6924c8ede95a4d6c219f76625a798e3edec8060fbf883cf2",
+ "dump_manifests": [
+  "results/dets844/MANIFEST.json"
+ ],
+ "vlm_rows": "results/<name>/all_*.csv and load_summary.json (raw answers for 200 frames)"
+}

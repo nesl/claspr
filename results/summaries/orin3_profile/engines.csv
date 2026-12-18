@@ -1,0 +1,24 @@
+model,precision,input,engine_sha256,library,parity_vs_pt_fp16,verdict
+yolo26n,TRT FP16,480x640 static,d95c0e1b33718906e96f94e9292e705e0d0c23548f95c1a62e2366cb95f5327a,8.4.244,matched_of_pt@0.25=1.0 mean_iou=0.9851 first_det_agree=36/36,valid
+yolo26s,TRT FP16,480x640 static,b3e356bad0a33c3915a336c0668fa9421ae2978944fc009da4029a1979c2868a,8.4.244,matched_of_pt@0.25=0.9961 mean_iou=0.9689 first_det_agree=36/36,valid
+yolo26m,TRT FP16,480x640 static,730bf6d84c858bb77349a7e7823a993eccba9455e66be9be931852b01b4e1b62,8.4.244,matched_of_pt@0.25=0.9984 mean_iou=0.9675 first_det_agree=36/36,valid
+yolo26l,TRT FP16,480x640 static,347dd23bf1db55156a76e0228875e3ae8484bd68e986ab1fa8b104370df6a06d,8.4.244,matched_of_pt@0.25=0.9986 mean_iou=0.966 first_det_agree=36/36,valid
+yolo26x,TRT FP16,480x640 static,a932844c202d56816b18bc46d96b3818f77778b432d9658887fdebd1ead2b075,8.4.244,matched_of_pt@0.25=0.9962 mean_iou=0.9663 first_det_agree=36/36,valid
+yolo11l,TRT FP16,480x640 static,d147164bc0deabf969fd3fcb767426a8cb61e66deb4ee5b9ff39375422db12a1,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.9968 mean_iou=0.9807 first_det_agree=36/36,parity fed RGB; runtime valid
+yolo11m,TRT FP16,480x640 static,b0b29d312eb8fa779d1677c64c357e875fcd8eac4b615dba68dd9a4477ce6cf6,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=1.0 mean_iou=0.9808 first_det_agree=36/36,parity fed RGB; runtime valid
+yolo11n,TRT FP16,480x640 static,e954c03f0d8276453c86d49c33825ba09d98912b191a21fed3519dc7abcfb283,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.9766 mean_iou=0.982 first_det_agree=36/36,parity fed RGB; runtime valid
+yolo11x,TRT FP16,480x640 static,11d482f6b9a1c7691fdde2b19c9f050aa01d0a933c8122a5593b71d7d36a9636,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.9973 mean_iou=0.9786 first_det_agree=36/36,parity fed RGB; runtime valid
+yoloe-26l-seg-baked,TRT FP16,480x640 static,f742119d3f0c1689546364ca42f15dbacb9f2ce0072f0dbb8a2d79185957f16b,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.0 mean_iou=None first_det_agree=4/36,parity fed RGB; runtime valid
+yoloe-26m-seg-baked,TRT FP16,480x640 static,84eab12255cafa4934b8fc7cc942568dbca0a9f8a0b666f6534236ba9701f0cd,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.0 mean_iou=None first_det_agree=0/36,parity fed RGB; runtime valid
+yoloe-26n-seg-baked,TRT FP16,480x640 static,7a1eb52a0725866ba1c52f82d12c8fc26ae449c5dfb8662543d4802bd9a50fec,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.0 mean_iou=None first_det_agree=27/36,parity fed RGB; runtime valid
+yoloe-26s-seg-baked,TRT FP16,480x640 static,6d3634924412bd5395fed952be9bace9d8ff01dc28b6162b927469246b57535e,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.0 mean_iou=None first_det_agree=0/36,parity fed RGB; runtime valid
+yoloe-26x-seg-baked,TRT FP16,480x640 static,411f6904ba351d6fbace64fcd94048912813bcdcc096cbebbcb60c17b58ff319,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.0 mean_iou=None first_det_agree=0/36,parity fed RGB; runtime valid
+yolov8m-worldv2,TRT FP16,480x640 static,75dff6f8c9a986da40acf528e7b9a2b3142cdd320d3202c73729ffd385b28b0d,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.9901 mean_iou=0.9758 first_det_agree=34/36,parity fed RGB; runtime valid
+yolov8s,TRT FP16,480x640 static,d105315b8eb9aaa5c0b12d46a6ccca5a0168510c875aeb061a55229e646bc216,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.9965 mean_iou=0.9747 first_det_agree=36/36,parity fed RGB; runtime valid
+yolov8x,TRT FP16,480x640 static,9bdbcef4bbc57d0eb76dcb170aac4a02bc864af0efb5db7c4fb1955865bcd345,8.3.253 (YOLOE 8.4.239),matched_of_pt@0.25=0.9932 mean_iou=0.9722 first_det_agree=36/36,parity fed RGB; runtime valid
+rfdetr-nano,TRT FP16,square 384 static,04714262ab879efba6bd5d4db256e425577913c17fd92350b8319cf12b08eb0c,rfdetr 1.13.2,matched_of_pt@0.25=0.9893 mean_iou=0.973 first_det_agree=36/36,valid
+rfdetr-small,TRT FP16,square 512 static,c24ab6f05db54f3b725a619e1f933c1d61ef1ee7a9e78457d618fb90f4fda575,rfdetr 1.13.2,matched_of_pt@0.25=0.9972 mean_iou=0.9921 first_det_agree=36/36,valid
+rfdetr-medium,TRT FP16,square 576 static,4fa23c8aae6caa43d575fe28b3eca2fa3402c72cd04e23fe4417d4b837fe380b,rfdetr 1.13.2,matched_of_pt@0.25=0.9933 mean_iou=0.981 first_det_agree=36/36,valid
+rfdetr-large,TRT FP16,square 704 static,a626228a942b0b09ab6ca98473376af826d162bd771202d24200393bb908ceab,rfdetr 1.13.2,matched_of_pt@0.25=0.9954 mean_iou=0.9762 first_det_agree=36/36,valid
+rfdetr-xlarge,TRT FP16,square 700 static,8f97052a6897741cab6b29078eb9b049fe488e5a55dab1562a8d180a3187fe55,rfdetr 1.13.2,matched_of_pt@0.25=0.9846 mean_iou=0.9698 first_det_agree=36/36,valid
+rfdetr-2xlarge,TRT FP16,square 880 static,8f8f3f9225fc432a3590b641181205b5694c57373f0713990b1094c51223f013,rfdetr 1.13.2,matched_of_pt@0.25=0.9868 mean_iou=0.9734 first_det_agree=36/36,valid
