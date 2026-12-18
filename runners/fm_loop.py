@@ -255,10 +255,11 @@ def _join(values):
     return "|".join(values) if isinstance(values, (tuple, list)) else values
 
 
-def render_prompt(processor, text):
-    """The chat-template prompt for one image plus ``text``. Thinking is off: with it on, Qwen3.5 opens a reasoning block and the one forced letter is arbitrary."""
-    messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": text}]}]
-    return processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+def render_prompt(processor, text, n_images=1, enable_thinking=False):
+    """The chat-template prompt for ``n_images`` images plus ``text``. Thinking is OFF by default: with it on, Qwen3.5 opens a reasoning block and
+    the one forced letter is arbitrary. The offline evaluator passes ``enable_thinking=True`` for its reasoning mode (P3) and ``n_images=4`` for F4."""
+    messages = [{"role": "user", "content": [{"type": "image"}] * n_images + [{"type": "text", "text": text}]}]
+    return processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=enable_thinking)
 
 
 class VlmBackend:

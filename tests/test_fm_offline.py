@@ -250,3 +250,24 @@ def test_main_runs_end_to_end_with_a_backend_stub(tmp_path, monkeypatch):
     assert {r["model"] for r in rows} == {"q4", "q9"} and {r["framing"] for r in rows} == {"F1", "F4"}
     with pytest.raises(SystemExit):
         fo.main(["--bank", str(tmp_path), "--out", out, "--model", "q=/m", "--framings", "F9"])
+
+
+def test_render_prompt_is_the_one_in_fm_loop_with_thinking_and_image_count_as_parameters():
+    seen = []
+
+    class Proc:
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt, enable_thinking):
+            seen.append((messages, enable_thinking))
+            return "rendered"
+    assert fm_loop.render_prompt(Proc(), "hi") == "rendered"
+    assert seen[0][1] is False and seen[0][0][0]["content"] == [{"type": "image"}, {"type": "text", "text": "hi"}]      # the live arms' call is unchanged
+    fm_loop.render_prompt(Proc(), "hi", 4, enable_thinking=True)
+    assert seen[1][1] is True and [c["type"] for c in seen[1][0][0]["content"]] == ["image"] * 4 + ["text"]
+
+
+def test_the_vllm_backend_renders_through_fm_loop(monkeypatch):
+    calls = []
+    monkeypatch.setattr(fm_loop, "render_prompt", lambda proc, text, n_images=1, enable_thinking=False: calls.append((text, n_images, enable_thinking)) or "x")
+    backend = fo.VllmBackend.__new__(fo.VllmBackend)
+    backend.processor = object()
+    assert backend.render("t", 4, True) == "x" and calls == [("t", 4, True)]
