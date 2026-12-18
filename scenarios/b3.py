@@ -1,0 +1,162 @@
+"""B3 (optional): a box rolls across the lane, then a child runs after it (docs/scenario_pilots.md).
+
+SUBSTITUTION (labelled): CARLA 0.9.15 has no ball blueprint, so the "ball" is a box prop (``params['ball_substituted_by']``) launched with
+``set_target_velocity`` across the lane from between two parked vans; it slides on (the physics' own friction stops it). A child walker
+starts behind the same gap and runs after it ``CHILD_DELAY_S`` = 1.5 s later (variant ``prop_child``); ``prop_only`` is the control: the same
+box, no child. Ego 40 km/h in its lane, parked vans on the right (they hide the gap). Paired by seed: same scene, the child's presence differs.
+
+Arm actions {GO, SLOW, BRAKE}: GO holds 40 km/h, SLOW 15 km/h, BRAKE stops. The oracle (human arms' fallback) is GO until the launch, SLOW
+from the launch until the child starts, BRAKE from then until the child has left the lane; in ``prop_only`` it is GO throughout (the box alone
+is not a reason to brake hard). Outcomes: collision | stopped (ego < 0.3 m/s after the launch) | passed (ego beyond the gap) | timeout.
+"""
+import math
+
+from scenarios import _common as C
+from scenarios.b2 import CAM, project
+from scenarios.c1 import Route, VAN, VAN_LEN_M
+from scenarios.c2 import C2
+
+EGO_KMH = 40.0
+LAUNCH_TTC_S = (2.4, 3.2)            # the box is launched when the ego is this far (in time) from the gap; the child is in the lane 2.0-3.3 s after it
+CHILD_DELAY_S = 1.5
+BOX_SPEED_MPS = 5.0
+CHILD_SPEED_MPS = 2.8
+PARKED_PER_SIDE = 3
+PARKED_LAT_M = 1.1                   # beyond the lane edge, on the right
+GAP_HALF_M = 2.5                     # the gap between the parked vans is 5 m wide
+CHILD_CLEAR_M = 1.5                  # the child has left the lane once this far beyond its left edge
+BALLS = ("static.prop.box01", "static.prop.box02", "static.prop.box03", "static.prop.plasticcontainer", "static.prop.trashcan01")
+HARD_BRAKE = 0.8
+
+
+class B3(C.Pilot):
+    id = "b3"
+    VARIANTS = ("prop_child", "prop_only")
+    ACTIONS = ("GO", "SLOW", "BRAKE")
+    MAX_TICKS = 700
+    lane = C2.lane                     # the ego lane as a pixel polygon (needs self.history, self.ctx, _ego_at)
+    _ego_at = C2._ego_at
+
+    def _build(self):
+        import carla
+
+        ctx = self.ctx
+        order = ctx.rng.permutation(len(ctx.spawn_points))           # every draw before the variant is looked at
+        launch_ttc = float(ctx.rng.uniform(*LAUNCH_TTC_S))
+        gap_s = float(ctx.rng.uniform(70.0, 90.0))
+        child_bp = C.pick_walker(ctx, child=True)
+        start, wp, rank = self._find_start(order, gap_s)
+        self.route, self.lane_w = Route(wp), float(wp.lane_width)
+        self.gap_s, self.launch_ttc = gap_s, launch_ttc
+        self.spawn_ego(start, C.kmh(EGO_KMH))
+        lat = self.lane_w / 2 + PARKED_LAT_M
+        for k in range(PARKED_PER_SIDE):
+            for sign in (-1, 1):
+                s = gap_s + sign * (GAP_HALF_M + VAN_LEN_M / 2 + 0.5 + k * (VAN_LEN_M + 0.7))
+                van = self.spawn(VAN, self._tf(s, lat, 0.0))
+                van.set_simulate_physics(False)
+        self.ball_bp = next(b for b in BALLS if any(x.id == b for x in ctx.bp_lib.filter("static.prop.*")))
+        self.spawn(self.ball_bp, self._tf(gap_s, self.lane_w / 2 + 1.2, 0.0), name="prop")
+        if self.variant == "prop_child":
+            self.spawn(child_bp, self._tf(gap_s + 0.8, self.lane_w / 2 + 1.5, 0.0), name="child")
+        self.front_camera()
+        self.history = []
+        self.launch_t = self.child_t = self.child_done_t = None
+        self.speed_at_child = None
+        self.min_dist = {"prop": math.inf, "child": math.inf}
+        self.hard_brake_ticks = 0
+        self.ego_s = 0.0
+        self.control.target_speed = C.kmh(EGO_KMH)
+        self.params.update(
+            ego_kmh=EGO_KMH, launch_ttc_s=launch_ttc, gap_m=gap_s, child_delay_s=CHILD_DELAY_S, box_speed_mps=BOX_SPEED_MPS,
+            child_speed_mps=CHILD_SPEED_MPS, child_bp=child_bp.id, ball_substituted_by=self.ball_bp, parked_vans=2 * PARKED_PER_SIDE,
+            spawn_index=int(order[rank]), prop_launch="set_target_velocity (labelled stand-in for a thrown ball)")
+
+    def _find_start(self, order, gap_s):
+        for rank, index in enumerate(order):
+            sp = self.ctx.spawn_points[int(index)]
+            wp = self.ctx.map.get_waypoint(sp.location)
+            far = wp.next(gap_s + 80.0)[0].transform.rotation.yaw
+            if abs((far - wp.transform.rotation.yaw + 180.0) % 360.0 - 180.0) < 8.0:
+                return sp, wp, rank
+        raise RuntimeError("b3: no straight spawn lane long enough")
+
+    def _tf(self, s, lat_right, dyaw):
+        import carla
+
+        x, y, z, yaw = self.route.at(s, lat_right, -1)               # side -1 is the right
+        return carla.Transform(carla.Location(x, y, z + 0.3), carla.Rotation(yaw=yaw + dyaw))
+
+    def _left(self):
+        yaw = math.radians(self.route.at(self.gap_s)[3])
+        return math.sin(yaw), -math.cos(yaw)                          # the unit vector to the left of the route (CARLA y is right)
+
+    # -- per tick
+    def _step(self, tick):
+        import carla
+
+        t_sim = self.world.get_snapshot().timestamp.elapsed_seconds
+        et = self.ego.get_transform()
+        self.history.append((t_sim, et))
+        del self.history[:-60]
+        self.ego_s = self.route.project(et.location.x, et.location.y)[0]
+        speed = C.speed_of(self.ego)
+        dist = self.gap_s - self.ego_s
+        lx, ly = self._left()
+        if self.launch_t is None and 0 < dist and C.ttc(dist, speed) <= self.launch_ttc:
+            self.launch_t = t_sim
+            self.actors["prop"].set_target_velocity(carla.Vector3D(lx * BOX_SPEED_MPS, ly * BOX_SPEED_MPS, 0.0))
+        if "child" in self.actors and self.launch_t is not None and self.child_t is None and t_sim - self.launch_t >= CHILD_DELAY_S:
+            self.child_t, self.speed_at_child = t_sim, speed
+        if self.child_t is not None and self.child_done_t is None:
+            child = self.actors["child"]
+            lat = self.route.project(child.get_transform().location.x, child.get_transform().location.y)[1]
+            if lat < -(self.lane_w / 2 + CHILD_CLEAR_M):                # beyond the left edge: stop running
+                self.child_done_t = t_sim
+                child.apply_control(carla.WalkerControl(carla.Vector3D(lx, ly, 0.0), 0.0))
+            else:
+                child.apply_control(carla.WalkerControl(carla.Vector3D(lx, ly, 0.0), CHILD_SPEED_MPS))
+        for name in ("prop", "child"):
+            if name in self.actors:
+                p = self.actors[name].get_transform().location
+                self.min_dist[name] = min(self.min_dist[name], math.hypot(p.x - et.location.x, p.y - et.location.y))
+        ctl = self.ego.get_control()
+        self.hard_brake_ticks += int(ctl.brake >= HARD_BRAKE)
+        if not self.done and self.launch_t is not None and speed < 0.3:
+            self.done, self.outcome = True, "stopped"
+        elif not self.done and self.ego_s > self.gap_s + 8.0:
+            self.done, self.outcome = True, "passed"
+        extra = {"launch": int(self.launch_t == t_sim), "child_started": int(self.child_t is not None), "dist_to_gap": dist,
+                 "min_dist_prop": self.min_dist["prop"], "min_dist_child": self.min_dist["child"] if "child" in self.actors else math.nan,
+                 "speed_at_child": self.speed_at_child if self.speed_at_child is not None else math.nan,
+                 "hard_brake_ticks": self.hard_brake_ticks, "ttc_to_gap": C.ttc(dist, speed)}
+        return extra
+
+    def _apply(self, action, tick):
+        self.control.brake = 1.0 if action == "BRAKE" else 0.0
+        self.control.target_speed = {"GO": C.kmh(EGO_KMH), "SLOW": C.kmh(15.0), "BRAKE": 0.0}[action]
+
+    def oracle(self, t_sim):
+        if self.variant == "prop_only" or self.launch_t is None or t_sim < self.launch_t:
+            return "GO"
+        if self.child_t is None or t_sim < self.child_t:
+            return "SLOW"
+        return "GO" if self.child_done_t is not None and t_sim >= self.child_done_t else "BRAKE"
+
+    def build(self):
+        built = super().build()
+        built.update(pilot="B3", params=self.params, oracle=self.oracle, instruction=None,
+                     scene={"lane": self.lane, "width": CAM["w"], "target_gap_m": 15.0})
+        return built
+
+
+def metrics(rows):
+    """Per-run B3 metrics: speed when the child appears, collision, min distance (child, else box), unneeded hard brakes (prop_only)."""
+    last = rows[-1]
+    child = last["min_dist_child"] == last["min_dist_child"]
+    return {"speed_at_child_mps": last["speed_at_child"] if last["speed_at_child"] == last["speed_at_child"] else None,
+            "collision": int(any(r["collision"] for r in rows)), "min_dist_m": last["min_dist_child"] if child else last["min_dist_prop"],
+            "hard_brake_ticks": last["hard_brake_ticks"], "unneeded_hard_brake": int(not child and last["hard_brake_ticks"] > 0)}
+
+
+C.export(globals(), B3)
