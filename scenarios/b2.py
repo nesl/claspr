@@ -26,6 +26,9 @@ LANE_SAMPLES_M = [3.0 * k for k in range(1, 21)]
 NO_GROUND_M = 1.0e6                  # stop_line_dist_m for a box with no ground point (its foot is above the horizon)
 # bone -> (pitch, yaw, roll) in degrees; right arm up and out, forearm straight, palm forward. UNTUNED.
 POSE_STOP = {"crl_arm__R": (0.0, 0.0, -85.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}   # arm raised straight up: checked by eye on CARLA 0.9.15
+# Verified by eye on CARLA 0.9.15 (side-on officer, 15/25/35 m): right arm horizontal, straight ahead of the body. A pose must be re-sent every tick.
+# (pitch, yaw, roll) as carla.Rotation(pitch=p, yaw=y, roll=r). (0, -90, 90) is NOT usable as a STOP arm: it does not show at range.
+POSE_GO_FORWARD = {"crl_arm__R": (90.0, 0.0, 90.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}
 POSE_WAVE_BASE = {"crl_arm__R": (90.0, 0.0, 0.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}   # arm out to the side
 WAVE_SWING_DEG = 35.0
 
