@@ -148,10 +148,7 @@ def build_factory(weights, vlm_paths):
             llm = LLM(model=vlm_paths[name], max_model_len=4096, limit_mm_per_prompt={"image": 1}, dtype="bfloat16", enable_prefix_caching=True,
                       gpu_memory_utilization=GPU_SHARE[name])
 
-            def build_prompt(text):
-                messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": text}]}]
-                return processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-            loaded[name] = (llm, processor.tokenizer, SamplingParams, build_prompt)
+            loaded[name] = (llm, processor.tokenizer, SamplingParams, lambda text: fm_loop.render_prompt(processor, text))
         return loaded[name]
 
     def factory(name):

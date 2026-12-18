@@ -255,6 +255,12 @@ def _join(values):
     return "|".join(values) if isinstance(values, (tuple, list)) else values
 
 
+def render_prompt(processor, text):
+    """The chat-template prompt for one image plus ``text``. Thinking is off: with it on, Qwen3.5 opens a reasoning block and the one forced letter is arbitrary."""
+    messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": text}]}]
+    return processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+
+
 class VlmBackend:
     """A vLLM VLM answers each head with one token: the option letter, restricted to the letters (``allowed_token_ids``).
 

@@ -289,3 +289,16 @@ def test_a_pure_red_bgr_frame_reaches_the_model_as_red():
     backend.decide(bgr, 0.0)
     image = llm.calls[0][0][0]["multi_modal_data"]["image"]
     assert image[..., 0].min() == 255 and image[..., 1].max() == 0 and image[..., 2].max() == 0   # RGB: red first
+
+
+def test_the_vlm_prompt_is_rendered_with_thinking_off():
+    seen = {}
+
+    class Processor:
+        def apply_chat_template(self, messages, **kwargs):
+            seen.update(kwargs, messages=messages)
+            return "rendered"
+
+    assert fl.render_prompt(Processor(), "What now?") == "rendered"
+    assert seen["enable_thinking"] is False and seen["add_generation_prompt"] is True and seen["tokenize"] is False
+    assert seen["messages"][0]["content"] == [{"type": "image"}, {"type": "text", "text": "What now?"}]
