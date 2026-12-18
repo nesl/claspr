@@ -185,6 +185,8 @@ class Waypoint:
 
 
 class Map:
+    name = "Town03"
+
     def get_waypoint(self, loc):
         return Waypoint(loc.x, loc.y, 0.0)
 

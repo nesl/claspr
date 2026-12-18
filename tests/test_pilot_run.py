@@ -190,3 +190,23 @@ def test_a_stuck_writer_cannot_stall_save_or_flush(monkeypatch, tmp_path):
     stats = R.flush_frames(timeout_s=0.3)
     gate.set()
     assert time.monotonic() - t0 < 5.0 and stats["dropped"] >= 6 and stats["pending"] >= 1
+
+
+def test_each_pilot_runs_on_its_own_map_and_the_override_wins():
+    from scenarios import b1, b2, c1
+    assert R.map_of(c1) == "Town04" and R.map_of(b2) == "Town03" and R.map_of(b1) == "Town03"
+    assert R.map_of(c1, "Town05") == "Town05"
+
+
+def test_connect_loads_the_requested_map(monkeypatch):
+    import sys
+    import types
+    loaded = []
+    world = types.SimpleNamespace(get_map=lambda: types.SimpleNamespace(name="Carla/Maps/Town03"))
+    client = types.SimpleNamespace(set_timeout=lambda t: None, get_world=lambda: world, load_world=lambda name: loaded.append(name) or world)
+    monkeypatch.setitem(sys.modules, "carla", types.SimpleNamespace(Client=lambda host, port: client))
+    monkeypatch.delenv("PILOT_CONNECT", raising=False)
+    R.connect("h", 1)
+    assert loaded == []                                                      # already on the default map
+    R.connect("h", 1, "Town04")
+    assert loaded == ["Town04"]

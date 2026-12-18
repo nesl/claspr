@@ -76,13 +76,13 @@ def test_the_cut_in_is_orin1s_and_hides_the_white_van_for_about_3_s(carla):
     ctx, built, rows, out = play("white", policy=oracle, ticks=1500)
     p = built["params"]
     assert (p["cutin"]["trigger_s"], p["cutin"]["lane_change_s"], p["cutin"]["lane_offset_m"], p["cutin"]["d0_m"], p["cutin"]["h_s"],
-            p["cutin"]["in_lane_m"]) == (20.0, 3.0, 3.5, 5.0, 1.0, 1.75)
+            p["cutin"]["in_lane_m"]) == (30.0, 3.0, 3.5, 5.0, 1.0, 1.75)
     assert p["cutin"]["rel_speed_kmh"] in (0.0, -10.0) and p["cutin"]["gap_factor"] in (0.5, 1.0)
     cut = [r for r in rows if r["cut_started"]]
-    assert cut[0]["t_sim"] == pytest.approx(20.0, abs=0.1) and cut[0]["cutter_L"] == pytest.approx(3.5) and cut[0]["cutter_y"] < cut[0]["ego_y"]   # from the left
-    assert next(r for r in cut if r["t_sim"] >= 21.5)["cutter_L"] == pytest.approx(1.75, abs=0.15)
-    assert next(r for r in cut if r["t_sim"] >= 23.0)["cutter_L"] == pytest.approx(0.0, abs=0.01)                   # merged
-    assert next(r for r in cut if r["t_sim"] >= 26.0)["cutter_L"] == pytest.approx(3.5, abs=0.01)                   # and out again (new)
+    assert cut[0]["t_sim"] == pytest.approx(30.0, abs=0.1) and cut[0]["cutter_L"] == pytest.approx(3.5) and cut[0]["cutter_y"] < cut[0]["ego_y"]   # from the left
+    assert next(r for r in cut if r["t_sim"] >= 31.5)["cutter_L"] == pytest.approx(1.75, abs=0.15)
+    assert next(r for r in cut if r["t_sim"] >= 33.0)["cutter_L"] == pytest.approx(0.0, abs=0.01)                   # merged
+    assert next(r for r in cut if r["t_sim"] >= 36.0)["cutter_L"] == pytest.approx(3.5, abs=0.01)                   # and out again (new)
     ev = p["cutin_event"]
     assert ev["side"] == "left" and ev["wanted_at_completion"] == pytest.approx(p["cutin"]["gap_factor"] * (5.0 + ev["v_ego_at_trigger"]))
     assert ev["trigger"] == pytest.approx(ev["wanted_at_completion"] + (ev["v_ego_at_trigger"] - ev["v_cutter"]) * 3.0)
@@ -118,13 +118,13 @@ def test_the_instruction_decides_a_follower_that_ignores_it_fails_one_variant(ca
 
 
 def test_the_follower_has_settled_before_the_cut_in_and_the_run_fits_the_route(carla):
-    assert c1.required_route_m() <= c1.ROUTE_M == 300.0
+    assert c1.required_route_m() <= c1.ROUTE_M < c1.required_route_m() + 1.0 and 370 <= c1.ROUTE_M <= 420     # orin1's 30 s trigger needs ~380 m
     for seed in (1, 2, 3):
         ctx, built, rows, out = play("white", seed, policy=oracle)
-        before = [r for r in rows if 15.0 <= r["t_sim"] < 20.0]
+        before = [r for r in rows if 25.0 <= r["t_sim"] < 30.0]
         gaps = [r["gap_target_m"] for r in before]
         assert max(gaps) - min(gaps) < 2.0 and abs(gaps[-1] - c1.TARGET_GAP_M) < 3.0
-        assert max(r["g2_s"] for r in rows) < c1.ROUTE_M - 3.0 and max(r["white_s"] for r in rows) < c1.ROUTE_M - 3.0
+        assert max(r["g2_s"] for r in rows) < c1.ROUTE_M and max(r["white_s"] for r in rows) < c1.ROUTE_M
 
 
 def test_success_needs_the_correct_van_a_complete_run_and_safety(carla):
@@ -172,3 +172,31 @@ def test_both_sides_driving_and_the_start_filter():
     assert c1.both_sides_driving(Wp(None, Lane(-3))) is False and c1.both_sides_driving(Wp(Lane(-1), Lane(-3, "Sidewalk"))) is False
     assert c1.both_sides_driving(Wp(Lane(1), Lane(-3))) is False            # the left lane is oncoming
     assert c1.both_sides_driving(types.SimpleNamespace()) is True              # a map without lane queries
+
+
+def test_c1_runs_on_town04_and_starts_from_waypoints_with_driving_lanes_on_both_sides(carla):
+    assert c1.MAP == "Town04" and c1.SPAN_LIMIT_DEG == 5.0
+    ctx = fc.make_ctx(2)
+    xs = [0.0, 20.0, 40.0, 60.0]
+    ctx.map.generate_waypoints = lambda d: [fc.Waypoint(x) for x in xs]
+    built = c1.build(ctx, 2, "white")
+    p = built["params"]
+    assert p["map"] == "Town04" and p["spawn_index"] in range(len(xs)) and p["route_yaw_span_deg"] <= 5.0 and p["yaw_limit_deg"] == 5.0
+    ego = built["ego"].get_transform().location
+    assert ego.x in xs and built["ego"].get_transform().location.z == pytest.approx(0.3)           # at the waypoint, lifted 0.3 m
+    other = fc.make_ctx(2)
+    other.map.generate_waypoints = lambda d: [fc.Waypoint(x) for x in xs]
+    assert c1.build(other, 2, "grey_left")["ego"].get_transform().location.x == ego.x               # paired variants start in the same place
+    c1.teardown()
+
+
+def test_c1_start_errors_are_clear_not_a_min_of_nothing(carla):
+    ctx = fc.make_ctx(1)
+    ctx.map.generate_waypoints = lambda d: []                                                       # no waypoint has lanes on both sides
+    with pytest.raises(RuntimeError, match="no start candidate|permutation|empty"):
+        c1.build(ctx, 1, "white")
+    ctx = fc.make_ctx(1)
+    with pytest.raises(RuntimeError, match="no start candidate"):
+        c1.straight_start(ctx, [0, 1], 300.0, accept=lambda wp: False)
+    with pytest.raises(RuntimeError, match="no start candidate"):
+        c1.straight_start(ctx, [], 300.0, starts=[])

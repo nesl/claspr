@@ -182,7 +182,7 @@ def test_the_child_process_applies_the_options_from_its_spec(monkeypatch):
     """The runner starts every run as a child process: the options must travel in its spec, not stay in the parent."""
     seen = {}
     world = types.SimpleNamespace(get_map=lambda: types.SimpleNamespace(get_spawn_points=lambda: []), get_blueprint_library=lambda: None)
-    monkeypatch.setattr(R, "connect", lambda host, port: (None, world))
+    monkeypatch.setattr(R, "connect", lambda host, port, map_name=None: (None, world))
     monkeypatch.setattr(R, "versions", lambda client=None: {})
     monkeypatch.setattr(R, "make_arm", lambda *a, **k: None)
     monkeypatch.setattr(R, "run_one", lambda *a, **k: seen.update(options=dict(b2.OPTIONS)) or {"outcome": "passed"})

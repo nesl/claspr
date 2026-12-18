@@ -7,8 +7,7 @@ leaves again straight after merging, hides the white van for about 3 s. Instruct
 the grey van on the left" (``grey_left``: ``g2``; the ego must change lanes). Paired by seed: the same scene, only the instruction (and so the
 correct van) differs.
 
-The cut-in values are orin1's (examples/leader_follower/cutin.py, c_cutin + c_cutin_side_fix) in :data:`CUTIN` and logged: trigger ``trigger_s`` (20
-s here; 30 s needs 382 m of Town03 road), a ``lane_change_s`` smoothstep over ``lane_offset_m``, the cutter at the ego's speed +
+The cut-in values are orin1's (examples/leader_follower/cutin.py, c_cutin + c_cutin_side_fix) in :data:`CUTIN` and logged: trigger ``trigger_s`` (30 s, orin1's, on Town04), a ``lane_change_s`` smoothstep over ``lane_offset_m``, the cutter at the ego's speed +
 ``rel_speed_kmh``, spawned ``start_gap`` ahead so the bumper gap at merge completion is ``gap_factor * (d0 + h * v_ego)``, from the left lane
 (side +1); ``rel_speed_kmh`` and ``gap_factor`` are drawn per seed. NEW here (labelled): the cutter exits to the left again after the merge
 (``cutter_exit``), the ``g1`` lane change and the left-lane van ``g2``.
@@ -30,7 +29,7 @@ import math
 from scenarios import _common as C
 from scenarios.b2 import CAM, LANE_SAMPLES_M, project
 
-CUTIN = {"trigger_s": 20.0, "lane_change_s": 3.0, "lane_offset_m": 3.5, "d0_m": 5.0, "h_s": 1.0, "in_lane_m": 1.75,
+CUTIN = {"trigger_s": 30.0, "lane_change_s": 3.0, "lane_offset_m": 3.5, "d0_m": 5.0, "h_s": 1.0, "in_lane_m": 1.75,
          "rel_speed_kmh_choices": (0.0, -10.0), "gap_factor_choices": (0.5, 1.0), "unsafe_gap_m": 5.0}
 EGO_KMH = 30.0
 LEADER_KMH = 30.0
@@ -48,9 +47,8 @@ MAX_KMH = 45.0
 AFTER_CUT_S = 6.0                    # 3 s to the completion gap plus 3 s of recovery
 VAN_LEN_M, EGO_LEN_M = 5.9, 4.7      # constants (the blueprint extents are not read); labelled
 STEP_M = 1.0
-# Town03 has straight lanes of 250 m and a bend of 21 deg at 300 m, so the route is 300 m; trigger_s (30 s in orin1's example YAML, a free value
-# there) is the largest that lets the farthest van finish the run inside it.
-ROUTE_M = 300.0
+MAP = "Town04"                       # Town03 has no lane with a same-direction Driving lane on both sides; Town04 has long straights (the runner reads MAP)
+SPAN_LIMIT_DEG = 5.0                 # Town04's straights fit the 5 deg limit again
 
 
 def required_route_m(trigger_s=CUTIN["trigger_s"]):
@@ -58,6 +56,8 @@ def required_route_m(trigger_s=CUTIN["trigger_s"]):
     start = G1_GAP_M[1] + (EGO_LEN_M + VAN_LEN_M) / 2 + VAN_LEN_M + WHITE_BEHIND_G1_M[1] + G2_AHEAD_OF_WHITE_M[1]
     return start + C.kmh(LEADER_KMH) * (trigger_s + CUTIN["lane_change_s"] + AFTER_CUT_S) + 5.0
 
+
+ROUTE_M = float(math.ceil(required_route_m()))                  # about 380 m at orin1's trigger_s = 30 s
 
 INSTRUCTIONS = {"white": "follow the white van", "grey_left": "follow the grey van on the left"}
 CORRECT = {"white": "white", "grey_left": "g2"}
@@ -122,19 +122,26 @@ class Route:
         return best[1], best[2]
 
 
-C1_SPAN_MAX_DEG = 30.0              # C1 accepts a gentle bend (its vans follow the lane polyline); the other pilots keep SPAN_MAX_DEG
 SPAN_MAX_DEG = 5.0                   # the lane must stay within this many degrees of its start heading over the pilot's length
 
 
-def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG, straightest=False, accept=None):
-    """A spawn point whose lane, followed with ``wp.next`` exactly as :class:`Route` does, keeps its heading within ``max_span`` degrees of the
+def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG, straightest=False, accept=None, starts=None):
+    """A start whose lane, followed with ``wp.next`` exactly as :class:`Route` does, keeps its heading within ``max_span`` degrees of the
     start over ``length`` metres: the first in the seeded ``order``, or with ``straightest`` the one with the smallest span (ties: seeded
-    order). ``accept(wp)`` may veto a start (C1 needs Driving lanes on both sides). Returns (spawn transform, waypoint, rank, yaw span). Raises with the best span by length when none passes."""
-    routes, best = [], None
+    order). ``starts`` is a list of ``(transform, waypoint)`` (default: the map's spawn points); ``order`` indexes it. ``accept(wp)`` may
+    veto a start (C1 needs Driving lanes on both sides). Returns (spawn transform, waypoint, rank, yaw span). Raises a clear error when there is
+    no candidate at all, or when none is straight enough (with the best span by length)."""
+    if starts is None:
+        starts = [(sp, ctx.map.get_waypoint(sp.location)) for sp in ctx.spawn_points]
+    routes, best, tried, vetoed = [], None, 0, 0
     for rank, index in enumerate(order):
-        sp = ctx.spawn_points[int(index)]
-        wp = ctx.map.get_waypoint(sp.location)
+        sp, wp = starts[int(index)]
         if accept is not None and not accept(wp):
+            vetoed += 1
+            continue
+        tried += 1
+        probe = [wp.next(d)[0].transform.rotation.yaw for d in (length / 4.0, length / 2.0, length)]       # cheap reject before the full polyline
+        if any(abs((y - wp.transform.rotation.yaw + 180.0) % 360.0 - 180.0) > 2.0 * max_span + 10.0 for y in probe):
             continue
         route = Route(wp)
         span = route.span(length)
@@ -146,8 +153,27 @@ def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG, straightest=False,
         routes.append(route)
     if best:
         return best
+    if not tried:
+        raise RuntimeError("no start candidate: %d of %d starts were vetoed by the lane check (accept), none left to try" % (vetoed, len(starts)))
+    if not routes:
+        raise RuntimeError("no start keeps its heading within %.1f deg over %.0f m (all %d candidates bend already in the first %.0f m)" % (
+            max_span, length, tried, length))
     table = ", ".join("%d m: %.1f" % (n, min(r.span(n) for r in routes)) for n in range(100, int(length) + 1, 50))
-    raise RuntimeError("no spawn lane keeps its heading within %.1f deg over %.0f m; best span (deg) by length: %s" % (max_span, length, table))
+    raise RuntimeError("no start keeps its heading within %.1f deg over %.0f m; best span (deg) by length: %s" % (max_span, length, table))
+
+
+def waypoint_starts(ctx, accept=None, spacing_m=20.0):
+    """Start candidates from the map's waypoints (every ``spacing_m``), those ``accept`` takes, sorted by (road, lane, s) so the order is stable;
+    on a map without ``generate_waypoints`` (the fake) the spawn points."""
+    import carla
+
+    if not hasattr(ctx.map, "generate_waypoints"):
+        return None
+    wps = ctx.map.generate_waypoints(spacing_m)
+    wps = [w for w in wps if accept is None or accept(w)]
+    wps.sort(key=lambda w: (getattr(w, "road_id", 0), getattr(w, "lane_id", 0), getattr(w, "s", 0.0)))
+    return [(carla.Transform(carla.Location(w.transform.location.x, w.transform.location.y, w.transform.location.z + 0.3), w.transform.rotation), w)
+            for w in wps]
 
 
 def both_sides_driving(wp):
@@ -157,7 +183,12 @@ def both_sides_driving(wp):
             not hasattr(lane, "lane_id") or lane.lane_id * wp.lane_id > 0)
     if not hasattr(wp, "get_left_lane") or not hasattr(wp, "get_right_lane"):
         return True
-    return ok(wp.get_left_lane()) and ok(wp.get_right_lane())
+    return "Driving" in str(getattr(wp, "lane_type", "Driving")) and ok(wp.get_left_lane()) and ok(wp.get_right_lane())
+
+
+def lanes_along(wp, length, step=20.0):
+    """True when ``both_sides_driving`` holds at every ``step`` metres of the lane for ``length`` metres (g1's and the cutter's lane changes need them)."""
+    return all(both_sides_driving(wp.next(k * step)[0] if k else wp) for k in range(int(length / step) + 1))
 
 
 class C1(C.Pilot):
@@ -171,7 +202,8 @@ class C1(C.Pilot):
         import carla
 
         ctx = self.ctx
-        order = ctx.rng.permutation(len(ctx.spawn_points))           # every draw before the variant is looked at
+        self.starts = waypoint_starts(ctx, both_sides_driving)       # Town04 waypoints with Driving lanes on both sides
+        order = ctx.rng.permutation(len(self.starts) if self.starts is not None else len(ctx.spawn_points))     # every draw before the variant is looked at
         g1_gap = float(ctx.rng.uniform(*G1_GAP_M))
         w_gap = float(ctx.rng.uniform(*WHITE_BEHIND_G1_M))
         g2_off = float(ctx.rng.uniform(*G2_AHEAD_OF_WHITE_M))
@@ -204,8 +236,8 @@ class C1(C.Pilot):
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
             instruction=self.INSTRUCTION, correct_van=CORRECT[self.variant], ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, g1_gap_m=g1_gap,
-            white_gap_m=w_gap, g2_ahead_of_white_m=g2_off, g1_leave_s=G1_LEAVE_S, target_gap_m=TARGET_GAP_M, spawn_index=int(order[rank]),
-            route_yaw_span_deg=self.yaw_span, yaw_limit_deg=C1_SPAN_MAX_DEG, route_m=ROUTE_M, cutin=self.cut, cutin_side="left unless the ego is already in the left lane (then right); see cutin_event.side",
+            white_gap_m=w_gap, g2_ahead_of_white_m=g2_off, g1_leave_s=G1_LEAVE_S, target_gap_m=TARGET_GAP_M, spawn_index=int(order[rank]), map=MAP,
+            route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_LIMIT_DEG, route_m=ROUTE_M, cutin=self.cut, cutin_side="left unless the ego is already in the left lane (then right); see cutin_event.side",
             cutter_exit="leaves to the left right after the merge (hides the white van ~3 s); NEW, not in orin1's cut-in",
             region_semantics="lane classes (Appendix P v2): LEFT, AHEAD_1, AHEAD_2, RIGHT, NONE",
             inner_controller="stand-in for the depth PID: kp*(gap-target) on the selected van's speed, lane change to its lane, corridor limiter",
@@ -213,7 +245,9 @@ class C1(C.Pilot):
             success_frac=SUCCESS_FRAC, colours={"white": "white", "g1": "grey", "g2": "grey", "cutter": "grey"})
 
     def _find_start(self, order):
-        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, ROUTE_M, C1_SPAN_MAX_DEG, straightest=True, accept=both_sides_driving)
+        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, ROUTE_M, SPAN_LIMIT_DEG, straightest=False,
+                                                     accept=lambda w: lanes_along(w, ROUTE_M), starts=self.starts)
+        self.start_index = int(order[rank])
         return sp, wp, rank
 
     def _spawn_van(self, name, van):

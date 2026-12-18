@@ -71,7 +71,7 @@ def test_the_failure_lists_the_best_span_by_length_and_c1_needs_less_than_before
     with pytest.raises(RuntimeError) as e:
         c1.straight_start(ctx, [0, 1], 300.0)
     assert "100 m: 0.0" in str(e.value) and "250 m: " in str(e.value)       # the table shows where a straight stretch ends
-    assert c1.ROUTE_M == 300.0 and c1.required_route_m() <= c1.ROUTE_M
+    assert c1.required_route_m() <= c1.ROUTE_M
 
 
 def test_c1_accepts_a_gentle_bend_and_takes_the_straightest_the_others_stay_at_5_degrees(monkeypatch):
@@ -83,10 +83,10 @@ def test_c1_accepts_a_gentle_bend_and_takes_the_straightest_the_others_stay_at_5
     assert c1.straight_start(ctx_with([(0.1, 100.0), (0.05, 100.0)]), [0, 1], 200.0, 30.0)[2] == 0          # first in the seeded order
     with pytest.raises(RuntimeError):
         c1.straight_start(ctx_with([(0.1, 100.0)]), [0], 200.0)                                          # 10 deg > the 5 deg default
-    assert c1.C1_SPAN_MAX_DEG == 30.0 and c1.SPAN_MAX_DEG == 5.0
+    assert c1.SPAN_LIMIT_DEG == 5.0 == c1.SPAN_MAX_DEG
 
 
-@pytest.mark.parametrize("module,variant,limit", [(c1, "white", 30.0), (c2, "taper", 5.0), (b1, "step_out", 5.0), (b3, "prop_child", 5.0)])
+@pytest.mark.parametrize("module,variant,limit", [(c1, "white", 5.0), (c2, "taper", 5.0), (b1, "step_out", 5.0), (b3, "prop_child", 5.0)])
 def test_the_limit_and_span_are_logged(monkeypatch, module, variant, limit):
     fc.install(monkeypatch)
     p = module.build(fc.make_ctx(1), 1, variant)["params"]

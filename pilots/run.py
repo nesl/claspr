@@ -176,7 +176,8 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
         arm.reset(built, seed, variant)
         world_info = {"world": world_mode, "label": "screening (synchronous world)" if world_mode == "sync" else "live (asynchronous world)"}
         json.dump({"versions": vers or versions(), "argv": argv or sys.argv, "pilot": built.get("pilot"), "arm": arm_name,
-                   "variant": variant, "seed": seed, "params": built["params"], "actions": built["actions"], **world_info},
+                   "variant": variant, "seed": seed, "params": built["params"], "actions": built["actions"],
+                   "map": getattr(ctx.map, "name", None) or getattr(module, "MAP", MAP), **world_info},
                   open(os.path.join(directory, "manifest.json"), "w"), indent=1, default=str)
         gt, decisions, outcome = [], [], None
         tick, last_frame, last_capture, wall0 = -1, None, None, time.monotonic()
@@ -310,7 +311,7 @@ def _progress(directory, tick, t_sim):
     os.replace(path + ".tmp", path)
 
 
-def connect(host, port):
+def connect(host, port, map_name=None):
     hook = os.environ.get("PILOT_CONNECT")           # "package.module:function" returning (client, world): for tests
     if hook:
         module_name, _, function = hook.partition(":")
@@ -319,9 +320,15 @@ def connect(host, port):
     client = carla.Client(host, port)
     client.set_timeout(60.0)
     world = client.get_world()
-    if not world.get_map().name.endswith(MAP):
-        world = client.load_world(MAP)
+    target = map_name or MAP
+    if not world.get_map().name.endswith(target):
+        world = client.load_world(target)
     return client, world
+
+
+def map_of(module, override=None):
+    """The map a pilot runs on: ``--map``, else the scenario module's ``MAP`` (C1: Town04), else Town03."""
+    return override or getattr(module, "MAP", MAP)
 
 
 def module_of(pilot_id):
@@ -332,7 +339,7 @@ def child_main(spec):
     """One run, in this process (the parent starts it with ``--child <json>``)."""
     module = module_of(spec["id"])
     apply_options(module, spec.get("opts", []))                  # the child is a fresh process: the options travel in the spec
-    client, world = connect(spec["host"], spec["port"])
+    client, world = connect(spec["host"], spec["port"], map_of(module, spec.get("map")))
     directory, seed = spec["directory"], spec["seed"]
     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(),
               spawn_points=world.get_map().get_spawn_points(), rng=np.random.default_rng(seed), out_dir=directory)
@@ -410,6 +417,7 @@ def main(argv=None):
     ap.add_argument("--hard-grace", type=float, default=HARD_GRACE_S, help="seconds beyond --max-wall before the parent kills the run's process group")
     ap.add_argument("--inline", action="store_true", help="run in this process, with no watchdog (debugging)")
     ap.add_argument("--child", help=argparse.SUPPRESS)
+    ap.add_argument("--map", default=None, help="the CARLA map (default: the scenario's MAP: Town04 for C1, else Town03); recorded in the manifest")
     ap.add_argument("--opt", action="append", default=[], metavar="KEY=VALUE",
                     help="a scenario option, e.g. --opt officer_pose=both_arms_up (B2 v2: officer_pose, context, onset_dist_m, officer_scale); logged in params")
     ap.add_argument("--save-frames", action="store_true")
@@ -424,7 +432,7 @@ def main(argv=None):
         apply_options(module, a.opt)
     except ValueError as exc:
         ap.error(str(exc))
-    client, world = connect(a.host, a.port)
+    client, world = connect(a.host, a.port, map_of(module, a.map))
     import carla
     settings = world.get_settings()
     if a.world == "sync":
@@ -442,7 +450,7 @@ def main(argv=None):
                     if not a.inline:
                         spec = {"id": a.id, "arm": arm_name, "variant": variant, "seed": seed, "directory": directory, "host": a.host, "port": a.port,
                                 "arm_host": a.arm_host, "arm_port": a.arm_port, "pace": a.pace, "save_frames": a.save_frames,
-                                "argv": sys.argv, "world": a.world, "max_wall": a.max_wall, "opts": a.opt}
+                                "argv": sys.argv, "world": a.world, "max_wall": a.max_wall, "opts": a.opt, "map": a.map}
                         if supervise(spec, a.max_wall + a.hard_grace, world) == "failed":
                             failed += 1
                         continue
