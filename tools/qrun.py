@@ -49,6 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stall_check
 
 HOME = os.path.expanduser(os.environ.get("QRUN_HOME", "~/claspr_queue"))
+DEFAULT_SSD = "/mnt/ssd/claspr"
 GPU_LANES = ("gpu0", "gpu1")
 LANES = GPU_LANES + ("cpu",)
 ORIN_LOCK = os.environ.get("QRUN_ORIN_LOCK", "/tmp/claspr_orin.lock")
@@ -296,6 +297,7 @@ class Queue:
     @staticmethod
     def _job_env(name, meta):
         env = dict(os.environ, QRUN_LANE=meta["lane"], QRUN_JOB=name)
+        env.setdefault("CLASPR_SSD", DEFAULT_SSD)                   # cron has no login env: jobs that read the data root would not find it
         if meta["lane"] in GPU_LANES:
             env["CUDA_VISIBLE_DEVICES"] = meta["lane"][3:]
         return env

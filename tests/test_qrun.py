@@ -513,3 +513,10 @@ def test_output_glob_with_double_star(env, tmp_path):
     q, _, _ = env
     f = run_cpu(q, '# output: %s/**/outcome.json\nmkdir -p %s/a/b; echo "{\\"x\\": 1}" > %s/a/b/outcome.json' % ((str(tmp_path / "g"),) * 3), "gl")
     assert verdict_of(q, f) == ("done", "exit=0 verdict=OK")
+
+
+def test_a_job_gets_the_data_root_even_from_cron(monkeypatch):
+    monkeypatch.delenv("CLASPR_SSD", raising=False)
+    assert qrun.Queue._job_env("01_gpu0_j", {"lane": "gpu0"})["CLASPR_SSD"] == qrun.DEFAULT_SSD
+    monkeypatch.setenv("CLASPR_SSD", "/data")
+    assert qrun.Queue._job_env("01_gpu0_j", {"lane": "gpu0"})["CLASPR_SSD"] == "/data"
