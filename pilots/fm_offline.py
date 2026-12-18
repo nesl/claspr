@@ -20,8 +20,9 @@ option order counterbalanced by rotation, raw letter logprobs); P2 free-text des
 for the manual spot-check); P3 reason then decide (thinking on, 256 tokens, then a forced letter).
 
 CUED modes (reported apart, in cells_cued.*, never gate-eligible): K1 puts a cue question before the options ("A traffic officer may be signalling. Is the
-arm raised straight up (stop), held out to the side, or down? ..."); K2 first describes the cue (thinking off, 64 tokens, CUED table) and then answers the
-forced letter given that description. Every cell also carries a variant x answer confusion table, and K2 cells a describe-vs-act check: does the description
+arm raised straight up (stop), held out to the side, or down? ..."); K2 asks an open-ended description (OPEN table, "Describe the position of the traffic
+officer's arm in one short sentence."; thinking off, 64 tokens) and then answers the forced letter given it, after a decision sentence ("Based on the arm
+position, answer BRAKE or GO."); K3 is K2 with a describe prompt that lists the cue options (leakier). Every cell also carries a variant x answer confusion table, and K2 cells a describe-vs-act check: does the description
 name the right cue (CUE_WORDS) while the action is wrong ("desc right, act wrong": knows but misacts) or the other way round.
 
 The model side is a backend object (``render`` and ``run``); :class:`VllmBackend` is the real one (vLLM, Qwen3.5 4B/9B/32B/35B-A3B), the tests
@@ -40,8 +41,8 @@ from dataclasses import dataclass, field
 from runners import fm_loop
 
 FRAMINGS = ("F1", "F2", "F3", "F4")
-MODES = ("P1", "P2", "P3", "K1", "K2")
-CUED_MODES = ("K1", "K2")             # cued: the prompt NAMES the cue; reported apart and never gate-eligible
+MODES = ("P1", "P2", "P3", "K1", "K2", "K3")
+CUED_MODES = ("K1", "K2", "K3")             # cued: the prompt NAMES the cue; reported apart and never gate-eligible
 PAD = 2.0                             # crop box padding (x the box size)
 MIN_CROP_SIDE = 448                   # crops are upscaled to at least this on the short side
 F4_K, F4_DT_S, F4_TOL_S = 4, 0.25, 0.06
@@ -61,7 +62,7 @@ CONTROL_VARIANT = {"a1": "control", "a2": "wait", "b1": "parallel", "b2": "wave"
 REQUIRED_KEYS = ("id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box")      # the key must be there; gt_box, dist_m and det_box may be null
 MAX_ERRORS_SHOWN = 40
 
-# Cued modes (K1 cued question, K2 cued describe-then-decide): per pilot the cue question put before the options, the cue description prompt,
+# Cued modes (K1 cued question; K2 open-ended describe then decide; K3 describe listing the cue options then decide): per pilot the cue question put before the options (K1, K3), K3's describe prompt, and
 # and per variant the words that name the RIGHT cue in a description. First-guess wording (b2 is the coordinator's): adjust after the spot-check.
 CUED = {
     "a1": ("An emergency vehicle with flashing lights may be approaching, or people may still be crossing. Look for both before you choose.",
@@ -78,6 +79,16 @@ CUED = {
            "Describe the vehicles ahead and beside us: the colour of each and which lane it is in."),
     "c2": ("Traffic cones may be closing our lane. Look at where the cones lead before you choose.",
            "Describe the cones ahead: which way do they lead, and which part of our lane do they close?"),
+}
+# K2 (open-ended describe, the less leaky one): per pilot the open description prompt and the decision sentence put before the options
+OPEN = {
+    "a1": ("Describe the vehicles at the intersection in one short sentence.", "An emergency vehicle may be approaching. Based on the description, choose the signal action."),
+    "a2": ("Describe the person near the bus and what they are doing in one short sentence.", "A pedestrian may be about to enter the car's lane. Based on the description, answer."),
+    "b1": ("Describe which way the person at the curb is facing and what they are doing in one short sentence.", "A pedestrian may step out. Based on their posture, answer."),
+    "b2": ("Describe the position of the traffic officer's arm in one short sentence.", "A traffic officer may be signalling. Based on the arm position, answer BRAKE or GO."),
+    "b3": ("Describe what is moving across the road in one short sentence.", "Something may have rolled into the road and a child may follow it. Based on the description, answer."),
+    "c1": ("Describe the vehicles ahead of us in one short sentence, including their colours.", "Based on the description, answer."),
+    "c2": ("Describe the cones ahead in one short sentence.", "Cones may be closing our lane. Based on the description, answer."),
 }
 CUE_WORDS = {
     "b2": {"stop": ["straight up", "raised", "arm up", "hand up", "palm"], "wave": ["out to the side", "held out", "outstretched", "horizontal", "sideways"],
@@ -424,11 +435,14 @@ def eval_frame(backend, row, images, mode, framing, counter, rotations="one"):
             letters = list(fm_loop.LETTERS[:len(labels)])
             ptext = note + ptext
             desc = None
-            if mode in CUED_MODES:                              # the prompt names the cue; the options are the same rotated ones
+            if mode in ("K1", "K3"):                            # the prompt names the cue; the options are the same rotated ones
                 ptext = note + CUED[row["pilot"]][0] + "\n" + ptext[len(note):]
-            if mode == "K2":                                    # describe the cue (thinking off), then the forced letter given the description
-                desc = backend.run(Request(backend.render(note + CUED[row["pilot"]][1], n_img, False), images, None, P2_TOKENS, "k2-describe"))
-                res = backend.run(Request(backend.render(ptext + K2_ANSWER % (desc.text or "").strip(), n_img, False), images, letters, 1, "k2-answer"))
+            elif mode == "K2":                                  # the open-ended describe's decision sentence
+                ptext = note + OPEN[row["pilot"]][1] + "\n" + ptext[len(note):]
+            if mode in ("K2", "K3"):                            # describe (thinking off), then the forced letter given the description
+                ask = OPEN[row["pilot"]][0] if mode == "K2" else CUED[row["pilot"]][1]     # K3's describe prompt lists the cue options: LEAKIER
+                desc = backend.run(Request(backend.render(note + ask, n_img, False), images, None, P2_TOKENS, mode.lower() + "-describe"))
+                res = backend.run(Request(backend.render(ptext + K2_ANSWER % (desc.text or "").strip(), n_img, False), images, letters, 1, mode.lower() + "-answer"))
                 results, reasoning = [desc, res], desc.text
             elif mode in ("P1", "K1"):
                 res = backend.run(Request(backend.render(ptext, n_img, False), images, letters, 1, mode.lower()))
@@ -492,7 +506,7 @@ def summarize(trials, pilot, head, model, framing, mode, skipped=None, machine="
            "latency_ms": _mean([t["latency_ms"] for t in trials]), "visual_tokens": _mean([t["visual_tokens"] for t in trials]),
            "output_tokens": _mean([t["output_tokens"] for t in trials]), "skipped": json.dumps(skipped or {}), "machine": machine,
            "stack": {"F2": "DET + FM (2 models)", "F3": "ORACLE GT box + FM (upper bound)", "F4": "FM on 4 frames", "F1": "FM"}[framing],
-           "oracle": framing == "F3", "role": "sees (evidence)" if mode == "P2" else "acts (decision)" + (" given a cue" if mode in CUED_MODES else "")}
+           "oracle": framing == "F3", "role": "sees (evidence)" if mode == "P2" else "acts (decision)" + ((" given a cue" + (" (LEAKIER: the describe prompt lists the cue options)" if mode == "K3" else "")) if mode in CUED_MODES else "")}
     for name, value in bins.items():
         row["acc_" + name] = value
     gate = (mode in ("P1", "P3") and framing != "F3" and balanced is not None and balanced >= GATE_BALANCED
@@ -595,7 +609,7 @@ def write_reports(summaries, frames, out_dir, tag="offline"):
                   "(P1/P3, not the oracle crop)." % (machine, GATE_BALANCED, GATE_BIN, GATE_BIN_NAME), False)
     if cued:
         _write_family(cued, out_dir, "cells_cued", "# Offline FM evaluation, CUED prompts (%s)" % tag,
-                      "**CUED**: these prompts name the cue (K1 cued question; K2 describe the cue, then decide given the description). They are NOT comparable "
+                      "**CUED**: these prompts name the cue (K1 cued question; K2 open-ended describe, then decide; K3 describe listing the cue options, then decide: LEAKIER). They are NOT comparable "
                       "with the neutral modes and are never gate-eligible. `desc right, act wrong` = the description names the right cue but the action is wrong "
                       "(knows but misacts); latencies are offline on `%s`." % machine, True)
     with open(os.path.join(out_dir, "frames.jsonl"), "w") as f:

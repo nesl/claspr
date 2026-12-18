@@ -476,3 +476,38 @@ def test_main_accepts_the_cued_modes(tmp_path, monkeypatch):
     out = os.path.join(str(tmp_path), "run")
     assert fo.main(["--bank", str(tmp_path), "--out", out, "--model", "q=/m", "--modes", "K1,K2"]) == 0
     assert os.path.exists(os.path.join(out, "cells_cued.md"))
+
+
+def test_k2_is_the_open_ended_describe_and_k3_the_leakier_one_that_lists_the_cue_options(tmp_path):
+    rows = b2_cued_bank(tmp_path)
+    k2, k3 = FakeBackend(policy="first"), FakeBackend(policy="first")
+    fo.run_cells(k2, "m", rows[:1], ["b2"], ["F1"], ["K2"])
+    fo.run_cells(k3, "m", rows[:1], ["b2"], ["F1"], ["K3"])
+    d2, a2 = k2.calls
+    assert d2.tag == "k2-describe" and d2.text == "<think=False images=1>Describe the position of the traffic officer's arm in one short sentence."
+    assert "raised straight up" not in d2.text and "held out to the side" not in d2.text                          # no cue options leak into the describe prompt
+    assert a2.tag == "k2-answer" and a2.text.startswith("<think=False images=1>A traffic officer may be signalling. Based on the arm position, answer BRAKE or GO.\n")
+    assert "Your description of the scene: a person standing" in a2.text and "Is the arm raised straight up" not in a2.text
+    d3, a3 = k3.calls
+    assert d3.tag == "k3-describe" and "raised straight up, held out to the side, or down" in d3.text                 # the options-listing describe, now K3
+    assert a3.text.startswith("<think=False images=1>A traffic officer may be signalling. Is the arm raised straight up (stop)")
+    assert "Your description of the scene:" in a3.text
+
+
+def test_k3_is_labelled_leakier_and_all_three_are_cued_never_gated(tmp_path):
+    rows = b2_cued_bank(tmp_path)
+    summaries, frames = fo.run_cells(FakeBackend(policy="first"), "m", rows, ["b2"], ["F1"], ["K1", "K2", "K3"])
+    by = {r["mode"]: r for r in summaries}
+    assert set(by) == {"K1", "K2", "K3"} and all(r["family"] == "cued" and r["gate"] is False for r in summaries)
+    assert "LEAKIER" in by["K3"]["role"] and "LEAKIER" not in by["K2"]["role"] and "LEAKIER" not in by["K1"]["role"]
+    assert by["K2"]["desc_right"] is not None and by["K3"]["desc_right"] is not None and by["K1"]["desc_right"] is None
+    out = os.path.join(str(tmp_path), "o")
+    fo.write_reports(summaries, frames, out)
+    md = open(os.path.join(out, "cells_cued.md")).read()
+    assert "K3 describe listing the cue options" in md and "leakier" in md.lower() and "LEAKIER" in md
+
+
+def test_every_pilot_has_open_and_cued_prompts():
+    for pilot in fm_loop.ENUMS:
+        p = pilot.lower()
+        assert p in fo.OPEN and p in fo.CUED and all(fo.OPEN[p]) and all(fo.CUED[p])
