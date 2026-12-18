@@ -17,6 +17,7 @@ import numpy as np
 from runners.arm_proxy import recv_message, send_message
 
 KEEP_SNAPSHOTS = 256
+GPU_SHARE = {"fm4b": 0.35, "fm9b": 0.55}   # both models stay resident on one 48 GB card; vLLM's default 0.9 would leave the second no memory
 CALL_TIMEOUT_S = 10.0
 
 
@@ -144,7 +145,8 @@ def build_factory(weights, vlm_paths):
             from transformers import AutoProcessor
             from vllm import LLM, SamplingParams
             processor = AutoProcessor.from_pretrained(vlm_paths[name])
-            llm = LLM(model=vlm_paths[name], max_model_len=4096, limit_mm_per_prompt={"image": 1}, dtype="bfloat16", enable_prefix_caching=True)
+            llm = LLM(model=vlm_paths[name], max_model_len=4096, limit_mm_per_prompt={"image": 1}, dtype="bfloat16", enable_prefix_caching=True,
+                      gpu_memory_utilization=GPU_SHARE[name])
 
             def build_prompt(text):
                 messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": text}]}]
