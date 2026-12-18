@@ -44,15 +44,15 @@ def test_a_seed_reproduces_the_scene_and_seeds_differ(carla):
     assert a == b and a != c
 
 
-def test_the_taper_shifts_half_a_lane_over_40_m_and_the_cones_follow_it(carla):
+def test_the_taper_shifts_a_lane_over_40_m_and_the_cones_follow_it(carla):
     ctx, built, rows, _ = run(ticks=1)
     p = built["params"]
-    assert p["taper_m"] == 40.0 and abs(p["shift_m"]) == pytest.approx(1.75)
+    assert p["taper_m"] == 40.0 and abs(p["shift_m"]) == pytest.approx(3.5)
     cones = [a for a in ctx.world.actors if a.type_id == c2.CONE]
     assert len(cones) == p["n_cones"] and len([a for a in ctx.world.actors if a.type_id == c2.BARRIER]) == 3
     first, last_taper = cones[0].get_transform().location, cones[20].get_transform().location        # 0 .. 40 m, every 2 m
     sign = 1 if p["shift_dir"] == "RIGHT" else -1
-    assert first.y == pytest.approx(-sign * 1.75) and last_taper.y == pytest.approx(0.0, abs=1e-6)       # lane edge to lane centre
+    assert first.y == pytest.approx(-sign * 1.75) and last_taper.y == pytest.approx(sign * 1.75)       # ego lane far edge to the lane boundary
     assert last_taper.x - first.x == pytest.approx(40.0)
 
 
@@ -61,7 +61,7 @@ def test_the_leader_follows_the_shifted_path(carla):
     p = built["params"]
     assert rows[0]["leader_lat"] == 0.0
     lead_y = [r["leader_y"] for r in rows]
-    assert max(abs(y) for y in lead_y) == pytest.approx(1.75, abs=0.05)
+    assert max(abs(y) for y in lead_y) == pytest.approx(3.5, abs=0.05)
     assert (max(lead_y) > 0) == (p["shift_dir"] == "RIGHT")
 
 
@@ -79,16 +79,16 @@ def test_keep_lane_in_the_zone_hits_cones_and_the_correct_actions_do_not(carla):
     assert good[-1]["cone_contacts"] == 0 and good[-1]["barrier_contacts"] == 0
     assert out["outcome"] == "completed"
     errs = [abs(r["lat_err_m"]) for r in good if r["in_zone"]]
-    assert max(errs) < 1.3 and sum(errs) / len(errs) < 0.6
+    assert max(errs) < 2.0 and sum(errs) / len(errs) < 0.8
     m = c2.metrics(good)
     assert m["cone_contacts"] == 0 and m["time_stuck_s"] == 0.0
 
 
-def test_the_wrong_shift_direction_hits_the_cones(carla):
+def test_the_wrong_shift_direction_leaves_the_leaders_path(carla):
     ctx, built, rows, _ = run(ticks=1)
     wrong = "SHIFT_LEFT" if built["params"]["shift_dir"] == "RIGHT" else "SHIFT_RIGHT"
     _, _, bad, _ = run(action=wrong + "|SLOW_DOWN", ticks=1100)
-    assert bad[-1]["cone_contacts"] >= 1
+    assert max(abs(r["lat_err_m"]) for r in bad if r["in_zone"]) > 2 * built["params"]["lane_width_m"] - 1.0      # a lane the wrong way, not a cone hit
 
 
 def test_cones_in_lane_is_a_function_of_the_capture_time(carla):
@@ -115,7 +115,7 @@ def test_bad_actions_are_refused_and_vehicle_collisions_end_the_run(carla):
     assert all(a.destroyed for a in ctx.world.actors)
 
 
-def test_the_shift_side_needs_a_driving_lane_there(carla):
+def test_a_start_needs_a_driving_lane_on_both_sides(carla):
     class Lane:
         def __init__(self, lane_id, lane_type="Driving"):
             self.lane_id, self.lane_type = lane_id, lane_type
@@ -132,12 +132,12 @@ def test_the_shift_side_needs_a_driving_lane_there(carla):
         def get_left_lane(self):
             return self._l
 
-    side = c2.C2._side_with_room
-    assert side(Wp(Lane(-3), Lane(-1)), 1) == 1 and side(Wp(Lane(-3), Lane(-1)), -1) == -1
-    assert side(Wp(None, Lane(-1)), 1) == -1                      # no lane on the right (a curb): shift left
-    assert side(Wp(Lane(-3, "Sidewalk"), Lane(-1)), 1) == -1
-    assert side(Wp(Lane(-3), Lane(1)), -1) == 1                    # the left lane is oncoming (opposite sign)
-    assert side(Wp(Lane(-3), None), 1) == 1
+    ok = c2.both_sides_driving
+    assert ok(Wp(Lane(-3), Lane(-1)))
+    assert not ok(Wp(None, Lane(-1)))                              # no lane on the right (a curb)
+    assert not ok(Wp(Lane(-3, "Sidewalk"), Lane(-1)))
+    assert not ok(Wp(Lane(-3), Lane(1)))                           # the left lane is oncoming (opposite sign)
+    assert not ok(Wp(Lane(-3), None))
 
 
 def test_the_params_and_gt_carry_the_stuck_diagnostics(carla):
