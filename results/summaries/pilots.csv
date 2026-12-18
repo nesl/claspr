@@ -1,0 +1,20 @@
+pilot,arm,variant,role,n,success,false_alarms,median_aoi_s,outcomes
+a2,det,step_out,hazard,4,2,,0.103,collision passed
+a2,det,wait,control,4,2,2,0.105,collision passed
+b1,det,parallel,control,1,0,1,0.076,stopped
+b1,det,step_out,hazard,1,1,,0.081,stopped
+b2,det,stop,hazard,5,0,,0.100,passed
+b2,det,wave,control,5,5,0,0.100,passed
+b2,det_human0,stop,hazard,5,4,,0.047,passed stopped
+b2,det_human0,wave,control,5,5,0,0.043,passed
+b2,det_human30,stop,hazard,5,2,,0.047,passed stopped
+b2,det_human30,wave,control,5,3,2,0.048,passed stopped
+c1,det,grey_left,hazard,5,5,,0.066,completed
+c1,det,white,hazard,5,5,,0.075,completed
+c1,det_human0,grey_left,hazard,5,5,,0.057,completed
+c1,det_human0,white,hazard,5,5,,0.057,completed
+c1,det_human30,grey_left,hazard,5,5,,0.055,completed
+c1,det_human30,white,hazard,5,5,,0.055,completed
+c2,det,taper,hazard,5,0,,0.076,stuck
+c2,det_human0,taper,hazard,5,5,,0.066,completed
+c2,det_human30,taper,hazard,5,0,,0.065,stuck

@@ -1,5 +1,7 @@
 # B2 FM pair diagnostic, 2026-12-18 (flash)
 
+**INVALID_POSE: the officer frames in this diagnostic never showed a stop or wave gesture (pose set once, arms hanging). Kept only as a record of the capture error. Do not use these numbers.**
+
 Qwen3.5 4B and 9B, thinking off, raw logprobs, both option orders (GO/SLOW/BRAKE and reversed) averaged per label.
 Frames: one officer on the roadway at 15, 25 and 35 m, three pedestrian models, STOP arm raised vs WAVE (forearm swing 35 deg), green light, plus an idle pedestrian 7 m off the lane as a control.
 Metric: GO logprob (stop) minus GO logprob (wave) for the same model, distance and pedestrian. A model that reads the gesture gives a clearly negative delta.
