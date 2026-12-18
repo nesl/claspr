@@ -42,7 +42,7 @@ def ctx_with(bends):
 def test_span_measures_the_heading_change_over_the_asked_length(carla=None):
     r = c1.Route(Wp(0.0, 0.5, 100.0))                      # straight for 100 m, then 0.5 degree per metre
     assert r.span(100.0) == pytest.approx(0.0, abs=1e-6)
-    assert r.span(200.0) == pytest.approx(50.0, abs=1.0) and r.span() > 100.0
+    assert r.span(200.0) == pytest.approx(50.0, abs=1.0) and r.span() >= 100.0
 
 
 def test_straight_start_skips_bending_lanes_in_the_seeded_order():
@@ -71,7 +71,7 @@ def test_the_failure_lists_the_best_span_by_length_and_c1_needs_less_than_before
     with pytest.raises(RuntimeError) as e:
         c1.straight_start(ctx, [0, 1], 300.0)
     assert "100 m: 0.0" in str(e.value) and "250 m: " in str(e.value)       # the table shows where a straight stretch ends
-    assert 300 < c1.ROUTE_M < 420
+    assert c1.ROUTE_M == 300.0 and c1.required_route_m() <= c1.ROUTE_M
 
 
 def test_c1_accepts_a_gentle_bend_and_takes_the_straightest_the_others_stay_at_5_degrees(monkeypatch):

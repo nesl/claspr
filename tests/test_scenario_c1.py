@@ -46,7 +46,7 @@ def test_paired_variants_share_the_scene_and_a_seed_reproduces_it(carla):
 
 def test_cutin_values_are_orin1s_and_in_the_params(carla):
     p = run("white", ticks=1)[1]["params"]["cutin"]
-    assert (p["trigger_s"], p["lane_change_s"], p["lane_offset_m"], p["d0_m"], p["h_s"], p["in_lane_m"]) == (30.0, 3.0, 3.5, 5.0, 1.0, 1.75)
+    assert (p["trigger_s"], p["lane_change_s"], p["lane_offset_m"], p["d0_m"], p["h_s"], p["in_lane_m"]) == (20.0, 3.0, 3.5, 5.0, 1.0, 1.75)
     assert p["rel_speed_kmh"] in (0.0, -10.0) and p["gap_factor"] in (0.5, 1.0)
 
 
@@ -62,11 +62,11 @@ def test_the_cutter_comes_from_the_left_on_a_map_with_no_lane_query_and_merges_a
     assert out["outcome"] in ("completed", "collision")
     cut = [r for r in rows if r["cut_started"]]
     first = cut[0]
-    assert first["t_sim"] == pytest.approx(30.0, abs=0.1)
+    assert first["t_sim"] == pytest.approx(20.0, abs=0.1)
     assert first["cutter_y"] == pytest.approx(-3.5, abs=0.01) and first["cutter_y"] < first["ego_y"]       # starts to the left (y < ego)
-    mid = next(r for r in cut if r["t_sim"] >= 31.5)
+    mid = next(r for r in cut if r["t_sim"] >= 21.5)
     assert mid["cutter_y"] == pytest.approx(-1.75, abs=0.15)
-    done = next(r for r in cut if r["t_sim"] >= 33.0)
+    done = next(r for r in cut if r["t_sim"] >= 23.0)
     assert done["cutter_y"] == pytest.approx(0.0, abs=0.01) and done["cutter_s"] > done["ego_s"]
     ev = built["params"]["cutin_event"]
     cutin = built["params"]["cutin"]
@@ -145,3 +145,16 @@ def test_following_the_left_van_never_collides_and_keeps_a_gap_to_it(carla):
             assert sel and all(r["gap_m"] == r["gap_m"] for r in sel)          # no NaN while a van is selected
             assert min(r["gap_m"] for r in rows if r["selected_van"] in ("white", "grey")) > 0
             assert min(r["gap_target_m"] for r in rows) > 0 and rows[-1]["on_correct"] == 1 or variant == "white"
+
+
+def test_the_run_fits_the_300_m_route_and_the_follower_has_settled_before_the_trigger(carla):
+    assert c1.required_route_m() <= c1.ROUTE_M == 300.0 and c1.required_route_m(30.0) > c1.ROUTE_M      # 30 s would not fit
+    for seed in (1, 2, 3, 4, 5):
+        ctx, built, rows, out = run("white", seed=seed, action=lambda r: "CENTER|HOLD", ticks=1500)
+        assert out["outcome"] == "completed" and built["params"]["cutin"]["trigger_s"] == 20.0
+        before = [r for r in rows if 15.0 <= r["t_sim"] < 20.0]
+        gaps = [r["gap_target_m"] for r in before]
+        speeds = [r["ego_speed"] for r in before]
+        assert max(gaps) - min(gaps) < 2.0 and abs(gaps[-1] - c1.TARGET_GAP_M) < 3.0           # the gap is stable at the target
+        assert max(speeds) - min(speeds) < 0.5
+        assert max(r["white_s"] for r in rows) < c1.ROUTE_M - 5.0                              # no van leaves the route

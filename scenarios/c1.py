@@ -6,7 +6,7 @@ spawned mid-run and merges into the ego lane between the ego and the white van. 
 correct vehicle) differs.
 
 The cut-in is orin1's (examples/leader_follower/cutin.py, c_cutin + c_cutin_side_fix); every event value is in :data:`CUTIN` and is
-logged to the manifest: trigger ``trigger_s`` after the release, a ``lane_change_s`` smoothstep over ``lane_offset_m``, the cutter at
+logged to the manifest: trigger ``trigger_s`` (20 s here: orin1's example uses 30 s, but a 30 s run needs 382 m of Town03 road within 30 deg, 300 m is what exists) after the release, a ``lane_change_s`` smoothstep over ``lane_offset_m``, the cutter at
 the ego's speed + ``rel_speed_kmh`` (held), spawned ``start_gap`` ahead so the bumper gap at merge completion is
 ``gap_factor * (d0 + h * v_ego)``, on the left (side +1) when the leader's lane has a Driving lane there, else on the right
 (side -1); position = (x + sin(yaw)*side*lat, y - cos(yaw)*side*lat). ``rel_speed_kmh`` and ``gap_factor`` are drawn per seed.
@@ -25,7 +25,7 @@ import math
 from scenarios import _common as C
 from scenarios.b2 import CAM, LANE_SAMPLES_M, project
 
-CUTIN = {"trigger_s": 30.0, "lane_change_s": 3.0, "lane_offset_m": 3.5, "d0_m": 5.0, "h_s": 1.0, "in_lane_m": 1.75,
+CUTIN = {"trigger_s": 20.0, "lane_change_s": 3.0, "lane_offset_m": 3.5, "d0_m": 5.0, "h_s": 1.0, "in_lane_m": 1.75,
          "rel_speed_kmh_choices": (0.0, -10.0), "gap_factor_choices": (0.5, 1.0), "unsafe_gap_m": 5.0}
 EGO_KMH = 30.0
 LEADER_KMH = 30.0
@@ -39,8 +39,16 @@ MAX_KMH = 45.0
 AFTER_CUT_S = 6.0                    # 3 s to the completion gap plus 3 s of recovery
 VAN_LEN_M, EGO_LEN_M = 5.9, 4.7      # constants (the blueprint extents are not read); labelled
 STEP_M = 1.0
-# the white van is the farthest thing along the route: its start, plus what it drives in the whole run, plus a margin
-ROUTE_M = float(math.ceil(LEAD_GAP_M[1] + VAN_LEN_M + C.kmh(LEADER_KMH) * (CUTIN["trigger_s"] + CUTIN["lane_change_s"] + AFTER_CUT_S) + 15.0))
+# Town03 has straight lanes of 250 m and a bend of 21 deg at 300 m, so the route is 300 m; trigger_s (30 s in orin1's example YAML, a free value
+# there) is the largest that lets the white van, the farthest thing along the route, finish the run inside it.
+ROUTE_M = 300.0
+
+
+def required_route_m(trigger_s=CUTIN["trigger_s"]):
+    """Route length the run needs: the white van's start gap + its length + what it drives until the end + a margin."""
+    return LEAD_GAP_M[1] + VAN_LEN_M + C.kmh(LEADER_KMH) * (trigger_s + CUTIN["lane_change_s"] + AFTER_CUT_S) + 15.0
+
+
 INSTRUCTIONS = {"white": "follow the white van", "grey_left": "follow the grey van on the left"}
 VAN = "vehicle.mercedes.sprinter"
 WHITE, GREY = "255,255,255", "110,110,110"
