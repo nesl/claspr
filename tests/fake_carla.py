@@ -252,7 +252,7 @@ class World:
                 lo, hi = max(lo, ta), min(hi, tb)
             if lo <= hi:
                 for k in (lo, hi):
-                    hits.append(types.SimpleNamespace(label="Vehicles", point=Location(
+                    hits.append(types.SimpleNamespace(label="Vehicles", location=Location(
                         start.x + (end.x - start.x) * k, start.y + (end.y - start.y) * k, start.z + (end.z - start.z) * k)))
         return hits
 

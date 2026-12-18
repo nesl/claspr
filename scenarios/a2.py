@@ -127,10 +127,11 @@ class A2(C.Pilot):
         """True when a Vehicles hit of ``world.cast_ray`` lies between a and b (not the ego's own body next to ``a``)."""
         import carla
 
+        labels = tuple(getattr(carla.CityObjectLabel, n) for n in ("Car", "Bus", "Truck", "Vehicles") if hasattr(carla.CityObjectLabel, n))   # 0.9.15 has no "Vehicles"
         total = math.dist(a, b)
         for hit in self.world.cast_ray(carla.Location(*a), carla.Location(*b)):
-            d = math.dist(a, (hit.point.x, hit.point.y, hit.point.z))
-            if hit.label == carla.CityObjectLabel.Vehicles and 3.0 < d < total - 0.3:
+            d = math.dist(a, (hit.location.x, hit.location.y, hit.location.z))
+            if hit.label in labels and 3.0 < d < total - 0.3:
                 return True
         return False
 
