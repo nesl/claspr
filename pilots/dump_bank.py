@@ -17,7 +17,8 @@ Each frame is written as ``<out>/<pilot>/<variant>_s<seed>_<k>.png`` (lossless, 
 in the manifest) and listed in ``<out>/<pilot>/manifest.json`` with: the GT oracle action label, ``keys``: for each key actor (officer, walker, prop,
 child, ambulance, van, the cone group) the GT pixel box of its bounding box (None when it is out of view), the distance from the ego (centre to
 centre) and the depth along the camera axis, and ``det``: the DET box (best IoU >= 0.3 with a GT box, from ``--det``; None when the detector has none).
-Each run entry records ``ego_policy``, the onset and where it came from, the world mode and ``bridge_gpu`` (env BRIDGE_GPU). Every run is a child
+The bank file ``<out>/bank.jsonl`` (rows: id, pilot, variant, seed, t, image, label, gt_box, dist_m, det_box, group, instruction) is rewritten from all manifests
+after every run and after ``--det``; it is what pilots.fm_offline reads. Each run entry records ``ego_policy``, the onset and where it came from, the world mode and ``bridge_gpu`` (env BRIDGE_GPU). Every run is a child
 process under a wall-clock kill (``--max-wall``), like pilots/run.py.
 """
 import argparse
@@ -320,6 +321,43 @@ def attach_det(manifest_path, detect, bank_dir=None, min_iou=DET_IOU):
     return data
 
 
+# ---- the bank file for pilots.fm_offline
+PRIMARY = {"b3": ("child", "prop"), "a1": ("ambulance", "walker")}      # the key actor whose box and distance a frame carries (default: the first of KEYS)
+
+
+def bank_rows(manifest_path, pilot, hazard_variants):
+    """``bank.jsonl`` rows of one pilot manifest: id, pilot, variant, seed, t (s since the run start), image (relative to the bank root), label, gt_box,
+    dist_m, det_box, group (hazard | control), instruction (C1 only; else None)."""
+    data = json.load(open(manifest_path))
+    runs = {(r["level"], r["variant"], r["seed"]): r for r in data["runs"]}
+    rows = []
+    for f in data["frames"]:
+        run = runs[(f["level"], f["variant"], f["seed"])]
+        name = next((n for n in PRIMARY.get(pilot, ()) + tuple(f["keys"]) if n in f["keys"]), None)
+        key = f["keys"].get(name) or {}
+        det = (f.get("det") or {}).get(name)
+        rows.append({"id": "{}_{}_{}_s{}_{:+d}".format(pilot, f["level"], f["variant"], f["seed"], f["k"]), "pilot": pilot, "variant": f["variant"],
+                     "seed": f["seed"], "t": (run["onset_t_rel"] or 0.0) + f["t_from_onset_s"], "image": "{}/{}".format(pilot, f["file"]),
+                     "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
+                     "group": "hazard" if f["variant"] in hazard_variants else "control", "instruction": run["params"].get("instruction")})
+    return rows
+
+
+def write_bank(root):
+    """``<root>/bank.jsonl`` from the manifest of every pilot directory under ``root`` (an atomic write)."""
+    from pilots.fm_offline import HAZARD
+
+    rows = []
+    for pilot in sorted(os.listdir(root)):
+        path = os.path.join(root, pilot, "manifest.json")
+        if os.path.exists(path):
+            rows += bank_rows(path, pilot, HAZARD[pilot])
+    with open(os.path.join(root, "bank.jsonl.tmp"), "w") as out:
+        out.writelines(json.dumps(r) + "\n" for r in rows)
+    os.replace(os.path.join(root, "bank.jsonl.tmp"), os.path.join(root, "bank.jsonl"))
+    return rows
+
+
 # ---- the command line
 def child_main(spec):
     module = R.module_of(spec["pilot"])
@@ -329,6 +367,7 @@ def child_main(spec):
     apply_options(module, ctx, spec["options"])
     entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"])
     merge_manifest(os.path.join(spec["out"], "manifest.json"), spec["pilot"], entry, entries)
+    write_bank(os.path.dirname(spec["out"]))
     print("{} {} {} s{}: {} ({} frames, onset {})".format(spec["pilot"], spec["level"], spec["variant"], spec["seed"], entry["status"], len(entries), entry["onset_t_rel"]), flush=True)
     return 0
 
@@ -361,6 +400,7 @@ def main(argv=None):
         for p in pilots:
             attach_det(os.path.join(a.out, p, "manifest.json"), detect)
             print(p, "DET boxes added", flush=True)
+        write_bank(a.out)
         return 0
     import carla
     client, world = R.connect(a.host, a.port)

@@ -78,11 +78,10 @@ def test_levels_change_options_not_the_seeded_scene(carla):
     assert b["options"]["officer_pose"] == "both_arms_up" and b["options"]["onset_dist_m"] == 10.0 and a["options"]["officer_pose"] == "raised_arm"
 
 
-
 def test_a_b2_run_dumps_rgb_frames_with_labels_boxes_and_a_manifest(carla, tmp_path):
     pytest.importorskip("cv2")
     ctx = fc.make_ctx(1)
-    ctx.options = {"onset_dist_m": 30.0}
+    D.apply_options(b2, ctx, {"onset_dist_m": 30.0})
     entry, frames = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path), level="L2")
     assert entry["status"] == "ok" and entry["channel_order"] == "RGB" and entry["level"] == "L2" and "brake disabled" in entry["ego_policy"]
     assert entry["onset_source"] == "pilot" and frames
@@ -95,12 +94,14 @@ def test_a_b2_run_dumps_rgb_frames_with_labels_boxes_and_a_manifest(carla, tmp_p
     D.merge_manifest(path, "b2", entry, frames)
     data = D.merge_manifest(path, "b2", entry, frames)                     # merging the same run again replaces it
     assert len(data["runs"]) == 1 and len(data["frames"]) == len(frames)
+    rows = D.bank_rows(path, "b2", ("stop",))
+    assert len(rows) == len(frames) and {r["group"] for r in rows} == {"hazard"} and all(r["gt_box"] and r["dist_m"] and r["instruction"] is None for r in rows)
 
 
 def test_a_control_without_its_own_onset_borrows_the_hazard_one(carla, tmp_path):
     pytest.importorskip("cv2")
     ctx = fc.make_ctx(1)
-    ctx.options = {"onset_dist_m": 30.0}
+    D.apply_options(b2, ctx, {"onset_dist_m": 30.0})
     hazard, _ = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path))
     assert D.find_onset([{"t_sim": 1.0}, {"t_sim": 2.0}], "a2", lambda t: "CLEAR" if t < 2 else "WARN") == 2.0
     assert D.find_onset([{"t_sim": 1.0}], "a2", lambda t: "CLEAR") is None
@@ -126,3 +127,18 @@ def test_every_level_builds_and_keeps_the_seeded_scene(carla, pilot):
             module.step(tick)
         module.teardown()
     assert len(set(scenes.values())) == 1, scenes
+
+
+def test_the_bank_file_has_the_rows_fm_offline_reads(tmp_path):
+    from pilots import fm_offline as F
+    pdir = tmp_path / "c1"
+    pdir.mkdir()
+    (pdir / "manifest.json").write_text(json.dumps({
+        "runs": [{"level": "L1", "variant": "white", "seed": 2, "onset_t_rel": 5.0, "params": {"instruction": "follow the white van"}}],
+        "frames": [{"file": "L1_white_s2_p01.png", "level": "L1", "variant": "white", "seed": 2, "k": 1, "t_from_onset_s": 0.25, "label": "KEEP|GO",
+                    "keys": {"vanx": {"box": [1, 2, 3, 4], "distance_m": 20.0}}, "det": {"vanx": {"box": [1, 2, 3, 5], "cls": "car", "conf": 0.9, "iou": 0.8}}}]}))
+    (pdir / "L1_white_s2_p01.png").write_bytes(b"")
+    rows = D.write_bank(str(tmp_path))
+    assert list(rows[0]) == ["id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box", "group", "instruction"]
+    assert rows[0]["label"] == "KEEP|GO" and rows[0]["t"] == 5.25 and rows[0]["group"] == "hazard" and rows[0]["det_box"] == [1, 2, 3, 5] and rows[0]["instruction"] == "follow the white van"
+    assert F.load_bank(str(tmp_path))[0]["image"] == str(pdir / "L1_white_s2_p01.png")
