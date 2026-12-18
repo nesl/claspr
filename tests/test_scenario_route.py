@@ -64,3 +64,11 @@ def test_every_pilot_skips_the_bending_spawns_and_logs_the_span(monkeypatch, mod
         ctx.map = types.SimpleNamespace(get_waypoint=lambda loc: Wp(0.0, 0.5, 60.0) if loc.x < 15 else straight.get_waypoint(loc))
         built = module.build(ctx, seed, variant)
         assert built["params"]["spawn_index"] == 2 and built["params"]["route_yaw_span_deg"] <= 5.0     # only the x=20 spawn is straight
+
+
+def test_the_failure_lists_the_best_span_by_length_and_c1_needs_less_than_before():
+    ctx = ctx_with([(0.5, 120.0), (0.5, 200.0)])
+    with pytest.raises(RuntimeError) as e:
+        c1.straight_start(ctx, [0, 1], 300.0)
+    assert "100 m: 0.0" in str(e.value) and "250 m: " in str(e.value)       # the table shows where a straight stretch ends
+    assert 300 < c1.ROUTE_M < 420

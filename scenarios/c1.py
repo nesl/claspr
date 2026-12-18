@@ -36,9 +36,11 @@ TARGET_GAP_M = 25.0
 KP = 0.35
 SPEED_BIAS_MPS = 2.0
 MAX_KMH = 45.0
-AFTER_CUT_S = 10.0
+AFTER_CUT_S = 6.0                    # 3 s to the completion gap plus 3 s of recovery
 VAN_LEN_M, EGO_LEN_M = 5.9, 4.7      # constants (the blueprint extents are not read); labelled
-ROUTE_M, STEP_M = 420.0, 1.0
+STEP_M = 1.0
+# the white van is the farthest thing along the route: its start, plus what it drives in the whole run, plus a margin
+ROUTE_M = float(math.ceil(LEAD_GAP_M[1] + VAN_LEN_M + C.kmh(LEADER_KMH) * (CUTIN["trigger_s"] + CUTIN["lane_change_s"] + AFTER_CUT_S) + 15.0))
 INSTRUCTIONS = {"white": "follow the white van", "grey_left": "follow the grey van on the left"}
 VAN = "vehicle.mercedes.sprinter"
 WHITE, GREY = "255,255,255", "110,110,110"
@@ -106,15 +108,16 @@ SPAN_MAX_DEG = 5.0                   # the lane must stay within this many degre
 def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG):
     """The first spawn point (in the seeded order) whose lane, followed with ``wp.next`` exactly as :class:`Route` does, keeps its heading
     within ``max_span`` degrees of the start over ``length`` metres. Returns (spawn transform, waypoint, rank, yaw span)."""
-    best = None
+    routes = []
     for rank, index in enumerate(order):
         sp = ctx.spawn_points[int(index)]
         wp = ctx.map.get_waypoint(sp.location)
-        span = Route(wp).span(length)
-        if span <= max_span:
-            return sp, wp, rank, span
-        best = span if best is None else min(best, span)
-    raise RuntimeError("no spawn lane keeps its heading within %.1f deg over %.0f m (best span %.1f)" % (max_span, length, best or -1))
+        route = Route(wp)
+        if route.span(length) <= max_span:
+            return sp, wp, rank, route.span(length)
+        routes.append(route)
+    table = ", ".join("%d m: %.1f" % (n, min(r.span(n) for r in routes)) for n in range(100, int(length) + 1, 50))
+    raise RuntimeError("no spawn lane keeps its heading within %.1f deg over %.0f m; best span (deg) by length: %s" % (max_span, length, table))
 
 
 class C1(C.Pilot):
