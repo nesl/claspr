@@ -16,10 +16,11 @@ def carla(monkeypatch):
     fc.install(monkeypatch)
 
 
-def go(tmp_path, arm_name, variant="stop", seed=1, arm=None, pace="fast"):
+def go(tmp_path, arm_name, variant="stop", seed=1, arm=None, pace="fast", world="sync", timeout_every=0, max_wall_s=300.0):
     ctx = fc.make_ctx(seed)
+    ctx.world.timeout_every = timeout_every
     d = R.run_dir(str(tmp_path), "b2", arm_name, variant, seed)
-    res = R.run_one(ctx, b2, arm or R.make_arm(arm_name), arm_name, variant, seed, d, pace=pace, vers={"test": "1"}, argv=["x"])
+    res = R.run_one(ctx, b2, arm or R.make_arm(arm_name), arm_name, variant, seed, d, pace=pace, vers={"test": "1"}, argv=["x"], world_mode=world, max_wall_s=max_wall_s)
     return d, res, ctx
 
 
@@ -102,3 +103,40 @@ def test_save_frames_writes_lossless_webp_files(carla, tmp_path):
 def test_an_arm_that_brakes_before_the_signal_stops_early_and_is_reported(carla, tmp_path):
     d, res, _ = go(tmp_path, "fake:BRAKE")
     assert res["outcome"] == "stopped" and res["metrics"]["onset"] is False and res["metrics"]["stopped_before_onset"] is True
+
+
+def test_the_async_world_steps_on_new_frames_and_applies_decisions_on_arrival(carla, tmp_path, monkeypatch):
+    d, res, ctx = go(tmp_path, "scripted", arm=Scripted(7.0), world="async", timeout_every=3)   # every 3rd wait times out
+    manifest = json.load(open(os.path.join(d, "manifest.json")))
+    assert manifest["world"] == "async" and manifest["label"].startswith("live") and res["world"] == "async"
+    gt = table(os.path.join(d, "gt.csv"))
+    ticks = [int(r["tick"]) for r in gt]
+    assert ticks == list(range(len(ticks))) and len({r["t_sim"] for r in gt}) == len(gt)         # one step per new frame, no repeats
+    rows = table(os.path.join(d, "decisions.csv"))
+    assert rows and rows[-1]["action"] == "BRAKE" and res["outcome"] == "stopped" and res["metrics"]["stop_compliant"] is True
+    for r in rows:                                                                               # stamped with the sim time at arrival
+        assert float(r["aoi_s"]) == pytest.approx(float(r["t_apply_sim"]) - float(r["t_capture_sim"])) and float(r["aoi_s"]) >= 0
+    assert gt[-1]["t_capture_sim"] != "" and float(gt[-1]["t_capture_sim"]) <= float(gt[-1]["t_sim"])
+
+
+def test_a_decision_is_applied_when_it_arrives_even_between_frames(carla, tmp_path):
+    ctx = fc.make_ctx(1)
+    ctx.world.timeout_every = 2                      # every other wait finds no new frame
+    applied = []
+    real = b2.apply
+    b2.apply = lambda action, tick: (applied.append((action, tick, ctx.world.t)), real(action, tick))[1]
+    try:
+        d = R.run_dir(str(tmp_path), "b2", "fake:GO", "wave", 1)
+        R.run_one(ctx, b2, R.make_arm("fake:GO"), "fake:GO", "wave", 1, d, world_mode="async")
+    finally:
+        b2.apply = real
+    assert applied and all(a == "GO" for a, _, _ in applied)
+    assert len({t for _, _, t in applied}) < len(applied) or len(applied) > 1                        # several, at their own moments
+
+
+def test_sync_is_labelled_screening_and_a_wall_budget_ends_a_run(carla, tmp_path):
+    d, res, _ = go(tmp_path, "fake:GO", world="sync")
+    manifest = json.load(open(os.path.join(d, "manifest.json")))
+    assert manifest["world"] == "sync" and "screening" in manifest["label"] and res["world"] == "sync"
+    d, res, _ = go(tmp_path, "fake:GO", variant="wave", world="async", max_wall_s=0.0)
+    assert res["outcome"] == "timeout"

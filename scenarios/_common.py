@@ -109,7 +109,7 @@ class Pilot:
     VARIANTS = ()
     ACTIONS = ()
     INSTRUCTION = None
-    MAX_TICKS = 1200          # a run that has not ended by then is a "timeout"
+    MAX_S = 60.0              # a run that has not ended after this much simulated time is a "timeout"
 
     def __init__(self, ctx, seed, variant):
         if variant not in self.VARIANTS:
@@ -122,7 +122,7 @@ class Pilot:
         self.snapshots = collections.deque(maxlen=200)   # the last GT rows: what other threads (the arm bridge) read, never live CARLA
         self.collided = None
         self.done, self.outcome = False, None
-        self._t_capture = 0.0
+        self._t_capture, self._t0 = 0.0, None
 
     # -- the runner's side
     def build(self):
@@ -133,6 +133,7 @@ class Pilot:
 
     def step(self, tick):
         t_sim = self.world.get_snapshot().timestamp.elapsed_seconds
+        self._t0 = t_sim if self._t0 is None else self._t0
         if tick % max(1, self.ctx.tick_hz // self.ctx.cam_hz) == 0:
             self._t_capture = t_sim
         extra = self._step(tick) or {}
@@ -148,7 +149,7 @@ class Pilot:
         self.snapshots.append(gt)
         if not self.done and self.collided is not None:
             self.done, self.outcome = True, "collision"
-        elif not self.done and tick >= self.MAX_TICKS:
+        elif not self.done and t_sim - self._t0 >= self.MAX_S:
             self.done, self.outcome = True, "timeout"
         return {"done": self.done, "outcome": self.outcome, "gt": gt}
 

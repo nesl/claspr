@@ -7,11 +7,12 @@ the arm), outcome.json (outcome, the pilot's metrics, seed, variant, arm, versio
 line) and, with --save-frames, frames/<cam>_<tick>.webp (lossless). A finished run (outcome.json present) is skipped unless
 --force; a failing run writes error.txt and the others carry on (exit status 1 at the end).
 
-The world runs synchronously at 20 Hz and is never held for the model: every 2nd tick the cameras' new frames go to
-``arm.on_frame`` (newest wins inside the arm), decisions that ``arm.poll`` returns are applied to the scenario at the tick they
-are polled, stamped with that tick's simulation time (t_apply), and AoI = t_apply - t_capture. With ``--pace realtime`` each
-tick takes at least dt of wall time, so a model's wall latency is its latency in simulated time; ``fast`` ticks as fast as
-the server allows (for tests and fake arms).
+The world is asynchronous by default (``--world async``: every live run), the server running freely and the model never waited for:
+a step per new server frame, sim time from the snapshots, camera frames from the sensor callbacks (the cameras' new frames go to
+``arm.on_frame``, newest wins inside the arm), and a decision that ``arm.poll`` returns is applied to the scenario the moment it
+arrives, stamped with the simulation time of that moment (t_apply); AoI = t_apply - t_capture. ``--world sync`` (screening only,
+labelled so in the manifest and outcome) steps with world.tick(); there ``--pace realtime`` makes a tick take at least dt of wall
+time, so a model's wall latency is its latency in simulated time, and ``fast`` goes as fast as the server allows (tests, fake arms).
 
 An arm (an ``ArmProxy`` to runners/arm_server.py; the callbacks in built["scene"] and built["oracle"] run on its reader thread, so
 the scenarios answer them from recorded state) has reset(built, seed, variant), on_frame(cam, t_capture, bgr), poll(t_now) -> list of
@@ -36,7 +37,7 @@ from scenarios.ctx import Ctx
 OUT_ROOT = os.environ.get("PILOT_OUT", "/mnt/ssd/claspr/pilots")
 MAP = "Town03"
 DT = 0.05
-SAFETY_TICKS = 90 * 20
+POLL_S = 0.005          # async: how long to wait for a server frame before polling the arm again
 
 
 class FakeArm:
@@ -111,61 +112,65 @@ def run_dir(root, pilot_id, arm, variant, seed):
     return os.path.join(root, pilot_id, arm, variant, "s%d" % seed)
 
 
-def clean_world(world):
-    """Destroy every vehicle, walker, sensor and prop left in the world (a failed build leaves some), then tick once so the spawn points are free."""
-    for pattern in ("vehicle.*", "walker.*", "sensor.*", "static.prop.*"):
-        for actor in world.get_actors().filter(pattern):
-            try:
-                actor.destroy()
-            except RuntimeError:
-                pass
-    world.tick()
+def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", save_frames=False, vers=None, argv=None,
+            world_mode="async", max_wall_s=300.0):
+    """One run on a prepared ctx; returns the outcome dict. ``ctx.world`` is already in ``world_mode`` (see main).
 
-
-def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", save_frames=False, vers=None, argv=None):
-    """One run on a prepared ctx; returns the outcome dict. ``ctx.world`` is already synchronous."""
+    async: a step per new server frame (``world.wait_for_tick``), camera frames from the sensor callbacks, and a decision is
+    applied the moment it arrives (the arm is polled between frames too), at the simulation time of that moment. sync:
+    ``world.tick()`` per step, the model still never waited for. Sync runs are labelled screening in the manifest.
+    """
     os.makedirs(directory, exist_ok=True)
     frames = queue.Queue()
-    clean_world(ctx.world)
-    try:
-        built = module.build(ctx, seed, variant)
-    except Exception:
-        module.teardown()
-        clean_world(ctx.world)
-        raise
+    built = module.build(ctx, seed, variant)
     listening = []
     try:
         for name, sensor in built["cameras"].items():
             sensor.listen(lambda image, name=name: frames.put((name, image)))
             listening.append(sensor)
         arm.reset(built, seed, variant)
+        world_info = {"world": world_mode, "label": "screening (synchronous world)" if world_mode == "sync" else "live (asynchronous world)"}
         json.dump({"versions": vers or versions(), "argv": argv or sys.argv, "pilot": built.get("pilot"), "arm": arm_name,
-                   "variant": variant, "seed": seed, "params": built["params"], "actions": built["actions"]},
+                   "variant": variant, "seed": seed, "params": built["params"], "actions": built["actions"], **world_info},
                   open(os.path.join(directory, "manifest.json"), "w"), indent=1, default=str)
         gt, decisions, outcome = [], [], None
-        tick = 0
-        while tick < SAFETY_TICKS:
-            t0 = time.monotonic()
-            ctx.world.tick()
-            out = module.step(tick)
-            gt.append(out["gt"])
+        tick, last_frame, last_capture, wall0 = -1, None, None, time.monotonic()
+        while True:
+            t0, fresh = time.monotonic(), True
+            if world_mode == "sync":
+                ctx.world.tick()
+            else:
+                try:
+                    frame = ctx.world.wait_for_tick(POLL_S).frame
+                    fresh, last_frame = frame != last_frame, frame
+                except RuntimeError:       # no new server frame within POLL_S: the arm is still polled below
+                    fresh = False
+            out = None
+            if fresh:
+                tick += 1
+                out = module.step(tick)
+                gt.append(out["gt"])
             while not frames.empty():
                 cam, image = frames.get_nowait()
+                last_capture = image.timestamp
                 arm.on_frame(cam, image.timestamp, to_bgr(image))
                 if save_frames:
                     _save(directory, cam, tick, to_bgr(image))
+            if out is not None and last_capture is not None:
+                out["gt"]["t_capture_sim"] = last_capture             # the newest camera frame the arm has been offered
             for d in arm.poll(time.monotonic()):
-                module.apply(d["action"], tick)
-                t_apply = out["gt"]["t_sim"]
+                t_apply = ctx.world.get_snapshot().timestamp.elapsed_seconds
+                module.apply(d["action"], max(tick, 0))
                 decisions.append({"frame_id": d.get("frame_id"), "t_capture_sim": d["t_capture"], "t_input_wall": d.get("t_input"),
                                   "t_output_wall": d.get("t_output"), "t_apply_sim": t_apply, "aoi_s": t_apply - d["t_capture"],
                                   "action": d["action"], "skipped": d.get("skipped", 0)})
-            if out["done"]:
+            if out is not None and out["done"]:
                 outcome = out["outcome"]
                 break
-            if pace == "realtime":
+            if time.monotonic() - wall0 > max_wall_s:
+                break
+            if world_mode == "sync" and pace == "realtime":
                 time.sleep(max(0.0, DT - (time.monotonic() - t0)))
-            tick += 1
         outcome = outcome or "timeout"
         metrics = module.metrics(gt, decisions, built["params"]) if hasattr(module, "metrics") else {}
     finally:
@@ -175,11 +180,11 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
             except (AttributeError, RuntimeError):
                 pass
         module.teardown()
-        clean_world(ctx.world)
         arm.close()
     write_csv(os.path.join(directory, "gt.csv"), gt)
     write_csv(os.path.join(directory, "decisions.csv"), decisions, DECISION_FIELDS)
-    result = {"outcome": outcome, "metrics": metrics, "seed": seed, "variant": variant, "arm": arm_name, "versions": vers or versions()}
+    result = {"outcome": outcome, "metrics": metrics, "seed": seed, "variant": variant, "arm": arm_name,
+              "versions": vers or versions(), **world_info}
     json.dump(result, open(os.path.join(directory, "outcome.json"), "w"), indent=1, default=str)
     return result
 
@@ -220,7 +225,11 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=2600)
     ap.add_argument("--arm-host", default="127.0.0.1", help="the arm server (runners/arm_server.py)")
     ap.add_argument("--arm-port", type=int, default=5600)
-    ap.add_argument("--pace", choices=("realtime", "fast"), default="realtime")
+    ap.add_argument("--world", choices=("async", "sync"), default="async",
+                    help="async: the server runs freely (all live runs); sync: world.tick() per step (screening only, labelled so)")
+    ap.add_argument("--delta", type=float, default=0.0, help="async only: fixed_delta_seconds (0: variable, sim time follows wall time)")
+    ap.add_argument("--max-wall", type=float, default=300.0, help="a run is cut off (outcome timeout) after this many wall seconds")
+    ap.add_argument("--pace", choices=("realtime", "fast"), default="realtime", help="sync only: a tick takes at least dt of wall time")
     ap.add_argument("--save-frames", action="store_true")
     ap.add_argument("--force", action="store_true", help="redo runs that already have an outcome.json")
     a = ap.parse_args(argv)
@@ -228,7 +237,10 @@ def main(argv=None):
     client, world = connect(a.host, a.port)
     import carla
     settings = world.get_settings()
-    world.apply_settings(carla.WorldSettings(synchronous_mode=True, fixed_delta_seconds=DT))
+    if a.world == "sync":
+        world.apply_settings(carla.WorldSettings(synchronous_mode=True, fixed_delta_seconds=DT))
+    else:
+        world.apply_settings(carla.WorldSettings(synchronous_mode=False, fixed_delta_seconds=a.delta))
     failed = 0
     try:
         for seed in seeds(a.seeds):
@@ -241,7 +253,7 @@ def main(argv=None):
                               spawn_points=world.get_map().get_spawn_points(), rng=np.random.default_rng(seed), out_dir=directory)
                     try:
                         res = run_one(ctx, module, make_arm(arm_name, a.arm_host, a.arm_port), arm_name, variant, seed, directory, a.pace, a.save_frames,
-                                      versions(client), sys.argv)
+                                      versions(client), sys.argv, a.world, a.max_wall)
                         print("{} {} {} s{}: {}".format(a.id, arm_name, variant, seed, res["outcome"]), flush=True)
                     except Exception as exc:   # one broken run must not stop the rest
                         failed += 1

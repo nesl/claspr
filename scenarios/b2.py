@@ -121,7 +121,7 @@ class B2(C.Pilot):
             self.pose = self.variant.upper()
         if self.onset_t is not None:
             self._pose_arm(t_sim - self.onset_t)
-        if not self.done and tick > 20 and speed < 0.3:      # (an arm that brakes before the signal stops too, early)
+        if not self.done and t_sim - self._t0 > 1.0 and speed < 0.3:      # (an arm that brakes before the signal stops too, early)
             self.done, self.outcome = True, "stopped"
         elif not self.done and dist < -2.0:
             self.done, self.outcome = True, "passed"

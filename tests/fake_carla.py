@@ -194,7 +194,17 @@ class World:
         return self._id
 
     def get_snapshot(self):
-        return types.SimpleNamespace(timestamp=types.SimpleNamespace(elapsed_seconds=self.t))
+        return types.SimpleNamespace(frame=int(round(self.t / self.dt)), timestamp=types.SimpleNamespace(elapsed_seconds=self.t))
+
+    timeout_every = 0
+
+    def wait_for_tick(self, timeout=None):
+        """An asynchronous server: each call returns the next frame, except every ``timeout_every``-th, which times out."""
+        self._calls = getattr(self, "_calls", 0) + 1
+        if self.timeout_every and self._calls % self.timeout_every == 0:
+            raise RuntimeError("time-out of {}ms while waiting for the simulator".format(int((timeout or 0) * 1000)))
+        self.tick()
+        return self.get_snapshot()
 
     def get_traffic_lights_from_waypoint(self, wp, distance):
         out = []
