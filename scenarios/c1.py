@@ -295,6 +295,7 @@ class C1(C.Pilot):
 
     def _step(self, tick):
         t_sim = self.world.get_snapshot().timestamp.elapsed_seconds
+        t_run = t_sim - self._t0                                      # the run's own clock (the server's runs on across runs)
         dt = self.ctx.dt
         et = self.ego.get_transform()
         self.ego_s, ego_lat = self.route.project(et.location.x, et.location.y)
@@ -304,9 +305,9 @@ class C1(C.Pilot):
         for van in self.vans.values():
             van["s"] += van["v"] * dt
         # g1 leaves to the right
-        self.vans["g1"]["L"] = -self.lane_w * smoothstep((t_sim - G1_LEAVE_S) / self.cut["lane_change_s"])
+        self.vans["g1"]["L"] = -self.lane_w * smoothstep((t_run - G1_LEAVE_S) / self.cut["lane_change_s"])
         # the cut-in (orin1's) and the exit (new)
-        if self.cutter is None and t_sim >= self.cut["trigger_s"]:
+        if self.cutter is None and t_run >= self.cut["trigger_s"]:
             self._trigger_cut(t_sim)
         if self.cutter is not None:
             since = t_sim - self.t_cut
@@ -335,7 +336,7 @@ class C1(C.Pilot):
                  "speed_head": self.speed_head, "on_correct": int(sel_name == target), "ego_L": self.ego_L, "ego_s": self.ego_s,
                  "gap_target_m": self._gap(self.vans[target]), "gap_cutter_m": gap_cut,
                  "gap_m": self._gap(self.vans[sel_name]) if sel_name else math.nan, "lead_id": sel_name or "",
-                 "nearest_corridor_gap_m": min(corridor) if corridor else math.nan, "g1_gone": int(t_sim >= G1_LEAVE_S + self.cut["lane_change_s"]),
+                 "nearest_corridor_gap_m": min(corridor) if corridor else math.nan, "g1_gone": int(t_run >= G1_LEAVE_S + self.cut["lane_change_s"]),
                  "white_occluded": int(bool(cutter_in_lane and self.cutter["s"] < white["s"] and abs(white["L"] - self.ego_L) <= self.cut["in_lane_m"])),
                  "cut_started": int(self.cutter is not None),
                  "cutter_in_corridor": int(cutter_in_lane and abs(self.cutter["L"] - self.ego_L) <= self.ego_width_m / 2 + geo.CORRIDOR_MARGIN_M),
