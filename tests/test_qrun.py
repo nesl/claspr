@@ -287,3 +287,43 @@ def test_add_keeps_the_scripts_own_header_unless_a_flag_overrides_it(env):
     assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "max_s": 4 * 3600.0}
     with pytest.raises(ValueError):
         q.add("echo hi\n", max_runtime="soon", name="bad")
+
+
+def test_an_empty_meta_file_fails_that_job_and_the_queue_goes_on(env, capsys):
+    q, gpus, clock = env
+    job(q, name="victim")
+    job(q, name="next")
+    settle(q, clock)
+    name = "01_gpu0_victim"
+    wait_exit(q, name)
+    open(q.path("running", name + ".meta"), "w").close()                   # a disk-full moment left it empty
+    q.tick()                                                                # must not raise
+    assert name + ".sh" in os.listdir(q.path("failed")) and name + ".sh" not in os.listdir(q.path("running"))
+    assert "unreadable" in capsys.readouterr().err and "meta file unreadable" in open(q.path("logs", name + ".log")).read()
+    settle(q, clock)                                                        # the next job is not held up
+    assert [n for n, _ in q.running()] in (["02_gpu0_next"], []) and (
+        "02_gpu0_next.sh" in os.listdir(q.path("done")) or [n for n, _ in q.running()] == ["02_gpu0_next"])
+
+
+def test_a_corrupt_meta_file_with_no_script_is_cleared_too(env):
+    q, _, _ = env
+    open(q.path("running", "05_cpu_ghost.meta"), "w").write("{\"lane\": ")
+    q.tick()
+    assert os.listdir(q.path("running")) == [] and "05_cpu_ghost.meta" in os.listdir(q.path("failed"))
+
+
+def test_the_queue_is_ordered_by_the_numeric_prefix(env):
+    q, _, _ = env
+    for n in ("100", "9", "20", "10"):
+        open(q.path("pending", "{}_gpu0_x.sh".format(n)), "w").write("true\n")
+    open(q.path("pending", "zz_gpu0_unnumbered.sh"), "w").write("# lane: gpu0\ntrue\n")
+    assert q.pending("gpu0") == ["9_gpu0_x.sh", "10_gpu0_x.sh", "20_gpu0_x.sh", "100_gpu0_x.sh", "zz_gpu0_unnumbered.sh"]
+    assert qrun.order("2_a.sh") < qrun.order("10_a.sh") < qrun.order("a.sh")
+
+
+def test_state_and_meta_are_written_atomically(tmp_path):
+    path = str(tmp_path / "x.json")
+    qrun._write_json(path, {"a": 1})
+    assert qrun._read_json(path) == {"a": 1} and not os.path.exists(path + ".tmp")
+    open(path, "w").close()
+    assert qrun._read_json(path) is None and qrun._read_json(str(tmp_path / "missing.json")) is None

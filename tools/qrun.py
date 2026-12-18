@@ -176,15 +176,19 @@ class Queue:
 
     def pending(self, lane):
         out = []
-        for f in sorted(os.listdir(self.path("pending"))):
+        for f in sorted(os.listdir(self.path("pending")), key=order):
             if f.endswith(".sh") and read_header(self.path("pending", f))["lane"] == lane:
                 out.append(f)
         return out
 
     def running(self):
         """``[(name, meta)]`` of the jobs that were started and not yet reaped."""
-        return [(f[:-5], json.load(open(self.path("running", f)))) for f in sorted(os.listdir(self.path("running")))
-                if f.endswith(".meta")]
+        out = []
+        for f in sorted(os.listdir(self.path("running")), key=order):
+            meta = _read_json(self.path("running", f)) if f.endswith(".meta") else None
+            if meta:
+                out.append((f[:-5], meta))
+        return out
 
     def _changed(self, lane):
         self.state["changed"][lane] = self.now()
@@ -215,7 +219,7 @@ class Queue:
             self._start_gpu(lane)
         self._start_cpu()
         self._status()
-        json.dump(self.state, open(self._state_path, "w"))
+        _write_json(self._state_path, self.state)
 
     def _spawn(self, name, meta):
         job, log, exitfile = (self.path("running", name + ".sh"), self.path("logs", name + ".log"),
@@ -232,10 +236,33 @@ class Queue:
         name, meta = fname[:-3], read_header(self.path("pending", fname))
         shutil.move(self.path("pending", fname), self.path("running", fname))
         meta.update(start=self.now(), pid=self._spawn(name, meta))
-        json.dump(meta, open(self.path("running", name + ".meta"), "w"))
+        try:
+            _write_json(self.path("running", name + ".meta"), meta)
+        except OSError as exc:        # no room for the meta file: the job cannot be tracked, so it does not run
+            self._kill(meta["pid"])
+            shutil.move(self.path("running", fname), self.path("pending", fname))
+            print("qrun: {}: could not write its meta file, put back in pending ({!r})".format(name, exc), file=sys.stderr)
+            return
         self._changed(meta["lane"])
 
+    def _fail_unreadable(self, name):
+        """A running job whose .meta is empty or corrupt (a full disk did it once): fail it and let the queue go on."""
+        print("qrun: {}: its meta file is unreadable; the job is marked failed".format(name), file=sys.stderr)
+        script = self.path("running", name + ".sh")
+        lane = read_header(script)["lane"] if os.path.exists(script) else "cpu"
+        for ext in (".sh", ".meta"):
+            if os.path.exists(self.path("running", name + ext)):
+                shutil.move(self.path("running", name + ext), self.path("failed", name + ext))
+        if os.path.exists(self.path("running", name + ".exit")):
+            os.remove(self.path("running", name + ".exit"))
+        with open(self.path("logs", name + ".log"), "a") as fh:
+            fh.write("[qrun] meta file unreadable: failed (the job's process, if still running, is not tracked)\n")
+        self._changed(lane)
+
     def _reap(self):
+        for f in sorted(os.listdir(self.path("running")), key=order):
+            if f.endswith(".meta") and _read_json(self.path("running", f)) is None:
+                self._fail_unreadable(f[:-5])
         for name, meta in self.running():
             exitfile = self.path("running", name + ".exit")
             code = None
@@ -323,6 +350,31 @@ class Queue:
                 stamp(self.state["changed"].get(lane)), warn))
         with open(self.path("status.txt"), "w") as fh:
             fh.write("\n".join(lines) + "\n")
+
+
+def _write_json(path, obj):
+    """Write ``obj`` as JSON through a temporary file, so a full disk never leaves an empty or half-written ``path``."""
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(obj, fh)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def _read_json(path):
+    """The JSON in ``path``, or None when it is missing, empty or corrupt."""
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def order(fname):
+    """Queue order of a job file: its numeric NN prefix (9 before 10 before 100), then the name; unnumbered files last."""
+    m = re.match(r"(\d+)_", fname)
+    return (int(m.group(1)) if m else float("inf"), fname)
 
 
 def _alive(pid):
