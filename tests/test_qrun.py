@@ -21,8 +21,10 @@ class FakeGpus:
     def util(self, lane):
         return self.utils.get(lane)
 
+    unknown = False
+
     def foreign(self, lane, our_sids):
-        return lane in self.foreign_on
+        return None if self.unknown else lane in self.foreign_on
 
 
 class Clock:
@@ -116,8 +118,7 @@ def test_a_failing_job_goes_to_failed_and_one_job_per_lane_runs_at_a_time(env):
     wait_exit(q, "01_gpu0_bad")
     q.tick()
     assert "01_gpu0_bad.sh" in os.listdir(q.path("failed")) and "exit 3" in open(q.path("logs", "01_gpu0_bad.log")).read()
-    assert q.running() == [] and q.pending("gpu0") == ["02_gpu0_next.sh"]   # the next one waits for a fresh idle spell
-    settle(q, clock)
+    assert [n for n, _ in q.running()] == ["02_gpu0_next"]                  # ours ended on a quiet GPU: the next goes at once
     wait_exit(q, "02_gpu0_next")
     q.tick()
     assert "02_gpu0_next.sh" in os.listdir(q.path("done"))
@@ -335,3 +336,59 @@ def test_state_and_meta_are_written_atomically(tmp_path):
     assert qrun._read_json(path) == {"a": 1} and not os.path.exists(path + ".tmp")
     open(path, "w").close()
     assert qrun._read_json(path) is None and qrun._read_json(str(tmp_path / "missing.json")) is None
+
+
+def test_the_next_job_starts_at_once_when_ours_just_ended_and_nothing_foreign_is_on_the_gpu(env):
+    q, gpus, clock = env
+    job(q, name="first")
+    job(q, name="second")
+    settle(q, clock)
+    wait_exit(q, "01_gpu0_first")
+    q.tick()                                                        # reaped, and the second starts in the same tick: no 15 minutes
+    assert [n for n, _ in q.running()] == ["02_gpu0_second"] and "01_gpu0_first.sh" in os.listdir(q.path("done"))
+    assert q.state["own_done"].get("gpu0") is None                  # used up by that start
+
+
+def test_the_full_idle_wait_applies_when_others_used_the_gpu(env):
+    q, gpus, clock = env
+    for name in ("first", "second", "third"):
+        job(q, name=name)
+    settle(q, clock)
+    wait_exit(q, "01_gpu0_first")
+    gpus.foreign_on.add("gpu0")                                     # a foreign process sits on the GPU when ours ends
+    q.tick()
+    assert q.running() == [] and "gpu0" not in q.state["own_done"]  # no restart, and the shortcut is gone
+    gpus.foreign_on.clear()
+    q.tick()
+    assert q.running() == []                                        # idle again, but the clock starts over
+    clock.t += 14 * 60
+    q.tick()
+    assert q.running() == []
+    clock.t += 2 * 60
+    q.tick()
+    assert [n for n, _ in q.running()] == ["02_gpu0_second"]
+    wait_exit(q, "02_gpu0_second")
+    gpus.utils["gpu0"] = 70                                         # non-qrun work is using it when the second ends
+    q.tick()
+    assert q.running() == [] and "gpu0" not in q.state["own_done"]
+    gpus.utils["gpu0"] = 0
+    q.tick()
+    assert q.running() == []                                        # a fresh 15 minutes
+    clock.t += 16 * 60
+    q.tick()
+    assert [n for n, _ in q.running()] == ["03_gpu0_third"]
+
+
+def test_no_way_to_tell_about_foreign_processes_means_the_full_wait(env):
+    q, gpus, clock = env
+    job(q, name="first")
+    job(q, name="second")
+    settle(q, clock)
+    wait_exit(q, "01_gpu0_first")
+    gpus.unknown = True
+    q.tick()
+    assert q.running() == []
+    gpus.unknown = False
+    clock.t += 16 * 60
+    q.tick()
+    assert [n for n, _ in q.running()] == ["02_gpu0_second"]

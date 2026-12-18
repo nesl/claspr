@@ -11,7 +11,8 @@ wins over the file name; defaults: lane from the name, timed no, max runtime 4 h
 ``tick`` (a user crontab line every 5 minutes, see install-cron; flock'd so ticks never overlap) does, in order:
   1. reaps finished jobs into done/ (exit 0) or failed/, and kills and fails a job past its max runtime;
   2. per GPU lane: starts the next pending job (lowest NN) only when no job of ours runs on the lane and the GPU has been
-     below 10 % utilisation for 15 minutes; a timed job also needs no foreign process on that GPU, and while it runs
+     below 10 % utilisation for 15 minutes, except straight after a job of ours ended there: then the next one starts at the
+     next tick if the GPU is under 10 % with no foreign process on it (the 15 minutes are for GPUs others were using); a timed job also needs no foreign process on that GPU, and while it runs
      nothing else starts on the lane (one job per lane, so timed jobs are exclusive by construction). A Jetson has no
      per-process view: there a timed job needs no other qrun job running anywhere and $QRUN_ORIN_LOCK
      (/tmp/claspr_orin.lock, the lock runners/orinlock.sh takes) free, besides the idle GPU;
@@ -169,6 +170,7 @@ class Queue:
         except (OSError, ValueError):
             self.state = {}
         self.state.setdefault("idle", {})
+        self.state.setdefault("own_done", {})   # lane -> when a job of ours last ended there and nothing foreign has used it since
         self.state.setdefault("changed", {})
 
     def path(self, *parts):
@@ -282,6 +284,8 @@ class Queue:
             with open(self.path("logs", name + ".log"), "a") as fh:
                 fh.write("[qrun] exit {}{}\n".format(code, " (past its max runtime)" if code == 124 else ""))
             self._changed(meta["lane"])
+            if meta["lane"] in GPU_LANES:
+                self.state["own_done"][meta["lane"]] = self.now()
 
     @staticmethod
     def _kill(pid):
@@ -306,9 +310,17 @@ class Queue:
             idle[lane] = None
         elif idle.get(lane) is None:
             idle[lane] = self.now()
-        if any(m["lane"] == lane for _, m in self.running()) or idle.get(lane) is None:
+        if any(m["lane"] == lane for _, m in self.running()):
             return
-        if not self.force and self.now() - idle[lane] < self.idle_s:   # --force: a lane known idle starts at once
+        # A job of ours has just ended here and the GPU is quiet with no foreign process on it: the next job goes at once.
+        # (Anything foreign on it since, or no way to tell, and the full idle wait applies again.)
+        own = self.state["own_done"].get(lane) is not None
+        if own and not (util is not None and util < BUSY_PCT and self.gpus.foreign(lane, set()) is False):
+            self.state["own_done"].pop(lane, None)
+            own = False
+        if idle.get(lane) is None:
+            return
+        if not (self.force or own) and self.now() - idle[lane] < self.idle_s:   # --force: a lane known idle starts at once
             return
         queue = self.pending(lane)
         if not queue:
@@ -321,6 +333,7 @@ class Queue:
                 return
         self._start(queue[0])
         idle[lane] = None
+        self.state["own_done"].pop(lane, None)
 
     def _start_cpu(self):
         run = [m for _, m in self.running() if m["lane"] == "cpu"]
