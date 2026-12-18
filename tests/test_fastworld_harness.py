@@ -91,7 +91,7 @@ def fake_stack(tmp_path, monkeypatch):
         monkeypatch.setitem(sys.modules, name, module)
     ckpt = tmp_path / "fastworld.pt"
     ckpt.write_bytes(b"weights")
-    monkeypatch.setattr(sys, "flags", types.SimpleNamespace(optimize=1))
+    monkeypatch.setattr(F, "optimized", lambda: True)    # not sys.flags: a stand-in without verbose/dev_mode breaks every import and traceback
     monkeypatch.setattr(F, "CHECKPOINT", str(ckpt))
     return ckpt
 
@@ -118,10 +118,10 @@ def test_the_agent_input_has_four_equal_cameras_and_four_status_rows(fake_stack)
 
 
 def test_the_runner_needs_python_O_and_the_checkpoint(fake_stack, monkeypatch, tmp_path):
-    monkeypatch.setattr(sys, "flags", types.SimpleNamespace(optimize=0))
+    monkeypatch.setattr(F, "optimized", lambda: False)
     with pytest.raises(RuntimeError, match="-O"):
         F.FastWorldRunner(repo=str(tmp_path), checkpoint=str(fake_stack), device="cpu")
-    monkeypatch.setattr(sys, "flags", types.SimpleNamespace(optimize=1))
+    monkeypatch.setattr(F, "optimized", lambda: True)    # not sys.flags: a stand-in without verbose/dev_mode breaks every import and traceback
     with pytest.raises(FileNotFoundError, match="FASTWORLD_CHECKPOINT"):
         F.FastWorldRunner(repo=str(tmp_path), checkpoint=str(tmp_path / "missing.pt"), device="cpu")
 
@@ -145,3 +145,7 @@ def test_the_backend_times_a_call_and_saves_each_output(fake_stack, tmp_path):
     saved = sorted(p.name for p in (tmp_path / "out").iterdir())
     assert saved == ["scores_00000.npy", "scores_00001.npy", "traj_00000.npy", "traj_00001.npy"]
     assert np.load(tmp_path / "out" / "traj_00001.npy").shape == (8, 3)
+
+
+def test_python_O_is_read_from_sys_flags_and_nothing_here_replaces_sys_flags():
+    assert F.optimized() is bool(sys.flags.optimize) and hasattr(sys.flags, "verbose") and hasattr(sys.flags, "dev_mode")

@@ -75,12 +75,17 @@ def synthetic_agent_input(frame):
     return AgentInput(ego_statuses=[status] * EGO_STATUSES, cameras=[cameras], lidars=[Lidar()])
 
 
+def optimized():
+    """True when this process runs under ``python -O`` (a function so a test can say so without touching ``sys.flags``)."""
+    return bool(sys.flags.optimize)
+
+
 class FastWorldRunner:
     """Loads the FastWorld agent once and times its calls."""
 
     def __init__(self, repo=None, checkpoint=None, device="cuda"):
         repo, checkpoint = repo or REPO, checkpoint or CHECKPOINT
-        if not sys.flags.optimize:
+        if not optimized():
             raise RuntimeError("FastWorld builds a CUDA graph and needs `python -O`: start this process with -O")
         for path in (os.path.join(repo, "src"), os.environ.get("NAVSIM_DEVKIT_ROOT", "")):
             if path and path not in sys.path:
