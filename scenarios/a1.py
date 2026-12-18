@@ -152,14 +152,14 @@ class A1(C.Pilot):
         # ego: queued on the walker's arm, obeys its light
         walk = self.arms[self.walk_arm]
         fx, fy = C.forward(walk["yaw"])
-        self.spawn_ego(carla.Transform(carla.Location(walk["stop"][0] - fx * EGO_BACK_M, walk["stop"][1] - fy * EGO_BACK_M,
-                                                      walk["stop"][2] + 0.3), carla.Rotation(yaw=walk["yaw"])), 0.0)
+        ex, ey = walk["stop"][0] - fx * EGO_BACK_M, walk["stop"][1] - fy * EGO_BACK_M
+        self.spawn_ego(carla.Transform(carla.Location(ex, ey, self._road_z(ex, ey) + 0.3), carla.Rotation(yaw=walk["yaw"])), 0.0)
         if self.has_amb:
             arm = self.arms[self.amb_arm]
             afx, afy = C.forward(arm["yaw"])
-            amb = self.spawn("vehicle.ford.ambulance", carla.Transform(carla.Location(
-                arm["stop"][0] - afx * AMB_START_M, arm["stop"][1] - afy * AMB_START_M, arm["stop"][2] + 0.3),
-                carla.Rotation(yaw=arm["yaw"])), name="ambulance")
+            ax, ay = arm["stop"][0] - afx * AMB_START_M, arm["stop"][1] - afy * AMB_START_M
+            amb = self.spawn("vehicle.ford.ambulance", carla.Transform(carla.Location(ax, ay, self._road_z(ax, ay) + 0.3),
+                                                                       carla.Rotation(yaw=arm["yaw"])), name="ambulance")
             self.amb_release = AMB_RELEASE_CONFLICT_S if self.variant == "conflict" else 0.0
             self.amb_heading = (afx, afy)
             if self.amb_release == 0.0:
@@ -195,6 +195,12 @@ class A1(C.Pilot):
             walker_labelled="seeded adult pedestrian at 0.5 m/s", ambulance_release_s=getattr(self, "amb_release", None))
 
     # -- the junction
+    def _road_z(self, x, y):
+        """Road height at (x, y): a stop line's own z can sit below the road a few metres back (a ramp), and a car spawned in it fails."""
+        import carla
+
+        return self.ctx.map.get_waypoint(carla.Location(x, y, 0.0)).transform.location.z
+
     def _junctions(self):
         """The junctions with all four approaches, as ``[{name: {lights, stop, yaw}}]`` in a stable order."""
         seen, out = set(), []
