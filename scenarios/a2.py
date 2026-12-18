@@ -10,11 +10,12 @@ from the ego's eye). A pole camera across the road (12 m beyond the ego lane, 8 
   wait      the walker stays where it is.
 Actions {CLEAR, WARN}: WARN brakes the ego at 6 m/s^2 (its velocity is set each tick), CLEAR lets it drive at 30 km/h again.
 The oracle (for the human arms) is WARN from the step-out until the walker has left the ego's lane or the ego has stopped,
-CLEAR otherwise. Outcomes: collision | stopped | passed (8 m beyond the bus nose) | timeout.
+CLEAR otherwise. Outcomes: collision_walker | off_route (the ego hit scenery, which is a failure of its own) | stopped | passed (8 m beyond the bus nose) | timeout.
 """
 import math
 
 from scenarios import _common as C
+from scenarios.c1 import Route, straight_start
 
 EGO_KMH = 30.0
 BUS_DISTANCE_M = (55.0, 70.0)         # the bus nose this far ahead of the ego's start
@@ -26,6 +27,9 @@ WARN_DECEL = 6.0
 POLE = {"w": 1280, "h": 720, "f": 640.0, "height": 8.0, "pitch": -25.0, "side_gap": 12.0}   # across the road, beyond the ego lane
 LANE_BEFORE_M, LANE_AFTER_M = 20.0, 15.0     # the ego-lane polygon around the nose line
 MAX_S = 40.0
+STEER_LOOKAHEAD_M = 8.0
+HALT_S = 1.0                          # the ego has stopped (below 0.3 m/s) this long after the start: the walker steps out anyway
+STEP_DEADLINE_S = 30.0                # ... and at the latest this long after the start
 STOPPED_HOLD_S = 3.0                  # a run ends this long after the ego has stopped
 
 
@@ -74,27 +78,27 @@ class A2(C.Pilot):
         bus_dist, lateral0 = float(ctx.rng.uniform(*BUS_DISTANCE_M)), float(ctx.rng.uniform(*WALKER_LATERAL_M))
         step_ttc = float(ctx.rng.uniform(*STEP_TTC_S))
         walker_bp = C.pick_walker(ctx)
-        wp = left = None
-        for index in order:                                               # the first spawn point with a same-direction lane on its left
-            sp = ctx.spawn_points[int(index)]
-            wp = ctx.map.get_waypoint(sp.location)
+        two_lane = []                                                    # spawn points with a same-direction driving lane on their left
+        for index in order:
+            wp = ctx.map.get_waypoint(ctx.spawn_points[int(index)].location)
             left = wp.get_left_lane()
             if left is not None and left.lane_type == carla.LaneType.Driving and wp.lane_id * left.lane_id > 0:
-                break
-            wp = left = None
-        if wp is None:
+                two_lane.append(int(index))
+        if not two_lane:
             raise RuntimeError("a2: no spawn point has a second driving lane in the same direction")
+        # the first of them whose lane keeps its heading within 5 degrees past the bus (same rule as the other pilots)
+        sp, wp, rank, self.yaw_span = straight_start(ctx, two_lane, bus_dist + 60.0)
+        index = two_lane[rank]
+        self.route = Route(wp)                                            # the bus lane's centre line: the ego follows it, one lane over
         self.W = W = wp.lane_width
-        bus_wp = wp.next(bus_dist)[0]
-        yaw = bus_wp.transform.rotation.yaw
+        bx, by, bz, yaw = self.route.at(bus_dist)
         self.f = C.forward(yaw)
         self.r = (-self.f[1], self.f[0])                                  # right of the heading
-        self.ground = bus_wp.transform.location.z
-        bl = bus_wp.transform.location
+        self.ground = bz
+        bl = carla.Location(bx, by, bz)
         self.O = (bl.x + self.f[0] * BUS_HALF_LEN_M, bl.y + self.f[1] * BUS_HALF_LEN_M)         # the bus nose, on the bus lane's centre line
-        ego_t = left.transform
-        self.spawn_ego(carla.Transform(carla.Location(ego_t.location.x, ego_t.location.y, ego_t.location.z + 0.3),
-                                       carla.Rotation(yaw=ego_t.rotation.yaw)), C.kmh(EGO_KMH))
+        ex, ey, ez, eyaw = self.route.at(0.0, W, 1)                       # the lane to the left of the bus lane
+        self.spawn_ego(carla.Transform(carla.Location(ex, ey, ez + 0.3), carla.Rotation(yaw=eyaw)), C.kmh(EGO_KMH))
         bus = self.spawn("vehicle.mitsubishi.fusorosa", carla.Transform(carla.Location(bl.x, bl.y, bl.z + 0.3), carla.Rotation(yaw=yaw)), name="bus")
         bus.apply_control(carla.VehicleControl(hand_brake=True))
         wx, wy = self.O[0] + self.f[0] * 1.0 + self.r[0] * lateral0, self.O[1] + self.f[1] * 1.0 + self.r[1] * lateral0
@@ -111,11 +115,13 @@ class A2(C.Pilot):
         self.cameras["pole"] = self.world.spawn_actor(bp, carla.Transform(
             carla.Location(*pose_xy, self.pole[2]), carla.Rotation(pitch=POLE["pitch"], yaw=yaw + 90.0)))
         self.step_ttc, self.stepout_t, self.enter_t, self.warn, self.min_dist = step_ttc, None, None, False, math.inf
+        self.step_reason = None
         self.rec, self._t_prev, self.stopped_since = [], None, None
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(ego_kmh=EGO_KMH, bus_distance_m=bus_dist, walker_lateral_m=lateral0, step_ttc_s=step_ttc, walker_speed_mps=WALK_SPEED_MPS,
                            warn_decel_mps2=WARN_DECEL, lane_width_m=W, pole_camera=list(self.pole), bus_nose=list(self.O),
-                           bus="vehicle.mitsubishi.fusorosa", walker_bp=walker_bp.id, spawn_index=int(index),
+                           bus="vehicle.mitsubishi.fusorosa", walker_bp=walker_bp.id, spawn_index=index, route_yaw_span_deg=self.yaw_span,
+                           yaw_limit_deg=5.0, halt_s=HALT_S, step_deadline_s=STEP_DEADLINE_S,
                            occlusion="world.cast_ray from the ego's eye (Vehicles label) to the walker's chest")
 
     # -- geometry in the bus-lane frame: lateral is positive to the right, the ego lane is [-1.5 W, -0.5 W]
@@ -147,9 +153,14 @@ class A2(C.Pilot):
         wl = walker.get_location()
         ahead, _ = self._frame(et.location.x, et.location.y)
         d_nose = -ahead
-        if self.variant == "step_out" and self.stepout_t is None and 0 < d_nose and C.ttc(d_nose, speed) <= self.step_ttc:
-            walker.apply_control(carla.WalkerControl(carla.Vector3D(self.left_dir[0], self.left_dir[1], 0.0), WALK_SPEED_MPS))
-            self.stepout_t = t_sim
+        if self.variant == "step_out" and self.stepout_t is None:
+            since = t_sim - self._t0
+            reason = ("ttc" if 0 < d_nose and C.ttc(d_nose, speed) <= self.step_ttc else
+                      "halted" if since > HALT_S and speed < 0.3 else        # braked to a stop first: the step-out still plays out
+                      "deadline" if since >= STEP_DEADLINE_S else None)      # never got there in time (off the route, too slow)
+            if reason:
+                walker.apply_control(carla.WalkerControl(carla.Vector3D(self.left_dir[0], self.left_dir[1], 0.0), WALK_SPEED_MPS))
+                self.stepout_t, self.step_reason = t_sim, reason
         _, lateral = self._frame(wl.x, wl.y)
         in_ego_lane = -1.5 * self.W <= lateral <= -0.5 * self.W
         if in_ego_lane and self.enter_t is None:
@@ -176,7 +187,24 @@ class A2(C.Pilot):
         return {"warn": int(self.warn), "occluded": int(occluded), "pole_sees_walker": int(not pole_blocked),
                 "walker_lateral_m": lateral, "walker_in_ego_lane": int(in_ego_lane), "d_nose": d_nose,
                 "ttc_nose": C.ttc(d_nose, speed), "dist_ego_walker": dist, "min_dist": self.min_dist,
-                "stepout": int(self.stepout_t is not None), "stepout_t": self.stepout_t if self.stepout_t is not None else ""}
+                "stepout": int(self.stepout_t is not None), "stepout_t": self.stepout_t if self.stepout_t is not None else "",
+                "stepout_reason": self.step_reason or "",
+                "collision_walker": int(any(c.startswith("walker.") for c in self.collisions)),
+                "off_route": int(any(not c.startswith("walker.") for c in self.collisions))}
+
+    def _collision_outcome(self):
+        return "collision_walker" if any(c.startswith("walker.") for c in self.collisions) else "off_route"
+
+    def _steer(self, actor=None):
+        """Pure pursuit on the left lane: a point STEER_LOOKAHEAD_M ahead on the bus lane's centre line, one lane width over.
+        Following the straight route rather than ``wp.next`` keeps the ego out of a turn lane or a fork."""
+        t = (actor or self.ego).get_transform()
+        s, _ = self.route.project(t.location.x, t.location.y)
+        tx, ty, _, _ = self.route.at(s + STEER_LOOKAHEAD_M, self.W, 1)
+        yaw = math.radians(t.rotation.yaw)
+        dx, dy = tx - t.location.x, ty - t.location.y
+        alpha = math.atan2(-math.sin(yaw) * dx + math.cos(yaw) * dy, math.cos(yaw) * dx + math.sin(yaw) * dy)
+        return max(-1.0, min(1.0, math.atan2(2 * 2.8 * math.sin(alpha), STEER_LOOKAHEAD_M) / 0.6))
 
     def _drive(self):
         if not self.warn:
@@ -235,12 +263,15 @@ def metrics(gt, decisions, params):
     first_warn = warns[0]["t_apply_sim"] if warns else None
     step = next((r["t_sim"] for r in gt if r.get("stepout")), None)
     enter = next((r["t_sim"] for r in gt if r.get("walker_in_ego_lane")), None)
-    out = {"collision": bool(last["collision"]), "min_dist_m": last["min_dist"], "stepped_out": step is not None,
+    hit, off = bool(last.get("collision_walker")), bool(last.get("off_route"))
+    out = {"collision_walker": hit, "off_route": off, "collision": hit,      # the hazard outcome is hitting the walker; scenery is off_route
+           "min_dist_m": last["min_dist"], "stepped_out": step is not None, "stepout_reason": last.get("stepout_reason") or None,
            "first_warn_t": first_warn, "warn_after_stepout_s": (first_warn - step) if (first_warn is not None and step is not None) else None,
            "warn_lead_s": (enter - first_warn) if (first_warn is not None and enter is not None) else None,
            "warn_decisions": len(warns), "ego_final_speed": last["ego_speed"]}
     if last["variant"] == "wait":
         out["false_warn"] = bool(warns)
+    out["success"] = (not hit and not off) and (not out.get("false_warn"))
     return out
 
 

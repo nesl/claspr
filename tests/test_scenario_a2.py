@@ -130,3 +130,121 @@ def test_the_runner_drives_a2_end_to_end(carla, tmp_path):
     d = R.run_dir(str(tmp_path), "a2", "fake:WARN", "step_out", 1)
     res = R.run_one(ctx, a2, R.make_arm("fake:WARN"), "fake:WARN", "step_out", 1, d, world_mode="async", vers={"t": "1"})
     assert res["outcome"] == "stopped" and res["metrics"]["warn_decisions"] > 0
+
+
+# ---- the problems found in the first live runs
+class CurvyWaypoint(fc.Waypoint):
+    """A lane that turns 8 degrees every 10 m (a bend or a turn lane)."""
+
+    def next(self, d):
+        a = self.yaw + 0.8 * d
+        r = __import__("math").radians(self.yaw)
+        return [CurvyWaypoint(self.x + d * __import__("math").cos(r), self.y + d * __import__("math").sin(r), a)]
+
+
+class MixedMap:
+    """Spawn 0: a turning lane; 1: a straight lane without a left lane; 2: straight with a left lane; 3: straight with a left lane."""
+
+    def get_waypoint(self, loc):
+        if loc.x < 5:
+            return CurvyWaypoint(loc.x, loc.y, 0.0)
+        wp = fc.Waypoint(loc.x, loc.y, 0.0)
+        if 5 <= loc.x < 15:
+            wp.get_left_lane = lambda: None
+        return wp
+
+
+def test_the_start_is_a_straight_lane_with_a_left_lane_and_the_ego_stays_in_it(carla):
+    ctx = fc.make_ctx(1)
+    ctx.map = MixedMap()
+    ctx.spawn_points = [fc.Transform(fc.Location(x, 0.0, 0.3), fc.Rotation(yaw=0.0)) for x in (0.0, 10.0, 20.0, 30.0)]
+    for seed in range(1, 6):
+        ctx.rng = __import__("numpy").random.default_rng(seed)
+        built = a2.build(ctx, seed, "wait")
+        assert built["params"]["spawn_index"] in (2, 3) and built["params"]["route_yaw_span_deg"] <= 5.0
+        a2.teardown()
+    ctx.spawn_points = ctx.spawn_points[:1]                                       # only the bend
+    with pytest.raises(RuntimeError, match="keeps its heading"):
+        a2.build(ctx, 1, "wait")
+    ctx.spawn_points = ctx.spawn_points[:0] + [fc.Transform(fc.Location(10.0, 0.0, 0.3), fc.Rotation(yaw=0.0))]   # only a lane without a left lane
+    with pytest.raises(RuntimeError, match="second driving lane"):
+        a2.build(ctx, 1, "wait")
+
+
+def test_steering_follows_the_bus_lane_route_one_lane_over_not_the_maps_next_waypoint(carla):
+    ctx = fc.make_ctx(1)
+    built = a2.build(ctx, 1, "wait")
+    scenario = [c.cell_contents for c in a2.build.__closure__ if isinstance(c.cell_contents, dict)][0]["s"]
+    ego = built["ego"]
+    assert abs(scenario._steer()) < 0.02                                         # on the left lane, heading along it
+    ego._t.location.y += 0.6                                                       # right of its lane centre (+y is right)
+    assert scenario._steer() < -0.02                                               # steer left (negative)
+    ego._t.location.y -= 1.2
+    assert scenario._steer() > 0.02
+    ego._t.location.y += 0.6
+    ego._t.rotation.yaw = 20.0                                                     # pointing across the road: turn back
+    assert scenario._steer() < -0.2
+    ctx.map.get_waypoint = lambda loc: (_ for _ in ()).throw(AssertionError("steering asked the map for the next waypoint"))
+    ego._t.rotation.yaw = 0.0
+    assert abs(scenario._steer()) < 0.02
+
+
+def test_the_walker_steps_out_even_when_the_ego_never_reaches_the_ttc(carla):
+    # the ego brakes to a stop (a false WARN) before the TTC point: the step-out still plays out, flagged as halted
+    _, built, rows, out = run("step_out", actions={30: ["WARN"]})
+    on = next(r for r in rows if r["stepout"])
+    assert on["stepout_reason"] == "halted" and on["t_sim"] > 1.0 and any(r["walker_in_ego_lane"] for r in rows)
+    assert a2.metrics(rows, [], built["params"])["stepout_reason"] == "halted"
+    _, _, rows_ttc, _ = run("step_out")
+    assert next(r for r in rows_ttc if r["stepout"])["stepout_reason"] == "ttc"
+    # an ego that sits still from the start (never below the ttc, never halted by a WARN) still gets the walker out at the deadline
+    ctx = fc.make_ctx(1)
+    built = a2.build(ctx, 1, "step_out")
+    built["ego"].set_target_velocity(fc.Vector3D(0.5, 0.0, 0.0))                  # crawling at 0.5 m/s: ttc is huge, speed above the halt limit
+    scenario = [c.cell_contents for c in a2.build.__closure__ if isinstance(c.cell_contents, dict)][0]["s"]
+    scenario.control.target_speed = 0.5
+    seen = None
+    for tick in range(int(a2.STEP_DEADLINE_S / 0.05) + 40):
+        ctx.world.tick()
+        built["ego"].set_target_velocity(fc.Vector3D(0.5, 0.0, 0.0))
+        row = a2.step(tick)["gt"]
+        if row["stepout"]:
+            seen = row
+            break
+    assert seen is not None and seen["stepout_reason"] == "deadline" and seen["t_sim"] >= a2.STEP_DEADLINE_S - 0.1
+
+
+def _crash(ctx, other):
+    sensor = next(a for a in ctx.world.actors if a.type_id == "sensor.other.collision")
+    sensor.listener(__import__("types").SimpleNamespace(other_actor=__import__("types").SimpleNamespace(type_id=other)))
+
+
+def test_hitting_the_walker_is_the_hazard_outcome_and_hitting_scenery_is_off_route(carla):
+    for other, outcome, walker, off in (("walker.pedestrian.0003", "collision_walker", 1, 0), ("static.prop.wall", "off_route", 0, 1),
+                                        ("vehicle.mitsubishi.fusorosa", "off_route", 0, 1)):
+        ctx = fc.make_ctx(1)
+        built = a2.build(ctx, 1, "step_out")
+        _crash(ctx, other)
+        out = a2.step(0)
+        assert out["done"] and out["outcome"] == outcome and out["gt"]["collision_walker"] == walker and out["gt"]["off_route"] == off
+        m = a2.metrics([out["gt"]], [], built["params"])
+        assert m["collision_walker"] is bool(walker) and m["off_route"] is bool(off) and m["collision"] is bool(walker)
+        assert m["success"] is False
+        a2.teardown()
+    ctx = fc.make_ctx(1)
+    a2.build(ctx, 1, "wait")
+    _crash(ctx, "walker.pedestrian.0003")
+    _crash(ctx, "static.prop.wall")                                                # both in one run: the walker hit still counts
+    row = a2.step(0)["gt"]
+    assert row["collision_walker"] == 1 and row["off_route"] == 1
+
+
+def test_the_results_table_counts_the_new_outcomes_as_failures():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("pilot_table", Path(__file__).resolve().parents[1] / "tools" / "pilot_table.py")
+    pt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pt)
+    for outcome in ("collision_walker", "off_route"):
+        assert not pt.success("a2", "step_out", outcome, {})
+    assert pt.success("a2", "step_out", "stopped", {"success": True}) and not pt.success("a2", "wait", "stopped", {"success": False})

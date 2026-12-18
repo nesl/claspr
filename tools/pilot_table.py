@@ -28,7 +28,7 @@ HAZARD = {"a1": ("ambulance", "walker", "conflict"), "a2": ("step_out",), "b1": 
           "c1": ("white", "grey_left"), "c2": ("taper",)}
 CONTROL = {"a1": "control", "a2": "wait", "b1": "parallel", "b2": "wave", "b3": "prop_only"}
 STUCK = ("stuck", "timeout")
-FAILED_OUTCOMES = ("collision", "timeout", "stuck")   # a run that ended like this did not do the right thing, whatever else it logged
+FAILED_OUTCOMES = ("collision", "collision_walker", "off_route", "timeout", "stuck")   # a run that ended like this did not do the right thing, whatever else it logged
 AMB_DELAY_OK_S = 8.0
 
 

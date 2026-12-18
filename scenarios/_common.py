@@ -123,7 +123,7 @@ class Pilot:
         self._owned = []
         self.control = Control()
         self.snapshots = collections.deque(maxlen=200)   # the last GT rows: what other threads (the arm bridge) read, never live CARLA
-        self.collided = None
+        self.collided, self.collisions = None, []       # the first thing hit, and everything hit (type ids)
         self.done, self.outcome = False, None
         self._t_capture, self._t0 = 0.0, None
 
@@ -151,7 +151,7 @@ class Pilot:
         gt.update(collision=int(self.collided is not None), collision_with=self.collided or "")
         self.snapshots.append(gt)
         if not self.done and self.collided is not None:
-            self.done, self.outcome = True, "collision"
+            self.done, self.outcome = True, self._collision_outcome()
         elif not self.done and t_sim - self._t0 >= self.MAX_S:
             self.done, self.outcome = True, "timeout"
         return {"done": self.done, "outcome": self.outcome, "gt": gt}
@@ -233,7 +233,8 @@ class Pilot:
     def _collision_sensor(self):
         sensor = self.world.spawn_actor(self.ctx.bp_lib.find("sensor.other.collision"), __import__("carla").Transform(),
                                         attach_to=self.ego)
-        sensor.listen(lambda event: setattr(self, "collided", self.collided or event.other_actor.type_id))
+        sensor.listen(lambda event: (self.collisions.append(event.other_actor.type_id),
+                                     setattr(self, "collided", self.collided or event.other_actor.type_id)))
         self._owned.append(sensor)
 
     def _drive(self):
@@ -259,6 +260,10 @@ class Pilot:
         dx, dy = ahead.x - t.location.x, ahead.y - t.location.y
         alpha = math.atan2(-math.sin(yaw) * dx + math.cos(yaw) * dy, math.cos(yaw) * dx + math.sin(yaw) * dy)
         return max(-1.0, min(1.0, math.atan2(2 * 2.8 * math.sin(alpha), 8.0) / 0.6))
+
+    def _collision_outcome(self):
+        """The outcome a first collision ends the run with."""
+        return "collision"
 
     def _build(self):
         raise NotImplementedError
