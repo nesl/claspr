@@ -19,7 +19,7 @@ from scenarios.c2 import C2
 EGO_KMH = 40.0
 LAUNCH_TTC_S = (2.4, 3.2)            # the box is launched when the ego is this far (in time) from the gap; the child is in the lane 2.0-3.3 s after it
 CHILD_DELAY_S = 1.5
-BOX_SPEED_MPS = 5.0
+BOX_SPEED_MPS = 9.0
 CHILD_SPEED_MPS = 2.8
 PARKED_PER_SIDE = 3
 PARKED_LAT_M = 1.1                   # beyond the lane edge, on the right
@@ -61,7 +61,7 @@ class B3(C.Pilot):
                 van = self.spawn(VAN, self._tf(s, lat, 0.0))
                 van.set_simulate_physics(False)
         self.ball_bp = next(b for b in BALLS if any(x.id == b for x in ctx.bp_lib.filter("static.prop.*")))
-        self.spawn(self.ball_bp, self._tf(gap_s, self.lane_w / 2 + 1.2, 0.0), name="prop")
+        self.spawn(self.ball_bp, self._tf(gap_s, self.lane_w / 2 + 1.2, 0.0), name="prop").set_simulate_physics(True)   # props are static until this
         if self.variant == "prop_child":
             self.spawn(child_bp, self._tf(gap_s + 0.8, self.lane_w / 2 + 1.5, 0.0), name="child")
         self.front_camera()
