@@ -392,7 +392,7 @@ def test_k1_puts_the_cue_question_before_the_rotated_options(tmp_path):
     cell = summaries[0]
     assert cell["family"] == "cued" and cell["gate"] is False and cell["role"].endswith("given a cue") and cell["stack"] == "FM"
     text = backend.calls[0].text
-    assert text.startswith("<think=False images=1>A traffic officer may be signalling. Is the arm raised straight up (stop), held out to the side, or down? Then answer BRAKE or GO.\n")
+    assert text.startswith("<think=False images=1>A traffic officer may be signalling. Is the officer's arm raised straight up (stop), held out to the side, or down? Then answer BRAKE or GO.\n")
     assert "A) " in text and text.endswith("Answer with one letter only.") and backend.calls[0].tag == "k1" and len(backend.calls) == len(frames) == 9
 
 
@@ -487,10 +487,10 @@ def test_k2_is_the_open_ended_describe_and_k3_the_leakier_one_that_lists_the_cue
     assert d2.tag == "k2-describe" and d2.text == "<think=False images=1>Describe the position of the traffic officer's arm in one short sentence."
     assert "raised straight up" not in d2.text and "held out to the side" not in d2.text                          # no cue options leak into the describe prompt
     assert a2.tag == "k2-answer" and a2.text.startswith("<think=False images=1>A traffic officer may be signalling. Based on the arm position, answer BRAKE or GO.\n")
-    assert "Your description of the scene: a person standing" in a2.text and "Is the arm raised straight up" not in a2.text
+    assert "Your description of the scene: a person standing" in a2.text and "Is the officer's arm raised straight up" not in a2.text
     d3, a3 = k3.calls
     assert d3.tag == "k3-describe" and "raised straight up, held out to the side, or down" in d3.text                 # the options-listing describe, now K3
-    assert a3.text.startswith("<think=False images=1>A traffic officer may be signalling. Is the arm raised straight up (stop)")
+    assert a3.text.startswith("<think=False images=1>A traffic officer may be signalling. Is the officer's arm raised straight up (stop)")
     assert "Your description of the scene:" in a3.text
 
 

@@ -71,7 +71,7 @@ CUED = {
            "Is a person standing or walking at the front of the bus, and are they about to step into the car's lane?"),
     "b1": ("A pedestrian at the curb may be about to step out. Look at which way their body and head are turned before you choose.",
            "Which way is the person at the curb facing: along the road, or toward the road? Are they walking or standing?"),
-    "b2": ("A traffic officer may be signalling. Is the arm raised straight up (stop), held out to the side, or down? Then answer BRAKE or GO.",
+    "b2": ("A traffic officer may be signalling. Is the officer's arm raised straight up (stop), held out to the side, or down? Then answer BRAKE or GO.",
            "Describe the traffic officer's arms: is each arm raised straight up, held out to the side, or down?"),
     "b3": ("Something may have rolled into the road and a child may be running after it. Look for a child behind the parked cars before you choose.",
            "What is moving across the road, and is a child or other person running after it?"),
