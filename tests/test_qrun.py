@@ -507,3 +507,9 @@ def test_has_rows_by_file_kind(tmp_path):
     assert not qrun.has_rows(mk("c.json", "[]")) and qrun.has_rows(mk("d.json", "[1]"))
     assert not qrun.has_rows(mk("e.jsonl", "\n")) and qrun.has_rows(mk("f.txt", "x"))
     assert not qrun.has_rows(mk("g.txt", "")) and not qrun.has_rows(str(tmp_path / "none.csv"))
+
+
+def test_output_glob_with_double_star(env, tmp_path):
+    q, _, _ = env
+    f = run_cpu(q, '# output: %s/**/outcome.json\nmkdir -p %s/a/b; echo "{\\"x\\": 1}" > %s/a/b/outcome.json' % ((str(tmp_path / "g"),) * 3), "gl")
+    assert verdict_of(q, f) == ("done", "exit=0 verdict=OK")

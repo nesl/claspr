@@ -26,7 +26,7 @@ detached (setsid) with QRUN_LANE and CUDA_VISIBLE_DEVICES set, their output in l
 
 A job counts as done only when its exit code is 0 and it passes two checks; otherwise it goes to failed/ (its logs stay) and
 its .meta gets ``"status": "exit=0 verdict=FAILED:..."`` (a passing job gets ``exit=0 verdict=OK``):
-  * outputs: every header ``# output: PATH`` (may repeat; PATH may hold $VARS, expanded from the job's environment, and globs)
+  * outputs: every header ``# output: PATH`` (may repeat; PATH may hold $VARS, expanded from the job's environment, and globs incl. **)
     must match at least one file that has rows: non-empty and, for .csv/.jsonl/.json (a list), at least one data row beyond a
     header line (.json: a non-empty list); any other file just needs size > 0. Else ``FAILED:output-missing PATH``.
     A path with a $VAR the job's environment does not define counts as missing.
@@ -209,7 +209,7 @@ def verdict(script, log, env):
     outputs, allow = read_checks(script)
     for out in outputs:
         pattern = _expand(out, env)
-        if pattern is None or not any(has_rows(f) for f in glob.glob(pattern)):
+        if pattern is None or not any(has_rows(f) for f in glob.glob(pattern, recursive=True)):
             return "output-missing " + out
     if not allow and os.path.exists(log):
         with open(log, errors="replace") as fh:
