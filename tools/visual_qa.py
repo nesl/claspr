@@ -31,6 +31,7 @@ def signoff(manifest, status, notes, by, sheet=None, now=None):
         sheet = sorted(os.path.basename(p) for p in glob.glob(os.path.join(os.path.dirname(os.path.abspath(manifest)), "contact_*.jpg")))
     qa = {"status": status, "notes": notes, "by": by, "time": now or time.strftime("%Y-%m-%dT%H:%M:%S"), "sheet": sheet}
     if not os.path.exists(manifest):
+        os.makedirs(os.path.dirname(sidecar_path(manifest)), exist_ok=True)
         with open(sidecar_path(manifest), "w") as f:
             json.dump(qa, f, indent=1)
         return sidecar_path(manifest)

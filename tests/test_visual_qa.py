@@ -17,9 +17,9 @@ def test_signoff_writes_into_the_manifest_and_lists_the_sheets(tmp_path):
 
 
 def test_a_signoff_before_the_manifest_goes_to_the_sidecar_and_merges_later(tmp_path):
-    m = tmp_path / "manifest.json"
+    m = tmp_path / "not_yet" / "manifest.json"
     V.signoff(str(m), "notes", "n", "me", sheet=[])
-    assert not m.exists() and (tmp_path / "visual_qa.json").exists()
+    assert not m.exists() and (tmp_path / "not_yet" / "visual_qa.json").exists()
     assert V.merge_sidecar(str(m)) is False
     m.write_text(json.dumps({"frames": []}))
     assert V.merge_sidecar(str(m)) is True
