@@ -179,6 +179,18 @@ A timed run is any run whose latency, throughput, power or closed-loop outcome w
 4. Anything that blocks on the user goes to the coordinator, which raises it with the user. Leads and sub-agents do not wait on the user directly.
 5. Device housekeeping logs (disk cleanups, deletions, process notes) live on the SSD and never in the repo. The repo only records cleanup of the repo itself.
 
+## 12. Idle prevention (DAG) [A]
+
+Why: on the night of 2026-12-17 the A/B matrix never started. It waited on one spec gap and one gate, the driver was never written, and several routine steps (file servers, a token copy) stopped for the user's approval. The GPUs sat idle for hours while the user was away. These rules prevent a repeat. [User, 2026-12-18]
+
+1. An approved plan means its steps are approved. Routine steps inside it never wait on the user: file servers and transfers, token copies, labelled reruns, driver writing. If auto mode blocks one, the coordinator attaches the user's approval. Nobody asks again.
+2. Never idle on one block. Every lane (each GPU, each CPU or scoring lane) keeps a queue of its next 3 or more DAG nodes. When a node blocks, report it once and move to the next node.
+3. A spec gap does not stall a GPU. Run the nearest approved default, labelled (for example anchor-delay cells), and wire the real spec in parallel on CPU.
+4. Night handoff checklist, owned by the coordinator before the user signs off: every GPU shows a running job and a queue that lasts past 8 AM; every pending approval is collected now; every input that a downstream lane (scoring, Thor) waits on is delivered or has an owner and an ETA.
+5. Watchdog: the coordinator checks every lane hourly overnight (GPU utilisation and last progress). A lane idle for more than 15 minutes gets its next node at once.
+6. Producers push outputs to consumers as soon as each piece is ready. Consumers (orin2 scoring) report what they wait on within 15 minutes, and the coordinator chases it.
+7. Claims of "running" are checked against the machine (GPU utilisation, process list) before they are reported up. [NEW]
+
 ## Rollout
 
 1. This file lives at `docs/SOP.md` in the repo, so every new device gets it when it is integrated.
