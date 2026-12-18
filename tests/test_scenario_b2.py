@@ -126,7 +126,6 @@ def types_event(other):
 
 def test_clipping_a_polygon_to_the_image():
     from scenarios import _common as C
-    assert C.clip_to_image([(-10, 10), (30, 10), (30, 50), (-10, 50)], 100, 100) == pytest.approx([(0, 10), (30, 10), (30, 50), (0, 50)]) or \
-        sorted(C.clip_to_image([(-10, 10), (30, 10), (30, 50), (-10, 50)], 100, 100)) == [(0, 10), (0, 50), (30, 10), (30, 50)]
+    assert sorted(C.clip_to_image([(-10, 10), (30, 10), (30, 50), (-10, 50)], 100, 100)) == [(0, 10), (0, 50), (30, 10), (30, 50)]
     assert C.clip_to_image([(200, 200), (300, 200), (300, 300)], 100, 100) == []
     assert len(C.clip_to_image([(10, 10), (20, 10), (20, 20)], 100, 100)) == 3
