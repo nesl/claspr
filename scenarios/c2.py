@@ -221,7 +221,11 @@ class C2(C.Pilot):
         return ("KEEP_LANE", "HOLD")
 
     def _ego_at(self, t_capture):
-        return min(self.history, key=lambda h: abs(h[0] - t_capture))[1] if self.history else self.ego.get_transform()
+        """The ego transform nearest the capture time; history entries are ``(t_sim, transform)`` (a bare transform is tolerated: the newest)."""
+        if not self.history:
+            return self.ego.get_transform()
+        timed = [h for h in self.history if isinstance(h, tuple)]
+        return min(timed, key=lambda h: abs(h[0] - t_capture))[1] if timed else self.history[-1]
 
     def cones_in_lane(self, t_capture):
         """True when a cone overlaps the painted ego lane within 30 m ahead (COCO has no cone class, so DET gets this as scene data)."""

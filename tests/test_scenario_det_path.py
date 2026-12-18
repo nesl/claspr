@@ -1,0 +1,46 @@
+"""Each pilot's scene runs through the DET and DET+HUMAN arms (flash: every B1 det_human run raised on lane())."""
+import time
+
+import pytest
+
+from runners import fm_loop as fl
+from scenarios import b1, b3, c1, c2
+from tests import fake_carla as fc
+
+PERSON = {"cls": "person", "conf": 0.9, "box": (600.0, 400.0, 640.0, 500.0)}
+CAR = {"cls": "car", "conf": 0.9, "box": (600.0, 380.0, 700.0, 460.0)}
+
+
+def wait(arm, n, timeout=5.0):
+    out, end = [], time.monotonic() + timeout
+    while len(out) < n and time.monotonic() < end:
+        out += arm.poll(0.0)
+        time.sleep(0.01)
+    return out
+
+
+@pytest.mark.parametrize("module,variant,dets", [(b1, "step_out", [PERSON]), (b1, "parallel", [PERSON]), (b3, "prop_child", [PERSON]),
+                                                  (c1, "white", [CAR]), (c1, "grey_left", [CAR]), (c2, "taper", [CAR])])
+@pytest.mark.parametrize("arm_name", ["det", "det_human0", "det_human30"])
+def test_the_scene_resolves_and_the_arm_decides_after_some_ticks(monkeypatch, module, variant, dets, arm_name):
+    fc.install(monkeypatch)
+    ctx = fc.make_ctx(1)
+    built = module.build(ctx, 1, variant)
+    for tick in range(40):
+        ctx.world.tick()
+        module.step(tick)
+    arm = fl.make_arm(arm_name, detector=lambda frame: dets)
+    arm.reset(built, 1, variant)
+    arm.on_frame("front", ctx.world.get_snapshot().timestamp.elapsed_seconds, "frame")
+    out = wait(arm, 1)
+    arm.close()
+    assert out and not arm.error and out[0]["action"]
+
+
+def test_ego_at_tolerates_bare_transforms_and_picks_the_nearest_timed_entry():
+    a, b = fc.Transform(fc.Location(1.0, 0.0, 0.0)), fc.Transform(fc.Location(2.0, 0.0, 0.0))
+    import types
+    me = types.SimpleNamespace(history=[a, b], ego=None)
+    assert b1.B1._ego_at(me, 0.0) is b                                            # bare transforms: the newest (the old code raised here)
+    me.history = [(0.0, a), (1.0, b)]
+    assert b1.B1._ego_at(me, 0.2) is a and b3.B3._ego_at(me, 0.9) is b
