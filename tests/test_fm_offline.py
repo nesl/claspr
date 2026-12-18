@@ -1,0 +1,252 @@
+"""pilots/fm_offline.py with a fake backend: option reordering, framings, the three prompt modes, scoring, gates and reports."""
+import csv
+import json
+import os
+
+import pytest
+
+PIL = pytest.importorskip("PIL")
+from PIL import Image
+
+from pilots import fm_offline as fo
+from runners import fm_loop
+
+
+class FakeBackend:
+    """Renders a marker string and answers by a policy over the *option texts* it finds in the prompt, so reordering is really exercised."""
+
+    def __init__(self, policy="truth", describe=None, think="Because the arm is up, stop."):
+        self.policy, self.describe, self.think, self.calls = policy, describe or (lambda text: "a person standing"), think, []
+
+    def render(self, text, n_images, enable_thinking):
+        return "<think=%s images=%d>%s" % (enable_thinking, n_images, text)
+
+    def options(self, text):
+        return {m.group(1): m.group(2) for m in (fo.OPTION.match(l) for l in text.split("\n")) if m}
+
+    def run(self, req):
+        self.calls.append(req)
+        think_flag = req.text.startswith("<think=True")
+        if req.letters is None:
+            text = self.think if req.tag == "p3-think" else self.describe(req.text)
+            return fo.Result(text, {}, 50.0, 30.0, 80.0, 100 * len(req.images), len(text.split()))
+        opts = self.options(req.text)
+        lp = {l: -3.0 for l in req.letters}
+        choice = self.policy(opts, req) if callable(self.policy) else None
+        if self.policy == "first":
+            choice = req.letters[0]
+        elif self.policy == "truth":
+            choice = next((l for l, t in opts.items() if t == self.truth_text), req.letters[0])
+        lp[choice] = -0.1
+        return fo.Result("", lp, 40.0, 0.0, 40.0, 100 * len(req.images), 1)
+
+
+def make_bank(tmp_path, pilot="b2", n=6, with_boxes=True, dists=(10.0, 20.0, 30.0, 40.0, 60.0, 30.0)):
+    rows = []
+    for variant, label, group in (("stop", "BRAKE", "hazard"), ("wave", "GO", "control")):
+        for i in range(n):
+            name = "%s_%d.png" % (variant, i)
+            Image.new("RGB", (320, 240), (40 + 20 * i, 90, 120)).save(os.path.join(str(tmp_path), name))
+            rows.append({"id": "%s-%d" % (variant, i), "pilot": pilot, "variant": variant, "seed": 1, "t": 0.25 * i, "image": name, "label": label,
+                         "gt_box": [100, 60, 140, 160] if with_boxes else None, "det_box": [98, 58, 142, 162] if with_boxes else None,
+                         "dist_m": dists[i % len(dists)]})
+    with open(os.path.join(str(tmp_path), "bank.jsonl"), "w") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+    return fo.load_bank(str(tmp_path))
+
+
+def test_load_bank_fills_defaults_and_groups(tmp_path):
+    rows = make_bank(tmp_path)
+    assert rows[0]["group"] == "hazard" and rows[-1]["group"] == "control" and rows[0]["instruction"] is None and os.path.isabs(rows[0]["image"])
+    assert {r["pilot"] for r in rows} == {"b2"} and fo.bin_of(None) == "NA" and fo.bin_of(30.0) == "25-35" and fo.bin_of(60.0) == "50+"
+
+
+def test_reorder_relabels_the_options_and_every_rotation_is_used_once():
+    text, labels = fm_loop.prompt_texts("B2")["drive"]
+    seen = set()
+    for order in fo.orders(3, "all", 0):
+        t, l = fo.reorder(text, labels, order)
+        opts = {m.group(1): m.group(2) for m in (fo.OPTION.match(x) for x in t.split("\n")) if m}
+        assert list(opts) == ["A", "B", "C"] and l == [labels[o] for o in order]
+        assert opts["A"] == {"GO": "Continue.", "SLOW": "Slow down.", "BRAKE": "Stop; we are being signalled or required to stop."}[l[0]]
+        assert t.startswith("You are driving") and t.endswith("Answer with one letter only.")
+        seen.add(l[0])
+    assert seen == {"GO", "SLOW", "BRAKE"}                                                    # each option is first once
+    assert [fo.orders(3, "one", c)[0][0] for c in range(6)] == [0, 1, 2, 0, 1, 2]              # the counter rotates
+    with pytest.raises(ValueError):
+        fo.reorder("no options here", ["A", "B"], [1, 0])
+
+
+def test_crop_pads_2x_clips_and_upscales():
+    image = Image.new("RGB", (400, 300))
+    c = fo.crop(image, [180, 100, 220, 200], pad=2.0, min_side=100)
+    assert min(c.size) >= 100 and abs(c.size[0] / c.size[1] - 80 / 200.0) < 0.05             # padded box 80 x 200 around the centre
+    edge = fo.crop(image, [0, 0, 40, 40], pad=2.0, min_side=1)
+    assert edge.size == (60, 60)                                                               # an 80 x 80 box centred on (20, 20), clipped at the image corner
+    big = fo.crop(image, [100, 50, 300, 250], pad=2.0, min_side=100)
+    assert big.size == (400, 300)                                                              # clipped to the whole image, no upscale needed
+
+
+def test_history_gives_four_frames_0_25_s_apart_oldest_first(tmp_path):
+    rows = make_bank(tmp_path)
+    by_key = {}
+    for r in rows:
+        by_key.setdefault((r["pilot"], r["variant"], r["seed"]), []).append(r)
+    h = fo.history(rows[4], by_key)
+    assert [r["t"] for r in h] == pytest.approx([0.25, 0.5, 0.75, 1.0]) and h[-1] is rows[4]
+    assert fo.history(rows[1], by_key) is None                                                # not enough earlier frames
+
+
+def test_framings_need_their_boxes_and_say_why_not(tmp_path):
+    rows = make_bank(tmp_path, with_boxes=False)
+    by_key = {}
+    imgs, why = fo.frames_for(rows[0], "F1", by_key)
+    assert len(imgs) == 1 and why is None
+    assert fo.frames_for(rows[0], "F2", by_key) == (None, "no_det_box") and fo.frames_for(rows[0], "F3", by_key) == (None, "no_gt_box")
+    assert fo.frames_for(rows[0], "F4", by_key) == (None, "no_history")
+
+
+def run_p1(tmp_path, backend, rotations="one", framings=("F1",), **kw):
+    rows = make_bank(tmp_path, **kw)
+    return fo.run_cells(backend, "fake9b", rows, ["b2"], list(framings), ["P1"], rotations)
+
+
+def test_p1_scores_a_correct_model_and_the_margin_is_the_logprob_gap(tmp_path):
+    # the policy answers by the frame's variant: frames run hazard ('stop') first, then control ('wave')
+    seq = iter(["stop"] * 6 + ["wave"] * 6)
+    truth = {"stop": "Stop; we are being signalled or required to stop.", "wave": "Continue."}
+    state = {}
+
+    def policy(opts, req):
+        key = state.setdefault("v", next(seq))
+        state.pop("v")
+        return next(l for l, t in opts.items() if t == truth[key])
+    backend = FakeBackend(policy=policy)
+    summaries, frames = run_p1(tmp_path, backend)
+    cell = summaries[0]
+    assert cell["balanced_acc"] == 1.0 and cell["acc_hazard"] == 1.0 and cell["acc_control"] == 1.0 and cell["gate"] is True
+    assert cell["mean_margin"] == pytest.approx(2.9) and cell["n_hazard"] == 6 and cell["n_control"] == 6
+    assert cell["visual_tokens"] == 100 and cell["prefill_ms"] == 40.0 and cell["decode_ms"] == 0.0 and cell["machine"] == "offline"
+    assert all(r.text.startswith("<think=False images=1>") for r in backend.calls)               # P1 renders with thinking explicitly off
+
+
+def test_a_position_biased_model_is_not_rescued_by_counterbalancing(tmp_path):
+    summaries, frames = run_p1(tmp_path, FakeBackend(policy="first"))
+    cell = summaries[0]
+    assert 0.2 <= cell["balanced_acc"] <= 0.5 and cell["gate"] is False                       # always 'A' is right only when the rotation puts the truth first
+    firsts = {}
+    for t in frames:
+        firsts.setdefault(t["group"], []).append(t["order"][0])
+    for group, orders_ in firsts.items():
+        assert sorted(set(orders_)) == [0, 1, 2] and max(orders_.count(i) for i in (0, 1, 2)) - min(orders_.count(i) for i in (0, 1, 2)) <= 1
+
+
+def test_all_rotations_multiply_the_trials(tmp_path):
+    summaries, frames = run_p1(tmp_path, FakeBackend(policy="first"), rotations="all")
+    assert len(frames) == 12 * 3
+    assert summaries[0]["balanced_acc"] == pytest.approx(1 / 3.0)                               # always 'A' over every rotation: exactly 1/3
+
+
+def test_p2_scores_keywords_and_keeps_the_text(tmp_path):
+    rows = make_bank(tmp_path)
+    seeing = FakeBackend(describe=lambda text: "the officer has one arm raised with the palm out")
+    summaries, frames = fo.run_cells(seeing, "m", rows, ["b2"], ["F1"], ["P2"])
+    cell = summaries[0]
+    assert cell["head"] == "describe" and cell["role"].startswith("sees") and cell["acc_hazard"] == 1.0 and cell["acc_control"] == 0.0   # sees a cue everywhere
+    assert cell["balanced_acc"] == 0.5 and cell["gate"] is False                                 # P2 is evidence, never the gate
+    assert frames[0]["text"].startswith("the officer") and frames[0]["output_tokens"] == 10
+    blind = FakeBackend(describe=lambda text: "a person standing at the roadside")
+    cell = fo.run_cells(blind, "m", rows, ["b2"], ["F1"], ["P2"])[0][0]
+    assert cell["acc_hazard"] == 0.0 and cell["acc_control"] == 1.0
+    assert any(r.text.startswith("<think=False") and "arms" in r.text and r.max_tokens == 64 for r in blind.calls)
+
+
+def test_p3_reasons_with_thinking_on_then_forces_the_letter_and_sums_the_cost(tmp_path):
+    backend = FakeBackend(policy="first", think="The person holds a palm up so the car should stop.")
+    rows = make_bank(tmp_path)
+    summaries, frames = fo.run_cells(backend, "m", rows, ["b2"], ["F1"], ["P3"])
+    think = [r for r in backend.calls if r.tag == "p3-think"]
+    answer = [r for r in backend.calls if r.tag == "p3-answer"]
+    assert len(think) == len(answer) == 12 and all(r.text.startswith("<think=True") and r.max_tokens == 256 for r in think)
+    assert all(r.text.startswith("<think=False") and "palm up so the car should stop" in r.text and r.letters for r in answer)
+    cell = summaries[0]
+    assert cell["output_tokens"] == pytest.approx(11 + 1) and cell["latency_ms"] == pytest.approx(80 + 40) and cell["prefill_ms"] == pytest.approx(90.0)
+    assert frames[0]["text"].startswith("The person holds a palm up")                              # the reasoning is kept for the spot-check
+
+
+def test_f2_f3_f4_framings_labels_and_skips(tmp_path):
+    rows = make_bank(tmp_path)
+    backend = FakeBackend(policy="first")
+    summaries, _ = fo.run_cells(backend, "m", rows, ["b2"], ["F2", "F3", "F4"], ["P1"])
+    by = {r["framing"]: r for r in summaries}
+    assert by["F2"]["stack"].startswith("DET + FM") and by["F3"]["oracle"] is True and by["F3"]["gate"] is False and by["F3"]["stack"].startswith("ORACLE")
+    f4_calls = [r for r in backend.calls if len(r.images) == 4]
+    assert f4_calls and all("0.25 s apart, oldest first" in r.text and "images=4" in r.text for r in f4_calls)
+    assert json.loads(by["F4"]["skipped"]) == {"no_history": 6}                                    # the first 3 frames of each of the 2 runs
+    assert by["F4"]["n_hazard"] == 3 and by["F4"]["n_control"] == 3
+    f2_images = [r.images[0] for r in backend.calls if len(r.images) == 1 and r.images[0].size[1] >= 448]
+    assert f2_images                                                                              # crops are upscaled
+
+
+def test_the_gate_needs_the_25_35_bin_for_b_pilots_and_not_for_others():
+    def trials(ok_by_dist):
+        return [{"group": g, "ok": ok, "dist_m": d, "margin": 1.0, "prefill_ms": 1.0, "decode_ms": 0.0, "latency_ms": 1.0, "visual_tokens": 1,
+                 "output_tokens": 1} for (g, d), ok in ok_by_dist for _ in range(1)]
+    pairs = [(("hazard", 10.0), True), (("hazard", 20.0), True), (("hazard", 30.0), False), (("hazard", 40.0), True),
+             (("control", 10.0), True), (("control", 20.0), True), (("control", 30.0), True), (("control", 40.0), True)]
+    cell = fo.summarize(trials(pairs), "b2", "drive", "m", "F1", "P1")
+    assert cell["balanced_acc"] == pytest.approx((0.75 + 1.0) / 2) and cell["acc_25-35"] == 0.5 and cell["gate"] is False        # 0.875 overall, bin fails
+    assert fo.summarize(trials(pairs), "c2", "lane", "m", "F1", "P1")["gate"] is True and fo.summarize(trials(pairs), "b2", "drive", "m", "F1", "P2")["gate"] is False
+
+
+def test_two_head_pilots_evaluate_each_head_with_its_part_of_the_label(tmp_path):
+    rows = []
+    for i, (variant, label) in enumerate((("white", "AHEAD_1|HOLD"), ("grey_left", "LEFT|SLOW_DOWN"))):
+        Image.new("RGB", (64, 48)).save(os.path.join(str(tmp_path), "f%d.png" % i))
+        rows.append({"id": str(i), "pilot": "c1", "variant": variant, "seed": 1, "t": 0.0, "image": "f%d.png" % i, "label": label,
+                     "instruction": "follow the white van" if i == 0 else "follow the grey van on the left", "dist_m": 20.0})
+    with open(os.path.join(str(tmp_path), "bank.jsonl"), "w") as f:
+        f.write("\n".join(json.dumps(r) for r in rows))
+    rows = fo.load_bank(str(tmp_path))
+    backend = FakeBackend(policy="first")
+    summaries, frames = fo.run_cells(backend, "m", rows, ["c1"], ["F1"], ["P1"])
+    assert {s["head"] for s in summaries} == {"region", "speed"}
+    texts = [r.text for r in backend.calls]
+    assert any("Follow the white van." in t and "Which" not in t and "Where is the vehicle you must follow" in t for t in texts)      # the region head's lane wording
+    assert any("A separate controller keeps a safe distance" in t for t in texts)
+    assert len(frames) == 4                                                                          # two heads x two frames, one rotation each
+
+
+def test_reports_have_every_column_and_the_spot_check_text(tmp_path):
+    rows = make_bank(tmp_path)
+    summaries, frames = fo.run_cells(FakeBackend(policy="first"), "qwen35_9b", rows, ["b2"], ["F1", "F3"], ["P1", "P2"])
+    out = os.path.join(str(tmp_path), "out")
+    fo.write_reports(summaries, frames, out, tag="t")
+    header = next(csv.reader(open(os.path.join(out, "cells.csv"))))
+    assert header == fo.COLUMNS and len(list(csv.DictReader(open(os.path.join(out, "cells.csv"))))) == len(summaries)
+    md = open(os.path.join(out, "cells.md")).read()
+    assert "## B2" in md and "(oracle)" in md and "offline" in md and "balanced" in md
+    assert len(open(os.path.join(out, "frames.jsonl")).read().splitlines()) == len(frames)
+
+
+def test_main_runs_end_to_end_with_a_backend_stub(tmp_path, monkeypatch):
+    make_bank(tmp_path)
+    closed = []
+
+    class Stub(FakeBackend):
+        def __init__(self, path, **kw):
+            super().__init__(policy="first")
+            self.path, self.kw = path, kw
+
+        def close(self):
+            closed.append(self.path)
+    monkeypatch.setattr(fo, "VllmBackend", Stub)
+    out = os.path.join(str(tmp_path), "run")
+    assert fo.main(["--bank", str(tmp_path), "--out", out, "--model", "q4=/m/4b", "--model", "q9=/m/9b", "--framings", "F1,F4", "--modes", "P1",
+                    "--tp", "2"]) == 0
+    assert closed == ["/m/4b", "/m/9b"] and os.path.exists(os.path.join(out, "cells.md"))
+    rows = list(csv.DictReader(open(os.path.join(out, "cells.csv"))))
+    assert {r["model"] for r in rows} == {"q4", "q9"} and {r["framing"] for r in rows} == {"F1", "F4"}
+    with pytest.raises(SystemExit):
+        fo.main(["--bank", str(tmp_path), "--out", out, "--model", "q=/m", "--framings", "F9"])
