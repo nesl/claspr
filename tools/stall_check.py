@@ -47,12 +47,19 @@ def last_activity(now, changed, logs, paths):
     return min(now, max([0.0, newest_mtime(paths)] + list(changed) + mtimes))
 
 
-def stalled_lanes(now, activity, pending, running, stall_s=STALL_S):
+def stall_seconds():
+    """The stall window: $QRUN_STALL_S (0 or less switches the check off), else 15 min."""
+    value = os.environ.get("QRUN_STALL_S")
+    return float(value) if value else STALL_S
+
+
+def stalled_lanes(now, activity, pending, running, stall_s=None):
     """``(lanes to name, lanes to start)``: both empty unless work is pending and ``activity`` is ``stall_s`` old.
 
     ``pending`` and ``running`` are the sets of lanes with a pending / running job. Lanes to start: pending and nothing running.
     """
-    if not pending or now - activity < stall_s:
+    stall_s = stall_seconds() if stall_s is None else stall_s
+    if not pending or stall_s <= 0 or now - activity < stall_s:
         return [], []
     return sorted(pending), sorted(pending - running)
 
