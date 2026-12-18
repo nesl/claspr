@@ -435,10 +435,10 @@ ABLATION_RUNGS = {
 
 def make_backend(name, **kw):
     n = name.lower()
-    if n in ("simlingo", "epona", "alpamayo15"):
+    if n in ("simlingo", "epona", "alpamayo15", "fastworld"):
         from runners.fm import backends_vla
         return {"simlingo": backends_vla.SimLingoBackend, "epona": backends_vla.EponaBackend,
-                "alpamayo15": backends_vla.AlpamayoBackend}[n]()
+                "alpamayo15": backends_vla.AlpamayoBackend, "fastworld": backends_vla.FastWorldBackend}[n]()
     if n.startswith("rfdetr_"):
         return RfdetrBackend(strip_suffix(n[7:], "_trt"), engine=n.endswith("_trt"))
     if n.endswith("_pt16"):

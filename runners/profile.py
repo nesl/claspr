@@ -75,7 +75,8 @@ if __name__ == "__main__":
     mine = os.getpid()
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=os.path.dirname(__file__)).stdout.strip()
     pids, *_ = gpu_state()
-    assert pids <= {mine}, "foreign process on the A6000: %s" % sorted(pids - {mine})
+    if not pids <= {mine}:   # not an assert: FastWorld runs under `python -O`, which strips asserts
+        raise RuntimeError("foreign process on the A6000: %s" % sorted(pids - {mine}))
     bes = [make_backend(m).load() for m in a.models]
     for be in bes:
         for f in (frames * a.warmup)[:a.warmup]:

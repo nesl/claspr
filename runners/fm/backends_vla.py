@@ -54,6 +54,37 @@ class EponaBackend(Backend):
         return [], {"preprocess_ms": t.get("preprocess", 0.0), "model_ms": t["total"] - t.get("preprocess", 0.0), "postprocess_ms": 0.0}
 
 
+class FastWorldBackend(Backend):
+    """FastWorld (NAVSIM v1 checkpoint): the frame shown by all four cameras, straight driving at 10 m/s. Run under
+    ``python -O`` (see runners/wam/fastworld_plan.py). With ``out_dir`` (or FASTWORLD_OUT) every call's trajectory and
+    proposal scores are saved as ``traj_NNNNN.npy`` / ``scores_NNNNN.npy`` for the accuracy comparison."""
+    name = "fastworld"
+
+    def __init__(self, out_dir=None, device="cuda"):
+        self.out_dir, self.device = out_dir or os.environ.get("FASTWORLD_OUT"), device
+        self.calls = 0
+
+    def load(self):
+        from runners.wam.fastworld_plan import FastWorldRunner
+        self.runner = FastWorldRunner(device=self.device)
+        self.artifact = self.runner.checkpoint
+        from runners.fm.backends import sha256_file
+        self.artifact_sha256 = sha256_file(self.artifact)
+        if self.out_dir:
+            os.makedirs(self.out_dir, exist_ok=True)
+        return self
+
+    def detect(self, frame):
+        from runners.wam.fastworld_plan import synthetic_agent_input
+        r = self.runner.plan(synthetic_agent_input(frame))
+        if self.out_dir:
+            np.save(os.path.join(self.out_dir, "traj_%05d.npy" % self.calls), r.traj)
+            np.save(os.path.join(self.out_dir, "scores_%05d.npy" % self.calls), r.scores)
+        self.calls += 1
+        t = r.timings_ms
+        return [], {"preprocess_ms": t["preprocess"], "model_ms": t["model"], "postprocess_ms": t["postprocess"]}
+
+
 class AlpamayoBackend(Backend):
     """Alpamayo 1.5 (BF16, SDPA attention): the front-camera frame x4, static ego history, one trajectory sample.
     prefill_ms is not split out; total includes the chain-of-causation text generation (max 256 tokens)."""
