@@ -22,6 +22,7 @@ the scenarios answer them from recorded state) has reset(built, seed, variant), 
 import argparse
 import csv
 import importlib
+import inspect
 import json
 import os
 import platform
@@ -123,6 +124,14 @@ def clean_world(world):
     world.tick()
 
 
+def compute_metrics(module, gt, decisions, params):
+    """The module's ``metrics``: ``(gt, decisions, params)`` (B2) or ``(rows)`` (B1, B3, C1, C2), by its arity."""
+    if not hasattr(module, "metrics"):
+        return {}
+    arity = len(inspect.signature(module.metrics).parameters)
+    return module.metrics(gt, decisions, params) if arity >= 3 else module.metrics(gt)
+
+
 def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", save_frames=False, vers=None, argv=None,
             world_mode="async", max_wall_s=300.0):
     """One run on a prepared ctx; returns the outcome dict. ``ctx.world`` is already in ``world_mode`` (see main).
@@ -189,7 +198,7 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
             if world_mode == "sync" and pace == "realtime":
                 time.sleep(max(0.0, DT - (time.monotonic() - t0)))
         outcome = outcome or "timeout"
-        metrics = module.metrics(gt, decisions, built["params"]) if hasattr(module, "metrics") else {}
+        metrics = compute_metrics(module, gt, decisions, built["params"])
     finally:
         for sensor in listening:
             try:
