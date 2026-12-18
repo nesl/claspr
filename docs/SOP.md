@@ -191,6 +191,9 @@ Why: on the night of 2026-12-17 the A/B matrix never started. It waited on one s
 6. Producers push outputs to consumers as soon as each piece is ready. Consumers (orin2 scoring) report what they wait on within 15 minutes, and the coordinator chases it.
 7. Claims of "running" are checked against the machine (GPU utilisation, process list) before they are reported up. [NEW]
 
+8. Lock hygiene. A job started inside an `orinlock` or `flock` hold must not leave children running past the hold. Long-lived servers start outside the lock, or with the lock fd closed (`3<&-`). Before releasing a hold, run `fuser /tmp/claspr_orin.lock` and confirm no daemon holds it. [orin3]
+9. A lead chains its whole remaining DAG when it queues. The next layer starts as soon as the previous one drains, and untimed prep runs in parallel with timed work. A queue that drains with items still left is a defect the lead must report. [orin3]
+
 ## Rollout
 
 1. This file lives at `docs/SOP.md` in the repo, so every new device gets it when it is integrated.
