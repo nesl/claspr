@@ -6,7 +6,19 @@ Run under runners/gpulock.sh; a failed build is retried up to 3 times, then repo
 import os
 import sys
 
-from runners.fm.backends import MODELS_DIR, make_backend
+from runners.fm.backends import MODELS_DIR, SB_CLASSES, YoloWorldBackend, make_backend
+
+
+def open_for_export(be, path):
+    """The checkpoint at ``path`` opened the way ``be`` opens its own: YOLO-World with the SB vocabulary baked in."""
+    if isinstance(be, YoloWorldBackend):
+        from ultralytics import YOLOWorld
+        model = YOLOWorld(path)
+        model.set_classes(SB_CLASSES)
+        return model
+    from ultralytics import YOLO
+    return YOLO(path)
+
 
 if __name__ == "__main__":
     # --fp32: FP32 engine of a plain detector, MODELS/fp32; --rect: static 480x640 (the rectangular letterbox PyTorch uses for
@@ -18,12 +30,11 @@ if __name__ == "__main__":
             try:
                 be = make_backend(name).load()
                 if folder:
-                    from ultralytics import YOLO
                     link = os.path.join(MODELS_DIR, folder, be.stem + ".pt")
                     os.makedirs(os.path.dirname(link), exist_ok=True)
                     if not os.path.exists(link):
-                        os.symlink(os.path.join(MODELS_DIR, be.stem + ".pt"), link)
-                    YOLO(link).export(format="engine", half=not fp32, imgsz=[480, 640] if rect else 640, device=0, batch=1)
+                        os.symlink(os.path.abspath(be.artifact), link)   # the checkpoint the backend loaded, wherever it was found
+                    open_for_export(be, link).export(format="engine", half=not fp32, imgsz=[480, 640] if rect else 640, device=0, batch=1)
                 elif hasattr(be, "export_engine"):
                     be.export_engine()
                 else:

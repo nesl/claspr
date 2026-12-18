@@ -110,7 +110,7 @@ class UltralyticsBackend(Backend):
 
 class YoloWorldBackend(UltralyticsBackend):
     def __init__(self, name="yolov8x-worldv2"):
-        self.name = name
+        self.name = self.stem = name
 
     def load(self):
         from ultralytics import YOLOWorld

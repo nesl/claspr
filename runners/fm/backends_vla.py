@@ -15,6 +15,29 @@ from runners.paths import ROOT
 THIRD = os.environ.get("CLASPR_THIRD_PARTY", os.path.join(ROOT, "third_party"))
 
 
+class OutputSaver:
+    """Saves each call's outputs as ``<key>_NNNNN.npy`` (NNNNN = the call number) under ``out_dir`` or ``$<env>``.
+
+    The accuracy comparison reads these files, ``traj_NNNNN.npy`` first. Without a directory it saves nothing.
+    """
+
+    def __init__(self, env, out_dir=None):
+        self.dir, self.calls = out_dir or os.environ.get(env), 0
+        if self.dir:
+            os.makedirs(self.dir, exist_ok=True)
+
+    def save(self, **arrays):
+        if self.dir:
+            for key, value in arrays.items():
+                np.save(os.path.join(self.dir, "%s_%05d.npy" % (key, self.calls)), np.asarray(value))
+        self.calls += 1
+
+
+def _array(x):
+    """A torch tensor or array-like as a float numpy array."""
+    return x.float().cpu().numpy() if hasattr(x, "cpu") else np.asarray(x, dtype=np.float32)
+
+
 def _timing(t0, t1, t2):
     return {"preprocess_ms": (t1 - t0) * 1000, "model_ms": (t2 - t1) * 1000, "postprocess_ms": 0.0}
 
@@ -22,6 +45,9 @@ def _timing(t0, t1, t2):
 class SimLingoBackend(Backend):
     """SimLingo: one 1024x512 camera frame, speed 10 m/s, two route targets 30 m and 40 m ahead."""
     name = "simlingo"
+
+    def __init__(self, out_dir=None):
+        self.saver = OutputSaver("SIMLINGO_OUT", out_dir)
 
     def load(self):
         from runners.simlingo.server import Predictor
@@ -31,12 +57,16 @@ class SimLingoBackend(Backend):
     def detect(self, frame):
         import cv2
         r = self.pred.predict(cv2.resize(frame, (1024, 512)), 10.0, [[30.0, 0.0], [40.0, 0.0]])
+        self.saver.save(traj=r["speed_wps"], route=r["route"])   # traj: the 20 speed-conditioned waypoints; route: the 20-point path
         return [], {"preprocess_ms": r["prep_ms"], "model_ms": r["model_ms"], "postprocess_ms": 0.0}
 
 
 class EponaBackend(Backend):
     """Epona planning (no video generation): a sliding window of the last 10 frames, zero relative motion."""
     name = "epona"
+
+    def __init__(self, out_dir=None):
+        self.saver = OutputSaver("EPONA_OUT", out_dir)
 
     def load(self):
         from runners.wam.epona_plan import COND_FRAMES, EponaPlanner
@@ -50,8 +80,17 @@ class EponaBackend(Backend):
             self.window.append(frame)
         self.window.append(frame)
         r = self.planner.plan(list(self.window), np.zeros((COND_FRAMES, 2), np.float32), np.zeros((COND_FRAMES, 1), np.float32))
+        self.saver.save(traj=r.traj, times=r.times_s)
         t = r.timings_ms
         return [], {"preprocess_ms": t.get("preprocess", 0.0), "model_ms": t["total"] - t.get("preprocess", 0.0), "postprocess_ms": 0.0}
+
+
+def alpamayo_arrays(out):
+    """The trajectory of Alpamayo's rollout result as ``{traj, rot}``: its first two entries (predicted xyz and rotations)
+    when it is a tuple, else the result itself as ``traj``. The generated text in the extras is not saved."""
+    if isinstance(out, (tuple, list)):
+        return {k: _array(v) for k, v in zip(("traj", "rot"), out[:2]) if v is not None}
+    return {"traj": _array(out)}
 
 
 class FastWorldBackend(Backend):
@@ -61,8 +100,7 @@ class FastWorldBackend(Backend):
     name = "fastworld"
 
     def __init__(self, out_dir=None, device="cuda"):
-        self.out_dir, self.device = out_dir or os.environ.get("FASTWORLD_OUT"), device
-        self.calls = 0
+        self.saver, self.device = OutputSaver("FASTWORLD_OUT", out_dir), device
 
     def load(self):
         from runners.wam.fastworld_plan import FastWorldRunner
@@ -70,17 +108,12 @@ class FastWorldBackend(Backend):
         self.artifact = self.runner.checkpoint
         from runners.fm.backends import sha256_file
         self.artifact_sha256 = sha256_file(self.artifact)
-        if self.out_dir:
-            os.makedirs(self.out_dir, exist_ok=True)
         return self
 
     def detect(self, frame):
         from runners.wam.fastworld_plan import synthetic_agent_input
         r = self.runner.plan(synthetic_agent_input(frame))
-        if self.out_dir:
-            np.save(os.path.join(self.out_dir, "traj_%05d.npy" % self.calls), r.traj)
-            np.save(os.path.join(self.out_dir, "scores_%05d.npy" % self.calls), r.scores)
-        self.calls += 1
+        self.saver.save(traj=r.traj, scores=r.scores)
         t = r.timings_ms
         return [], {"preprocess_ms": t["preprocess"], "model_ms": t["model"], "postprocess_ms": t["postprocess"]}
 
@@ -89,6 +122,9 @@ class AlpamayoBackend(Backend):
     """Alpamayo 1.5 (BF16, SDPA attention): the front-camera frame x4, static ego history, one trajectory sample.
     prefill_ms is not split out; total includes the chain-of-causation text generation (max 256 tokens)."""
     name = "alpamayo15"
+
+    def __init__(self, out_dir=None):
+        self.saver = OutputSaver("ALPAMAYO_OUT", out_dir)
 
     def load(self):
         import sys
@@ -115,7 +151,9 @@ class AlpamayoBackend(Backend):
         data = helper.to_device({"tokenized_data": inputs, "ego_history_xyz": torch.zeros(1, 1, 16, 3), "ego_history_rot": rot}, "cuda")
         _sync(); t1 = time.perf_counter()
         with torch.autocast("cuda", dtype=torch.bfloat16):
-            self.model.sample_trajectories_from_data_with_vlm_rollout(data=data, top_p=0.98, temperature=0.6, num_traj_samples=1,
-                                                                      max_generation_length=256)
+            out = self.model.sample_trajectories_from_data_with_vlm_rollout(data=data, top_p=0.98, temperature=0.6, num_traj_samples=1,
+                                                                            max_generation_length=256)
         _sync()
-        return [], _timing(t0, t1, time.perf_counter())
+        t2 = time.perf_counter()
+        self.saver.save(**alpamayo_arrays(out))
+        return [], _timing(t0, t1, t2)
