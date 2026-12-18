@@ -199,6 +199,9 @@ def test_a_blocked_officer_spot_is_nudged_sideways_and_the_final_pose_is_recorde
     p = built["params"]
     assert abs(p["officer_nudge_m"]) >= 0.5 and p["officer_spawn_attempts"] > 1
     assert abs(p["officer_pose"]["y"] - spot["y"]) == pytest.approx(abs(p["officer_nudge_m"]))
+    shared = p["spawn_poses"]["officer"]                                 # the one nudge owner is Pilot.spawn; B2's params are read from it
+    assert abs(shared["nudge_right_m"]) == pytest.approx(abs(p["officer_nudge_m"])) and shared["attempts"] == p["officer_spawn_attempts"]
+    assert not hasattr(b2, "NUDGE_STEP_M") and not hasattr(b2.B2, "_spawn_officer")
     assert p["officer_pose"]["x"] == pytest.approx(spot["x"]) and p["officer_m"] == clean["params"]["officer_m"]   # along the lane: unchanged
     got = built["actors"]["officer"].get_transform().location
     assert (got.x, got.y) == (p["officer_pose"]["x"], p["officer_pose"]["y"])
@@ -208,5 +211,5 @@ def test_a_blocked_officer_spot_is_nudged_sideways_and_the_final_pose_is_recorde
 def test_an_officer_that_cannot_be_spawned_anywhere_near_fails_loudly(carla):
     ctx = fc.make_ctx(3)
     _block(ctx, 2.5, 50.0)
-    with pytest.raises(RuntimeError, match="could not be spawned"):
+    with pytest.raises(RuntimeError, match="could not spawn"):
         b2.build(ctx, 3, "stop")

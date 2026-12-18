@@ -180,7 +180,7 @@ class Pilot:
 
         When the spot is taken (walkers and vans do fail on a curb or a prop) retry sideways, keeping the along-lane distance, up to
         ``NUDGE_MAX_M`` either side in ``NUDGE_STEP_M`` steps, each at the given height and then 0.4 m higher; the pose that took is
-        recorded in ``params['spawn_poses']`` and nothing fitting raises with every attempt listed."""
+        recorded in ``params['spawn_poses'][name]`` (x, y, z, yaw, nudge_right_m along the transform's own right, lift_m, attempts) and nothing fitting raises with every attempt listed."""
         import carla
 
         bp = self.ctx.bp_lib.find(blueprint) if isinstance(blueprint, str) else blueprint
@@ -200,7 +200,7 @@ class Pilot:
                 if actor is not None:
                     key = name or "%s#%d" % (bp.id, len(self._owned))
                     self.params.setdefault("spawn_poses", {})[key] = {
-                        "bp": bp.id, "x": loc.x, "y": loc.y, "z": loc.z, "yaw": t.rotation.yaw, "nudge_right_m": side, "lift_m": lift}
+                        "bp": bp.id, "x": loc.x, "y": loc.y, "z": loc.z, "yaw": t.rotation.yaw, "nudge_right_m": side, "lift_m": lift, "attempts": len(tried)}
                     if name:
                         self.actors[name] = actor
                     else:

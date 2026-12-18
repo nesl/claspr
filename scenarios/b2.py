@@ -23,7 +23,6 @@ BLEND_S = 0.5                        # the arm takes this long to come up
 WAVE_HZ = 1.5
 CAM = {"x": 1.5, "z": 1.6, "f": 640.0, "w": 1280, "h": 720}   # the ego's front camera: fov 90 at 1280x720
 LANE_SAMPLES_M = [3.0 * k for k in range(1, 21)]
-NUDGE_STEP_M, NUDGE_MAX_M = 0.3, 2.1   # a blocked officer spot: sideways moves tried, and how far
 NO_GROUND_M = 1.0e6                  # stop_line_dist_m for a box with no ground point (its foot is above the horizon)
 # bone -> (pitch, yaw, roll) in degrees; right arm up and out, forearm straight, palm forward. UNTUNED.
 POSE_STOP = {"crl_arm__R": (0.0, 0.0, -85.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}   # arm raised straight up: checked by eye on CARLA 0.9.15
@@ -66,7 +65,9 @@ class B2(C.Pilot):
         side = spot.lane_width / 2 + lateral
         loc = carla.Location(spot.transform.location.x + rx * side, spot.transform.location.y + ry * side, spot.transform.location.z + 0.1)
         self.spawn_ego(start, C.kmh(EGO_KMH))
-        loc, nudge, attempts = self._spawn_officer(officer_bp, loc, yaw, (rx, ry))
+        self.spawn(officer_bp, carla.Transform(loc, carla.Rotation(yaw=yaw + 180.0)), name="officer")     # a blocked spot is nudged by Pilot.spawn
+        pose = self.params["spawn_poses"]["officer"]
+        loc, nudge, attempts = carla.Location(pose["x"], pose["y"], pose["z"]), abs(pose["nudge_right_m"]), pose["attempts"]
         self.front_camera()
         stop_wp = wp.next(d_line)[0]
         self.line_loc = stop_wp.transform.location
@@ -81,26 +82,6 @@ class B2(C.Pilot):
                            stop_line_m=d_line, officer_m=d_line - OFFICER_BEFORE_LINE_M, spawn_index=int(order[self._spawn_rank]),
                            pose_labelled="scripted set_bones/blend_pose stand-in")
         self.control.target_speed = C.kmh(EGO_KMH)
-
-    def _spawn_officer(self, bp, loc, yaw, right):
-        """Spawn the officer at ``loc``; when the spot is blocked, move it sideways (away from or toward the road, the
-        order 0, +0.3, -0.3, +0.6 ... up to NUDGE_MAX_M) and a little up, which keeps its distance to the stop line along
-        the lane unchanged. Returns ``(final location, the sideways nudge in m, attempts)``."""
-        import carla
-
-        steps = [0.0] + [sign * NUDGE_STEP_M * k for k in range(1, int(NUDGE_MAX_M / NUDGE_STEP_M) + 1) for sign in (1, -1)]
-        tried = 0
-        for nudge in steps:
-            for lift in (0.0, 0.4):
-                tried += 1
-                spot = carla.Location(loc.x + right[0] * nudge, loc.y + right[1] * nudge, loc.z + lift)
-                try:
-                    self.spawn(bp, carla.Transform(spot, carla.Rotation(yaw=yaw + 180.0)), name="officer")
-                except RuntimeError:
-                    continue
-                return spot, nudge, tried
-        raise RuntimeError("b2: the officer ({}) could not be spawned within {} m of its spot after {} tries".format(
-            bp.id, NUDGE_MAX_M, tried))
 
     def _find_start(self, order):
         """The first spawn point (in the seeded order) with a traffic light's stop line LIGHT_RANGE_M ahead on its lane."""

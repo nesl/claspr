@@ -44,3 +44,19 @@ def test_ego_at_tolerates_bare_transforms_and_picks_the_nearest_timed_entry():
     assert b1.B1._ego_at(me, 0.0) is b                                            # bare transforms: the newest (the old code raised here)
     me.history = [(0.0, a), (1.0, b)]
     assert b1.B1._ego_at(me, 0.2) is a and b3.B3._ego_at(me, 0.9) is b
+
+
+@pytest.mark.parametrize("module,variant", [(c1, "white"), (c1, "grey_left"), (c2, "taper"), (b1, "step_out"), (b3, "prop_child")])
+def test_lane_works_on_a_world_whose_carla_types_have_no_getitem(monkeypatch, module, variant):
+    """flash: lane() handed carla objects to project(), which indexes a pose tuple; the real types cannot be indexed, so neither can the fakes."""
+    fc.install(monkeypatch)
+    for cls in (fc.Location, fc.Rotation, fc.Transform, fc.Vector3D):
+        assert not hasattr(cls, "__getitem__") and not hasattr(cls, "__iter__")
+    ctx = fc.make_ctx(1)
+    built = module.build(ctx, 1, variant)
+    for tick in range(60):
+        ctx.world.tick()
+        module.step(tick)
+    for t in (0.0, ctx.world.get_snapshot().timestamp.elapsed_seconds):
+        poly = built["scene"]["lane"](t)
+        assert len(poly) >= 4 and all(0 <= u <= 1280 and 0 <= v <= 720 for u, v in poly)
