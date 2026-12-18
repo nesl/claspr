@@ -229,9 +229,9 @@ class Pilot:
         brake = max(0.0, min(1.0, -0.3 * error)) if error < -0.5 else 0.0
         self.ego.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=self._steer()))
 
-    def _steer(self):
-        """Pure pursuit on the lane centre 8 m ahead."""
-        t = self.ego.get_transform()
+    def _steer(self, actor=None):
+        """Pure pursuit on the lane centre 8 m ahead (the ego unless another vehicle is given)."""
+        t = (actor or self.ego).get_transform()
         wp = self.ctx.map.get_waypoint(t.location)
         ahead = wp.next(8.0)[0].transform.location
         yaw = math.radians(t.rotation.yaw)

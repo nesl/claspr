@@ -53,6 +53,9 @@ class TrafficLightState:
 class VehicleLightState:
     Special1 = "Special1"
 
+    def __init__(self, value=None):
+        self.value = value
+
 
 class Actor:
     def __init__(self, world, bp, transform, attach_to=None):
@@ -92,6 +95,9 @@ class Actor:
 
     def blend_pose(self, v):
         self.calls.append(("blend", v))
+
+    def set_light_state(self, state):
+        self.calls.append(("lights", state))
 
     def set_simulate_physics(self, on):
         self.calls.append(("physics", on))
