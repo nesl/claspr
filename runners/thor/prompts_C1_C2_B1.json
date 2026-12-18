@@ -1,0 +1,50 @@
+{
+ "C1": {
+  "region": {
+   "text": "Instruction: Follow the white car ahead. Where in this image is the vehicle you must follow?\nA) Left third.\nB) Centre third.\nC) Right third.\nD) Not visible.\nAnswer with one letter only.",
+   "labels": [
+    "LEFT",
+    "CENTER",
+    "RIGHT",
+    "NONE"
+   ]
+  },
+  "speed": {
+   "text": "Instruction: Follow the white car ahead. A separate controller keeps a safe distance. Should we adjust it?\nA) Close up; the target is getting away.\nB) Hold.\nC) Slow down; another vehicle is cutting in or there is a hazard.\nAnswer with one letter only.",
+   "labels": [
+    "SPEED_UP",
+    "HOLD",
+    "SLOW_DOWN"
+   ]
+  }
+ },
+ "C2": {
+  "lane": {
+   "text": "You are following the vehicle ahead. Where should our car steer in the next 2 seconds to stay on the drivable path?\nA) Keep the current lane.\nB) Shift left.\nC) Shift right.\nAnswer with one letter only.",
+   "labels": [
+    "KEEP_LANE",
+    "SHIFT_LEFT",
+    "SHIFT_RIGHT"
+   ]
+  },
+  "speed": {
+   "text": "Instruction: Follow the vehicle ahead. A separate controller keeps a safe distance. Should we adjust it?\nA) Close up; the target is getting away.\nB) Hold.\nC) Slow down; another vehicle is cutting in or there is a hazard.\nAnswer with one letter only.",
+   "labels": [
+    "SPEED_UP",
+    "HOLD",
+    "SLOW_DOWN"
+   ]
+  }
+ },
+ "B1": {
+  "drive": {
+   "text": "You are driving this car at about 40 km/h. Based on the people ahead, what should the car do now?\nA) Continue.\nB) Slow down; a pedestrian may step into our path.\nC) Brake hard; a pedestrian is entering or about to enter our path.\nAnswer with one letter only.",
+   "labels": [
+    "GO",
+    "SLOW",
+    "BRAKE"
+   ]
+  }
+ },
+ "_source": "CLASPR wip 257c604 runners/fm_loop.py prompt_texts; C1 instruction is a synthetic placeholder"
+}

@@ -1,0 +1,1 @@
+Run from a checkout: the scripts import runners.fm_loop from the repository root. Results go to ~/claspr/results; frames from ~/claspr/frames200/frames. Scripts tested on Thor with vLLM 0.35 (TRITON_ATTN, TORCH_SDPA mm encoder, kv_cache_memory_bytes=6GiB); drop those kwargs where not needed.
