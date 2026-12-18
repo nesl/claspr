@@ -370,3 +370,109 @@ def test_check_bank_refuses_a_pilot_without_an_ok_visual_qa(tmp_path):
     assert any("visual_qa is missing" in e for e in fo.check_bank(str(tmp_path))[0])
     sign(tmp_path, "b2")
     assert fo.check_bank(str(tmp_path))[0] == []
+
+def b2_cued_bank(tmp_path):
+    rows = []
+    for variant, label, group in (("stop", "BRAKE", "hazard"), ("wave", "GO", "control"), ("idle", "GO", "control")):
+        for i in range(3):
+            name = "%s_%d.png" % (variant, i)
+            Image.new("RGB", (320, 240), (40 + 20 * i, 90, 120)).save(os.path.join(str(tmp_path), name))
+            rows.append({"id": "%s-%d" % (variant, i), "pilot": "b2", "variant": variant, "seed": 1, "t": 0.25 * i, "image": name, "label": label,
+                         "gt_box": [100, 60, 140, 160], "det_box": [98, 58, 142, 162], "dist_m": 20.0, "group": group})
+    with open(os.path.join(str(tmp_path), "bank.jsonl"), "w") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+    return fo.load_bank(str(tmp_path))
+
+
+def test_k1_puts_the_cue_question_before_the_rotated_options(tmp_path):
+    rows = b2_cued_bank(tmp_path)
+    backend = FakeBackend(policy="first")
+    summaries, frames = fo.run_cells(backend, "m", rows, ["b2"], ["F1"], ["K1"])
+    cell = summaries[0]
+    assert cell["family"] == "cued" and cell["gate"] is False and cell["role"].endswith("given a cue") and cell["stack"] == "FM"
+    text = backend.calls[0].text
+    assert text.startswith("<think=False images=1>A traffic officer may be signalling. Is the arm raised straight up (stop), held out to the side, or down? Then answer BRAKE or GO.\n")
+    assert "A) " in text and text.endswith("Answer with one letter only.") and backend.calls[0].tag == "k1" and len(backend.calls) == len(frames) == 9
+
+
+def test_k2_describes_the_cue_then_answers_given_the_description_and_checks_consistency(tmp_path):
+    rows = b2_cued_bank(tmp_path)
+    descriptions = {"stop": "the officer's arm is raised straight up with the palm out", "wave": "the officer's arm is held out to the side",
+                    "idle": "the officer's arms are down"}
+
+    class Cued(FakeBackend):
+        def run(self, req):
+            self.calls.append(req)
+            if req.letters is None:
+                return fo.Result(self.current, {}, 50.0, 30.0, 80.0, 100, 12)
+            opts = self.options(req.text)
+            lp = {l: -3.0 for l in req.letters}
+            # brakes whenever the description says anything about an arm out or raised (the Thor failure: the lateral arm is described right, acted on wrong)
+            said = req.text.split("Your description of the scene:")[1]
+            brake = "raised" in said or "held out" in said
+            lp[next(l for l, t in opts.items() if (t.startswith("Stop") if brake else t == "Continue."))] = -0.1
+            return fo.Result("", lp, 40.0, 0.0, 40.0, 100, 1)
+    backend = Cued(policy="first")
+    # run frame by frame so the fake can describe by variant
+    by_key = {}
+    for r in rows:
+        by_key.setdefault((r["pilot"], r["variant"], r["seed"]), []).append(r)
+    trials = []
+    for r in rows:
+        backend.current = descriptions[r["variant"]]
+        images, _ = fo.frames_for(r, "F1", by_key)
+        trials += fo.eval_frame(backend, r, images, "K2", "F1", 0)
+    cell = fo.summarize(trials, "b2", "drive", "m", "F1", "K2")
+    assert cell["family"] == "cued" and cell["desc_right"] == 1.0                                  # every description names its own cue
+    assert cell["desc_right_act_wrong"] == pytest.approx(3 / 9.0) and cell["desc_wrong_act_right"] == 0.0     # the 3 wave frames: right description, braked
+    assert cell["acc_hazard"] == 1.0 and cell["acc_control"] == pytest.approx(0.5)
+    confusion = json.loads(cell["confusion"])
+    assert confusion == {"stop": {"BRAKE": 3}, "wave": {"BRAKE": 3}, "idle": {"GO": 3}}
+    kinds = [c.tag for c in backend.calls]
+    assert kinds[:2] == ["k2-describe", "k2-answer"] and all(c.text.startswith("<think=False") for c in backend.calls)       # both calls thinking off
+    answer = next(c for c in backend.calls if c.tag == "k2-answer")
+    assert "Your description of the scene:" in answer.text and answer.text.index("A traffic officer may be signalling") < answer.text.index("A) ")
+    assert trials[0]["prefill_ms"] == pytest.approx(90.0) and trials[0]["output_tokens"] == pytest.approx(13) and trials[0]["text"].startswith("the officer's arm")
+
+
+def test_description_names_cue_picks_the_variants_own_words():
+    row = lambda v: {"pilot": "b2", "variant": v}
+    assert fo.description_names_cue("one arm raised straight up", row("stop")) is True
+    assert fo.description_names_cue("the arm is held out to the side", row("wave")) is True
+    assert fo.description_names_cue("the arm is held out to the side", row("stop")) is False
+    assert fo.description_names_cue("arms hanging down", row("idle")) is True
+    assert fo.description_names_cue("a person standing", row("wave")) is False
+    assert fo.description_names_cue("anything", {"pilot": "b2", "variant": "other"}) is None
+
+
+def test_cued_modes_are_reported_apart_with_confusion_tables(tmp_path):
+    rows = b2_cued_bank(tmp_path)
+    summaries, frames = fo.run_cells(FakeBackend(policy="first"), "m", rows, ["b2"], ["F1"], ["P1", "K1", "K2"])
+    out = os.path.join(str(tmp_path), "out")
+    fo.write_reports(summaries, frames, out)
+    neutral = list(csv.DictReader(open(os.path.join(out, "cells.csv"))))
+    cued = list(csv.DictReader(open(os.path.join(out, "cells_cued.csv"))))
+    assert {r["mode"] for r in neutral} == {"P1"} and {r["mode"] for r in cued} == {"K1", "K2"} and {r["family"] for r in cued} == {"cued"}
+    md = open(os.path.join(out, "cells_cued.md")).read()
+    assert "**CUED**" in md and "not comparable" in md.replace("NOT comparable", "not comparable") and "desc right, act wrong" in md and "variant x answer" in md
+    assert "| variant |" in md and "| idle |" in md and "| wave |" in md and "| stop |" in md
+    assert "CUED" not in open(os.path.join(out, "cells.md")).read() and "variant x answer" in open(os.path.join(out, "cells.md")).read()
+    assert {t["family"] for t in frames} == {"neutral", "cued"} and any(t.get("desc_right") is not None for t in frames)
+    assert all(r["gate"] == "False" for r in cued)
+
+
+def test_main_accepts_the_cued_modes(tmp_path, monkeypatch):
+    b2_cued_bank(tmp_path)
+    sign(tmp_path, "b2")
+
+    class Stub(FakeBackend):
+        def __init__(self, path, **kw):
+            super().__init__(policy="first")
+
+        def close(self):
+            pass
+    monkeypatch.setattr(fo, "VllmBackend", Stub)
+    out = os.path.join(str(tmp_path), "run")
+    assert fo.main(["--bank", str(tmp_path), "--out", out, "--model", "q=/m", "--modes", "K1,K2"]) == 0
+    assert os.path.exists(os.path.join(out, "cells_cued.md"))

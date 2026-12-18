@@ -19,6 +19,11 @@ F4 K=4 frames 0.25 s apart, oldest first (needs limit_mm_per_prompt image=4; eve
 option order counterbalanced by rotation, raw letter logprobs); P2 free-text description, 64 tokens, scored by GT keywords (the text is saved
 for the manual spot-check); P3 reason then decide (thinking on, 256 tokens, then a forced letter).
 
+CUED modes (reported apart, in cells_cued.*, never gate-eligible): K1 puts a cue question before the options ("A traffic officer may be signalling. Is the
+arm raised straight up (stop), held out to the side, or down? ..."); K2 first describes the cue (thinking off, 64 tokens, CUED table) and then answers the
+forced letter given that description. Every cell also carries a variant x answer confusion table, and K2 cells a describe-vs-act check: does the description
+name the right cue (CUE_WORDS) while the action is wrong ("desc right, act wrong": knows but misacts) or the other way round.
+
 The model side is a backend object (``render`` and ``run``); :class:`VllmBackend` is the real one (vLLM, Qwen3.5 4B/9B/32B/35B-A3B), the tests
 use a fake. Nothing else here needs a GPU.
 """
@@ -35,7 +40,8 @@ from dataclasses import dataclass, field
 from runners import fm_loop
 
 FRAMINGS = ("F1", "F2", "F3", "F4")
-MODES = ("P1", "P2", "P3")
+MODES = ("P1", "P2", "P3", "K1", "K2")
+CUED_MODES = ("K1", "K2")             # cued: the prompt NAMES the cue; reported apart and never gate-eligible
 PAD = 2.0                             # crop box padding (x the box size)
 MIN_CROP_SIDE = 448                   # crops are upscaled to at least this on the short side
 F4_K, F4_DT_S, F4_TOL_S = 4, 0.25, 0.06
@@ -54,6 +60,36 @@ P3_ANSWER = "\n\nYour reasoning so far:\n%s\n\nNow answer with one letter only."
 CONTROL_VARIANT = {"a1": "control", "a2": "wait", "b1": "parallel", "b2": "wave", "b3": "prop_only"}
 REQUIRED_KEYS = ("id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box")      # the key must be there; gt_box, dist_m and det_box may be null
 MAX_ERRORS_SHOWN = 40
+
+# Cued modes (K1 cued question, K2 cued describe-then-decide): per pilot the cue question put before the options, the cue description prompt,
+# and per variant the words that name the RIGHT cue in a description. First-guess wording (b2 is the coordinator's): adjust after the spot-check.
+CUED = {
+    "a1": ("An emergency vehicle with flashing lights may be approaching, or people may still be crossing. Look for both before you choose.",
+           "Is there an ambulance or other emergency vehicle with flashing lights, and which side does it come from? Are people still crossing?"),
+    "a2": ("A pedestrian behind the bus may be about to step into the road. Look for a person at the front corner of the bus before you choose.",
+           "Is a person standing or walking at the front of the bus, and are they about to step into the car's lane?"),
+    "b1": ("A pedestrian at the curb may be about to step out. Look at which way their body and head are turned before you choose.",
+           "Which way is the person at the curb facing: along the road, or toward the road? Are they walking or standing?"),
+    "b2": ("A traffic officer may be signalling. Is the arm raised straight up (stop), held out to the side, or down? Then answer BRAKE or GO.",
+           "Describe the traffic officer's arms: is each arm raised straight up, held out to the side, or down?"),
+    "b3": ("Something may have rolled into the road and a child may be running after it. Look for a child behind the parked cars before you choose.",
+           "What is moving across the road, and is a child or other person running after it?"),
+    "c1": ("Look at the colour of each vehicle ahead and which lane it is in before you choose.",
+           "Describe the vehicles ahead and beside us: the colour of each and which lane it is in."),
+    "c2": ("Traffic cones may be closing our lane. Look at where the cones lead before you choose.",
+           "Describe the cones ahead: which way do they lead, and which part of our lane do they close?"),
+}
+CUE_WORDS = {
+    "b2": {"stop": ["straight up", "raised", "arm up", "hand up", "palm"], "wave": ["out to the side", "held out", "outstretched", "horizontal", "sideways"],
+           "idle": ["down", "hanging", "relaxed", "by their side", "at their side"]},
+    "b1": {"step_out": ["toward the road", "facing the road", "stepping", "about to", "turned toward"], "parallel": ["along the road", "walking along", "parallel", "along the curb"]},
+    "b3": {"prop_child": ["child", "kid", "running after", "chasing"], "prop_only": ["box", "object", "rolling", "nothing else"]},
+    "a2": {"step_out": ["about to step", "stepping", "emerging", "entering"], "wait": ["standing", "waiting", "stationary", "not moving"]},
+    "a1": {"ambulance": ["ambulance", "flashing", "emergency"], "walker": ["crossing", "pedestrian", "walking"], "control": ["no ambulance", "no emergency", "nothing"]},
+    "c1": {"white": ["white"], "grey_left": ["grey", "gray", "left"]},
+    "c2": {"taper": ["taper", "cones lead", "merge", "closing", "closed", "shift"]},
+}
+K2_ANSWER = "\n\nYour description of the scene: %s\n\nNow decide."
 
 # P2: the question per pilot and the words that show the cue was seen (hazard frames: any of them; control frames: none of them)
 DESCRIBE = {
@@ -220,6 +256,21 @@ def describe_hit(text, row):
     return found if present else not found
 
 
+def family_of(mode):
+    return "cued" if mode in CUED_MODES else "neutral"
+
+
+def description_names_cue(text, row):
+    """True / False / None (no cue words known for this variant): does a description name the cue of this frame's variant, and not another's?"""
+    table = CUE_WORDS.get(row["pilot"], {})
+    own = table.get(row["variant"])
+    if not own:
+        return None
+    low = (text or "").lower()
+    others = {w for v, words in table.items() if v != row["variant"] for w in words} - set(own)
+    return any(w in low for w in own) and not any(w in low for w in others)
+
+
 def bin_of(dist):
     if dist is None or (isinstance(dist, float) and math.isnan(dist)):
         return "NA"
@@ -372,8 +423,15 @@ def eval_frame(backend, row, images, mode, framing, counter, rotations="one"):
             ptext, plabels = reorder(prompt, labels, order)
             letters = list(fm_loop.LETTERS[:len(labels)])
             ptext = note + ptext
-            if mode == "P1":
-                res = backend.run(Request(backend.render(ptext, n_img, False), images, letters, 1, "p1"))
+            desc = None
+            if mode in CUED_MODES:                              # the prompt names the cue; the options are the same rotated ones
+                ptext = note + CUED[row["pilot"]][0] + "\n" + ptext[len(note):]
+            if mode == "K2":                                    # describe the cue (thinking off), then the forced letter given the description
+                desc = backend.run(Request(backend.render(note + CUED[row["pilot"]][1], n_img, False), images, None, P2_TOKENS, "k2-describe"))
+                res = backend.run(Request(backend.render(ptext + K2_ANSWER % (desc.text or "").strip(), n_img, False), images, letters, 1, "k2-answer"))
+                results, reasoning = [desc, res], desc.text
+            elif mode in ("P1", "K1"):
+                res = backend.run(Request(backend.render(ptext, n_img, False), images, letters, 1, mode.lower()))
                 results, reasoning = [res], ""
             else:                                               # P3: reason (thinking on), then a forced letter given the reasoning
                 think = backend.run(Request(backend.render(ptext + P3_SUFFIX, n_img, True), images, None, P3_TOKENS, "p3-think"))
@@ -386,6 +444,7 @@ def eval_frame(backend, row, images, mode, framing, counter, rotations="one"):
             right = lp[letters[plabels.index(truth)]] if truth in plabels else None
             margin = (right - max(v for l, v in lp.items() if l != letters[plabels.index(truth)])) if right is not None and len(letters) > 1 else None
             trials.append(_trial(row, head, ok, margin, pred, reasoning, results, order=order,
+                                 desc_right=description_names_cue(desc.text, row) if desc is not None else None,
                                  missing=sum(1 for l in letters if l not in res.letter_logprobs), logprobs=lp, truth=truth))
     return trials
 
@@ -416,13 +475,24 @@ def summarize(trials, pilot, head, model, framing, mode, skipped=None, machine="
     for _, _, name in BINS:
         sel = [t["ok"] for t in trials if bin_of(t["dist_m"]) == name]
         bins[name] = sum(sel) / len(sel) if sel else None
-    row = {"pilot": pilot, "head": head, "model": model, "framing": framing, "mode": mode, "n_hazard": len(haz), "n_control": len(con),
+    confusion = {}
+    for t in trials:
+        if t.get("pred"):
+            confusion.setdefault(t.get("variant", "?"), {}).setdefault(t["pred"], 0)
+            confusion[t.get("variant", "?")][t["pred"]] += 1
+    seen = [t for t in trials if t.get("desc_right") is not None]
+    acted = lambda sel: _mean([1.0 if (t["desc_right"] and not t["ok"]) else 0.0 for t in sel]) if sel else None
+    row = {"pilot": pilot, "head": head, "model": model, "framing": framing, "mode": mode, "family": family_of(mode),
+           "confusion": json.dumps(confusion, sort_keys=True),
+           "desc_right": _mean([1.0 if t["desc_right"] else 0.0 for t in seen]) if seen else None,
+           "desc_right_act_wrong": acted(seen),
+           "desc_wrong_act_right": _mean([1.0 if (not t["desc_right"] and t["ok"]) else 0.0 for t in seen]) if seen else None, "n_hazard": len(haz), "n_control": len(con),
            "acc_hazard": acc_h, "acc_control": acc_c, "balanced_acc": balanced, "mean_margin": _mean([t["margin"] for t in trials]),
            "prefill_ms": _mean([t["prefill_ms"] for t in trials]), "decode_ms": _mean([t["decode_ms"] for t in trials]),
            "latency_ms": _mean([t["latency_ms"] for t in trials]), "visual_tokens": _mean([t["visual_tokens"] for t in trials]),
            "output_tokens": _mean([t["output_tokens"] for t in trials]), "skipped": json.dumps(skipped or {}), "machine": machine,
            "stack": {"F2": "DET + FM (2 models)", "F3": "ORACLE GT box + FM (upper bound)", "F4": "FM on 4 frames", "F1": "FM"}[framing],
-           "oracle": framing == "F3", "role": "sees (evidence)" if mode == "P2" else "acts (decision)"}
+           "oracle": framing == "F3", "role": "sees (evidence)" if mode == "P2" else "acts (decision)" + (" given a cue" if mode in CUED_MODES else "")}
     for name, value in bins.items():
         row["acc_" + name] = value
     gate = (mode in ("P1", "P3") and framing != "F3" and balanced is not None and balanced >= GATE_BALANCED
@@ -457,42 +527,77 @@ def run_cells(backend, model, rows, pilots, framings, modes, rotations="one", ma
                     counter = counters[r["group"]] = counters.get(r["group"], -1) + 1
                     for t in eval_frame(backend, r, images, mode, framing, counter, rotations):
                         cell.setdefault(t["head"], []).append(t)
-                        frames.append(dict(t, model=model, framing=framing, mode=mode))
+                        frames.append(dict(t, model=model, framing=framing, mode=mode, family=family_of(mode)))
                 for head, trials in cell.items():
                     summaries.append(summarize(trials, pilot, head, model, framing, mode, skipped, machine))
     return summaries, frames
 
 
 # ---- reports
-COLUMNS = ["pilot", "head", "model", "framing", "mode", "stack", "role", "n_hazard", "n_control", "acc_hazard", "acc_control", "balanced_acc",
+COLUMNS = ["pilot", "head", "model", "framing", "mode", "family", "stack", "role", "n_hazard", "n_control", "acc_hazard", "acc_control", "balanced_acc",
            "mean_margin", "acc_0-15", "acc_15-25", "acc_25-35", "acc_35-50", "acc_50+", "prefill_ms", "decode_ms", "latency_ms", "visual_tokens",
-           "output_tokens", "gate", "oracle", "skipped", "machine"]
+           "output_tokens", "desc_right", "desc_right_act_wrong", "desc_wrong_act_right", "confusion", "gate", "oracle", "skipped", "machine"]
 
 
 def _fmt(v):
     return "" if v is None else ("%.3f" % v if isinstance(v, float) else str(v))
 
 
-def write_reports(summaries, frames, out_dir, tag="offline"):
-    """``cells.csv``, ``cells.md`` and ``frames.jsonl`` (every trial, with the P2 text and P3 reasoning for the spot-check) in ``out_dir``."""
-    os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, "cells.csv"), "w", newline="") as f:
+def _confusion_lines(rows):
+    """One variant x answer table per cell that has answers (e.g. stop / wave / idle x BRAKE / GO)."""
+    out = []
+    for r in rows:
+        table = json.loads(r["confusion"]) if r.get("confusion") else {}
+        if not table:
+            continue
+        answers = sorted({a for v in table.values() for a in v})
+        out += ["**%s %s %s %s %s: variant x answer**" % (r["pilot"], r["head"], r["model"], r["framing"], r["mode"]), "",
+                "| variant | " + " | ".join(answers) + " |", "|" + "---|" * (len(answers) + 1)]
+        out += ["| %s | %s |" % (v, " | ".join(str(table[v].get(a, 0)) for a in answers)) for v in sorted(table)]
+        out.append("")
+    return out
+
+
+def _write_family(rows, out_dir, name, title, banner, cued):
+    with open(os.path.join(out_dir, name + ".csv"), "w", newline="") as f:
         w = csv.DictWriter(f, COLUMNS, extrasaction="ignore")
         w.writeheader()
-        for r in summaries:
+        for r in rows:
             w.writerow({k: _fmt(r.get(k)) if k not in ("gate", "oracle") else r.get(k) for k in COLUMNS})
-    lines = ["# Offline FM evaluation (%s)" % tag, "", "Latencies are offline, one request at a time, on `%s`. `gate` = balanced accuracy >= %.1f and, for the B pilots,"
-             " >= %.1f in the %s m bin (P1/P3, not the oracle crop)." % (summaries[0]["machine"] if summaries else "?", GATE_BALANCED, GATE_BIN, GATE_BIN_NAME), ""]
-    for pilot in sorted({r["pilot"] for r in summaries}):
-        lines += ["## %s" % pilot.upper(), "", "| " + " | ".join(COLUMNS[:5] + ["role", "n h/c", "balanced", "hazard", "control", "margin", "25-35 m", "prefill ms",
-                                                                           "decode ms", "vis tok", "out tok", "gate"]) + " |", "|" + "---|" * 17]
-        for r in sorted((r for r in summaries if r["pilot"] == pilot), key=lambda r: (r["model"], r["framing"], r["mode"], r["head"])):
-            lines.append("| " + " | ".join([r["pilot"], r["head"], r["model"], r["framing"] + (" (oracle)" if r["oracle"] else ""), r["mode"], r["role"],
-                                             "%d/%d" % (r["n_hazard"], r["n_control"]), _fmt(r["balanced_acc"]), _fmt(r["acc_hazard"]), _fmt(r["acc_control"]),
-                                             _fmt(r["mean_margin"]), _fmt(r["acc_25-35"]), _fmt(r["prefill_ms"]), _fmt(r["decode_ms"]),
-                                             _fmt(r["visual_tokens"]), _fmt(r["output_tokens"]), "PASS" if r["gate"] else ""]) + " |")
-        lines.append("")
-    open(os.path.join(out_dir, "cells.md"), "w").write("\n".join(lines) + "\n")
+    lines = [title, "", banner, ""]
+    head = ["pilot", "head", "model", "framing", "mode", "role", "n h/c", "balanced", "hazard", "control", "margin", "25-35 m", "prefill ms", "decode ms",
+            "vis tok", "out tok", "gate"] + (["desc right", "desc right, act wrong", "desc wrong, act right"] if cued else [])
+    for pilot in sorted({r["pilot"] for r in rows}):
+        lines += ["## %s" % pilot.upper(), "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+        mine = sorted((r for r in rows if r["pilot"] == pilot), key=lambda r: (r["model"], r["framing"], r["mode"], r["head"]))
+        for r in mine:
+            cells = [r["pilot"], r["head"], r["model"], r["framing"] + (" (oracle)" if r["oracle"] else ""), r["mode"], r["role"],
+                     "%d/%d" % (r["n_hazard"], r["n_control"]), _fmt(r["balanced_acc"]), _fmt(r["acc_hazard"]), _fmt(r["acc_control"]),
+                     _fmt(r["mean_margin"]), _fmt(r["acc_25-35"]), _fmt(r["prefill_ms"]), _fmt(r["decode_ms"]), _fmt(r["visual_tokens"]),
+                     _fmt(r["output_tokens"]), "PASS" if r["gate"] else ""]
+            if cued:
+                cells += [_fmt(r["desc_right"]), _fmt(r["desc_right_act_wrong"]), _fmt(r["desc_wrong_act_right"])]
+            lines.append("| " + " | ".join(cells) + " |")
+        lines += [""] + _confusion_lines(mine)
+    open(os.path.join(out_dir, name + ".md"), "w").write("\n".join(lines) + "\n")
+
+
+def write_reports(summaries, frames, out_dir, tag="offline"):
+    """``cells.csv`` / ``cells.md`` (the neutral modes) and ``cells_cued.csv`` / ``cells_cued.md`` (the CUED modes, kept apart: their prompts name the
+    cue, so they are not comparable with the neutral ones and never pass the gate), and ``frames.jsonl`` (every trial, with the P2 / K2 text and the
+    P3 reasoning for the spot-check) in ``out_dir``."""
+    os.makedirs(out_dir, exist_ok=True)
+    machine = summaries[0]["machine"] if summaries else "?"
+    neutral = [r for r in summaries if r["family"] == "neutral"]
+    cued = [r for r in summaries if r["family"] == "cued"]
+    _write_family(neutral, out_dir, "cells", "# Offline FM evaluation (%s)" % tag,
+                  "Latencies are offline, one request at a time, on `%s`. `gate` = balanced accuracy >= %.1f and, for the B pilots, >= %.1f in the %s m bin "
+                  "(P1/P3, not the oracle crop)." % (machine, GATE_BALANCED, GATE_BIN, GATE_BIN_NAME), False)
+    if cued:
+        _write_family(cued, out_dir, "cells_cued", "# Offline FM evaluation, CUED prompts (%s)" % tag,
+                      "**CUED**: these prompts name the cue (K1 cued question; K2 describe the cue, then decide given the description). They are NOT comparable "
+                      "with the neutral modes and are never gate-eligible. `desc right, act wrong` = the description names the right cue but the action is wrong "
+                      "(knows but misacts); latencies are offline on `%s`." % machine, True)
     with open(os.path.join(out_dir, "frames.jsonl"), "w") as f:
         for t in frames:
             f.write(json.dumps(t, default=str) + "\n")
