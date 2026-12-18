@@ -129,3 +129,24 @@ def test_clipping_a_polygon_to_the_image():
     assert sorted(C.clip_to_image([(-10, 10), (30, 10), (30, 50), (-10, 50)], 100, 100)) == [(0, 10), (0, 50), (30, 10), (30, 50)]
     assert C.clip_to_image([(200, 200), (300, 200), (300, 300)], 100, 100) == []
     assert len(C.clip_to_image([(10, 10), (20, 10), (20, 20)], 100, 100)) == 3
+
+
+def test_the_arm_callbacks_read_recorded_state_and_never_the_live_world(carla):
+    ctx = fc.make_ctx(1)
+    built = b2.build(ctx, 1, "stop")
+    for tick in range(30):
+        ctx.world.tick()
+        b2.step(tick)
+
+    def boom(*a, **k):
+        raise AssertionError("a callback reached the live CARLA world")
+
+    ctx.map.get_waypoint = boom
+    ctx.world.get_snapshot = boom
+    for actor in ctx.world.actors:
+        actor.get_transform = boom
+    scene, t = built["scene"], 0.5
+    assert len(scene["lane"](t)) >= 4 and scene["light"](t) == "green" and scene["stop_line_dist_m"]((0, 0, 1, 1), t) > 50
+    assert built["oracle"](t) == "GO"
+    snap = b2.PILOT.snapshot_at if hasattr(b2.PILOT, "snapshot_at") else None
+    assert snap is not None

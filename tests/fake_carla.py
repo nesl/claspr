@@ -108,12 +108,18 @@ class Actor:
 
 
 class Light(Actor):
-    def __init__(self, world, x):
+    def __init__(self, world, x, y=0.0, yaw=0.0, group=None):
         self.world, self.id, self.type_id, self.x, self.state, self.frozen = world, world.next_id(), "traffic.traffic_light", x, "Red", False
-        self.destroyed = False
+        self.destroyed, self.y, self.yaw, self.group = False, y, yaw, group
+        self._t = Transform(Location(x, y, 5.0), Rotation(yaw=yaw))
+        self._v = Vector3D()
+        self.calls = []
 
     def get_stop_waypoints(self):
-        return [Waypoint(self.x)]
+        return [Waypoint(self.x, self.y, self.yaw)]
+
+    def get_group_traffic_lights(self):
+        return list(self.group or [self])
 
     def set_state(self, s):
         self.state = s
@@ -128,17 +134,24 @@ class Light(Actor):
 class Waypoint:
     lane_width = 3.5
 
-    def __init__(self, x):
-        self.x = x
-        self.transform = Transform(Location(x, 0.0, 0.0), Rotation(yaw=0.0))
+    def __init__(self, x, y=0.0, yaw=0.0):
+        self.x, self.y, self.yaw = x, y, yaw
+        self.transform = Transform(Location(x, y, 0.0), Rotation(yaw=yaw))
 
     def next(self, d):
-        return [Waypoint(self.x + d)]
+        a = math.radians(self.yaw)
+        return [Waypoint(self.x + d * math.cos(a), self.y + d * math.sin(a), self.yaw)]
 
 
 class Map:
     def get_waypoint(self, loc):
-        return Waypoint(loc.x)
+        return Waypoint(loc.x, loc.y, 0.0)
+
+
+class Actors(list):
+    def filter(self, pattern):
+        stem = pattern.rstrip("*")
+        return [a for a in self if a.type_id.startswith(stem)]
 
 
 class Blueprint:
@@ -174,7 +187,7 @@ class BpLib:
 
 class World:
     def __init__(self, dt=0.05):
-        self.dt, self.t, self._id, self.actors, self.light = dt, 0.0, 0, [], None
+        self.dt, self.t, self._id, self.actors, self.lights = dt, 0.0, 0, [], []
 
     def next_id(self):
         self._id += 1
@@ -184,7 +197,17 @@ class World:
         return types.SimpleNamespace(timestamp=types.SimpleNamespace(elapsed_seconds=self.t))
 
     def get_traffic_lights_from_waypoint(self, wp, distance):
-        return [self.light] if wp.x <= self.light.x <= wp.x + distance else []
+        out = []
+        for light in self.lights:
+            a = math.radians(wp.yaw)
+            d = (light.x - wp.x) * math.cos(a) + (light.y - wp.y) * math.sin(a)
+            lateral = abs(-(light.x - wp.x) * math.sin(a) + (light.y - wp.y) * math.cos(a))
+            if 0 <= d <= distance and lateral < 3.0:
+                out.append(light)
+        return out
+
+    def get_actors(self):
+        return Actors(list(self.actors) + list(self.lights))
 
     def try_spawn_actor(self, bp, transform, attach_to=None):
         a = Actor(self, bp, transform, attach_to)
@@ -194,8 +217,14 @@ class World:
     spawn_actor = try_spawn_actor
 
     def tick(self):
-        """Vehicles follow their control along x; walkers move at their control speed along its direction."""
+        """Vehicles follow their control along their heading; walkers move at their control speed along its direction.
+        Cameras deliver a tiny image every ``sensor_tick`` seconds to their listener."""
         self.t += self.dt
+        for a in self.actors:
+            if a.type_id == "sensor.camera.rgb" and a.listener and not a.destroyed:
+                every = float(a.attributes.get("sensor_tick", 0.0)) or self.dt
+                if abs(self.t / every - round(self.t / every)) < 1e-6:
+                    a.listener(types.SimpleNamespace(raw_data=bytes(8 * 4 * 4), width=4, height=8, timestamp=self.t, frame=int(self.t / self.dt)))
         for a in self.actors:
             if a.destroyed or a.attach_to is not None:
                 continue
@@ -205,15 +234,18 @@ class World:
                 a._t.location.y += c.direction.y * c.speed * self.dt
                 a._v = Vector3D(c.direction.x * c.speed, c.direction.y * c.speed, 0.0)
             elif a.type_id.startswith("vehicle"):
-                speed = max(0.0, a._v.x + (3.0 * c.throttle - 8.0 * c.brake) * self.dt)
-                a._v = Vector3D(speed, 0.0, 0.0)
-                a._t.location.x += speed * self.dt
+                heading = math.radians(a._t.rotation.yaw)
+                speed = max(0.0, math.hypot(a._v.x, a._v.y) + (3.0 * c.throttle - 8.0 * c.brake) * self.dt)
+                a._v = Vector3D(speed * math.cos(heading), speed * math.sin(heading), 0.0)
+                a._t.location.x += a._v.x * self.dt
+                a._t.location.y += a._v.y * self.dt
 
 
 def make_ctx(seed=1, out_dir="/tmp"):
     from scenarios.ctx import Ctx
     world = World()
-    world.light = Light(world, 100.0)
+    world.lights = [Light(world, 100.0)]
+    world.light = world.lights[0]
     spawn_points = [Transform(Location(float(x), 0.0, 0.3), Rotation(yaw=0.0)) for x in (0, 10, 20)]
     return Ctx(client=None, world=world, map=Map(), bp_lib=BpLib(), spawn_points=spawn_points,
                rng=np.random.default_rng(seed), out_dir=out_dir)
@@ -226,3 +258,27 @@ def install(monkeypatch):
     for n in names:
         setattr(mod, n, globals()[n])
     monkeypatch.setitem(sys.modules, "carla", mod)
+
+
+def make_junction_ctx(seed=1, out_dir="/tmp"):
+    """A 4-way junction at the origin: four lights in one group, stop lines 10 m out on each arm, traffic heading to the centre;
+    spawn points 60 m out on every arm."""
+    from scenarios.ctx import Ctx
+    world = World()
+    arms = [(10.0, 0.0, 180.0), (0.0, 10.0, -90.0), (-10.0, 0.0, 0.0), (0.0, -10.0, 90.0)]   # x, y of the stop line, heading in
+    group = []
+    for x, y, yaw in arms:
+        group.append(Light(world, x, y, yaw, group))
+    world.lights = group
+    world.light = group[0]
+    spawns = [Transform(Location(6 * x, 6 * y, 0.3), Rotation(yaw=yaw)) for x, y, yaw in arms]
+    return Ctx(client=None, world=world, map=JunctionMap(), bp_lib=BpLib(), spawn_points=spawns,
+               rng=np.random.default_rng(seed), out_dir=out_dir)
+
+
+class JunctionMap(Map):
+    def get_waypoint(self, loc):
+        # the arm whose axis the point is nearest to: heading towards the centre
+        if abs(loc.x) >= abs(loc.y):
+            return Waypoint(loc.x, 0.0, 180.0 if loc.x > 0 else 0.0)
+        return Waypoint(0.0, loc.y, -90.0 if loc.y > 0 else 90.0)

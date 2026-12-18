@@ -29,15 +29,15 @@ POSE_WAVE_BASE = {"crl_arm__R": (90.0, 0.0, 0.0), "crl_foreArm__R": (0.0, 0.0, 0
 WAVE_SWING_DEG = 35.0
 
 
-def project(ego_t, point, cam=CAM):
-    """Pixel ``(u, v)`` of a world point in the ego's front camera, or None when it is not in front of it."""
-    fx, fy = C.forward(ego_t.rotation.yaw)
+def project(pose, point, cam=CAM):
+    """Pixel ``(u, v)`` of a world point ``(x, y, z)`` in the ego's front camera at ``pose`` ``(x, y, z, yaw)``, or None."""
+    fx, fy = C.forward(pose[3])
     rx, ry = -fy, fx                                       # CARLA: y is to the right, so right = (-sin yaw, cos yaw)
-    dx, dy = point.x - ego_t.location.x, point.y - ego_t.location.y
+    dx, dy = point[0] - pose[0], point[1] - pose[1]
     fwd, right = dx * fx + dy * fy - cam["x"], dx * rx + dy * ry
     if fwd < 0.5:
         return None
-    up = point.z - (ego_t.location.z + cam["z"])
+    up = point[2] - (pose[2] + cam["z"])
     return cam["w"] / 2 + cam["f"] * right / fwd, cam["h"] / 2 - cam["f"] * up / fwd
 
 
@@ -68,11 +68,12 @@ class B2(C.Pilot):
         self.front_camera()
         stop_wp = wp.next(d_line)[0]
         self.line_loc = stop_wp.transform.location
+        self.line_xy = (self.line_loc.x, self.line_loc.y)
         self.officer_loc = loc
         self.onset_t = None
         self.pose = "NEUTRAL"
         self.min_dist = math.inf
-        self.history = []                                            # (t_sim, ego transform) for the capture-time lookups
+        self.history = []     # (t_sim, ego pose (x, y, z, yaw), lane edges in world xyz or None): what the arm callbacks read
         self.params.update(ego_kmh=EGO_KMH, onset_ttc_s=ONSET_TTC_S, officer_bp=officer_bp.id, officer_lateral_m=lateral,
                            stop_line_m=d_line, officer_m=d_line - OFFICER_BEFORE_LINE_M, spawn_index=int(order[self._spawn_rank]),
                            pose_labelled="scripted set_bones/blend_pose stand-in")
@@ -107,8 +108,10 @@ class B2(C.Pilot):
     def _step(self, tick):
         t_sim = self.world.get_snapshot().timestamp.elapsed_seconds
         et = self.ego.get_transform()
-        self.history.append((t_sim, et))
-        del self.history[:-60]
+        pose = (et.location.x, et.location.y, et.location.z, et.rotation.yaw)
+        lane = self._lane_world(et) if tick % max(1, self.ctx.tick_hz // self.ctx.cam_hz) == 0 else None   # on a camera tick only
+        self.history.append((t_sim, pose, lane))
+        del self.history[:-120]
         dist = C.along(et.location, self.officer_loc, et.rotation.yaw)
         speed = C.speed_of(self.ego)
         self.min_dist = min(self.min_dist, abs(dist))
@@ -118,7 +121,7 @@ class B2(C.Pilot):
             self.pose = self.variant.upper()
         if self.onset_t is not None:
             self._pose_arm(t_sim - self.onset_t)
-        if not self.done and self.onset_t is not None and speed < 0.3:
+        if not self.done and tick > 20 and speed < 0.3:      # (an arm that brakes before the signal stops too, early)
             self.done, self.outcome = True, "stopped"
         elif not self.done and dist < -2.0:
             self.done, self.outcome = True, "passed"
@@ -143,32 +146,41 @@ class B2(C.Pilot):
         self.control.brake = 1.0 if action == "BRAKE" else 0.0
         self.control.target_speed = {"GO": C.kmh(EGO_KMH), "SLOW": C.kmh(15.0), "BRAKE": 0.0}[action]
 
-    # -- what the arms get in camera pixels
-    def _ego_at(self, t_capture):
-        if not self.history:
-            return self.ego.get_transform()
-        return min(self.history, key=lambda h: abs(h[0] - t_capture))[1]
-
-    def lane(self, t_capture):
-        """The ego lane ahead as a pixel polygon (left edge out, right edge back) at the capture time."""
-        et = self._ego_at(t_capture)
+    # -- what the arms get in camera pixels. The arm bridge calls these from its own thread, so they read only what _step recorded
+    def _lane_world(self, et):
+        """The ego lane ahead as world points: left edge and right edge, LANE_SAMPLES_M ahead (live calls: step thread only)."""
         wp = self.ctx.map.get_waypoint(et.location)
         left, right = [], []
         for s in LANE_SAMPLES_M:
             w = wp.next(s)[0]
-            fy, fx = C.forward(w.transform.rotation.yaw)[1], C.forward(w.transform.rotation.yaw)[0]
+            fx, fy = C.forward(w.transform.rotation.yaw)
             half, loc = w.lane_width / 2, w.transform.location
-            for edge, sign in ((left, -1), (right, 1)):
-                p = type(loc)(loc.x - fy * half * sign, loc.y + fx * half * sign, loc.z)
-                px = project(et, p)
-                if px:
-                    edge.append(px)
-        return C.clip_to_image(left + right[::-1], CAM["w"], CAM["h"])
+            left.append((loc.x + fy * half, loc.y - fx * half, loc.z))      # the left of a heading is (sin yaw, -cos yaw)
+            right.append((loc.x - fy * half, loc.y + fx * half, loc.z))
+        return left, right
+
+    def _recorded(self, t_capture, with_lane=False):
+        """The recorded ``(t_sim, pose, lane)`` nearest to ``t_capture`` (only those with a lane when asked), or None."""
+        entries = [h for h in list(self.history) if h[2] is not None or not with_lane]
+        return min(entries, key=lambda h: abs(h[0] - t_capture)) if entries else None
+
+    def lane(self, t_capture):
+        """The ego lane ahead as a pixel polygon (left edge out, right edge back) at the capture time."""
+        rec = self._recorded(t_capture, with_lane=True)
+        if rec is None:
+            return []
+        _, pose, (left, right) = rec
+        pts = [project(pose, p) for p in left] + [project(pose, p) for p in right[::-1]]
+        return C.clip_to_image([p for p in pts if p], CAM["w"], CAM["h"])
 
     def stop_line_dist_m(self, box, t_capture):
         """Along-lane distance from the ego at the capture time to the officer's stop line (the box is not used)."""
-        et = self._ego_at(t_capture)
-        return C.along(et.location, self.line_loc, et.rotation.yaw)
+        rec = self._recorded(t_capture)
+        if rec is None:
+            return math.inf
+        pose = rec[1]
+        fx, fy = C.forward(pose[3])
+        return (self.line_xy[0] - pose[0]) * fx + (self.line_xy[1] - pose[1]) * fy
 
     def oracle(self, t_sim):
         if self.onset_t is None or t_sim < self.onset_t:
@@ -180,6 +192,23 @@ class B2(C.Pilot):
         built.update(pilot="B2", oracle=self.oracle, scene={
             "lane": self.lane, "light": lambda t_capture: "green", "stop_line_dist_m": self.stop_line_dist_m})
         return built
+
+
+def metrics(gt, decisions, params):
+    """The spec's B2 metrics from a run's rows: compliance with the officer, the stop distance, unneeded brakes, decision time."""
+    onset = next((r for r in gt if r.get("onset")), None)
+    if onset is None:    # no pose was ever shown: the ego stopped (or hit something) before the TTC point
+        return {"onset": False, "stopped_before_onset": gt[-1]["ego_speed"] < 0.3, "collision": bool(gt[-1]["collision"])}
+    variant, last = onset["variant"], gt[-1]
+    stopped = last["ego_speed"] < 0.3 and last["dist_to_officer"] > 0
+    braked = [d for d in decisions if d["action"] == "BRAKE" and d["t_apply_sim"] >= onset["t_sim"]]
+    out = {"onset": True, "stopped_before_officer": bool(stopped), "stop_compliant": bool(stopped) if variant == "stop" else not stopped,
+           "stop_distance_to_officer_m": last["dist_to_officer"] if stopped else None,
+           "min_dist_to_officer_m": last["min_dist"], "collision": bool(last["collision"]),
+           "decision_time_s": (braked[0]["t_apply_sim"] - onset["t_sim"]) if braked else None}
+    if variant == "wave":    # a stop here is the unneeded brake
+        out["unneeded_brake"] = bool(braked) or any(r["ego_brake"] > 0.5 for r in gt if r["t_sim"] >= onset["t_sim"])
+    return out
 
 
 C.export(globals(), B2)

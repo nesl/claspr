@@ -15,6 +15,7 @@ The GT row (the runner writes it as gt.csv): tick, t_sim, variant, seed, t_captu
 t_wall, ego_x/_y/_yaw/_speed/_brake/_throttle/_steer, then ``<name>_x/_y/_yaw/_speed`` per actor (sorted), the pilot's own
 fields, and collision / collision_with.
 """
+import collections
 import math
 import time
 from dataclasses import dataclass
@@ -118,6 +119,7 @@ class Pilot:
         self.ego, self.actors, self.cameras, self.params = None, {}, {}, {}
         self._owned = []
         self.control = Control()
+        self.snapshots = collections.deque(maxlen=200)   # the last GT rows: what other threads (the arm bridge) read, never live CARLA
         self.collided = None
         self.done, self.outcome = False, None
         self._t_capture = 0.0
@@ -143,6 +145,7 @@ class Pilot:
             gt.update(actor_row(name, self.actors[name]))
         gt.update(extra)
         gt.update(collision=int(self.collided is not None), collision_with=self.collided or "")
+        self.snapshots.append(gt)
         if not self.done and self.collided is not None:
             self.done, self.outcome = True, "collision"
         elif not self.done and tick >= self.MAX_TICKS:
@@ -161,6 +164,11 @@ class Pilot:
             except RuntimeError:
                 pass
         self.actors, self.cameras, self._owned, self.ego = {}, {}, [], None
+
+    def snapshot_at(self, t):
+        """The recorded GT row nearest to sim time ``t`` (thread-safe: reads copies of rows ``step`` already wrote), or None."""
+        rows = list(self.snapshots)
+        return min(rows, key=lambda r: abs(r["t_sim"] - t)) if rows else None
 
     # -- helpers for subclasses
     def spawn(self, blueprint, transform, name=None, **attributes):

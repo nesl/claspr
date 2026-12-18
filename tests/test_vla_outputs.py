@@ -72,14 +72,14 @@ def test_yolo_world_has_a_stem_and_is_exported_with_its_vocabulary(monkeypatch):
     made = []
 
     class FakeWorld:
-        def __init__(self, path):
+        def __init__(self, path, **kw):
             made.append(("world", path))
 
         def set_classes(self, names):
             made.append(("classes", list(names)))
 
     class FakeYolo:
-        def __init__(self, path):
+        def __init__(self, path, **kw):
             made.append(("yolo", path))
 
     monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=FakeYolo, YOLOWorld=FakeWorld))
