@@ -90,10 +90,11 @@ class C2(C.Pilot):
         self.ego_s, self.ego_lat = 0.0, 0.0
         self.lane_cmd, self.speed_head, self.offset = "KEEP_LANE", "HOLD", 0.0
         self.contacts, self.sensor_contacts, self.stuck_since = set(), set(), None
+        self.last_prop = ""
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
             ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, lead_gap_m=lead_gap, zone_start_m=self.s0, taper_m=TAPER_M, zone_end_m=self.zone_end,
-            shift_m=self.dir * self.lane_w / 2, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
+            lane_width_m=self.lane_w, route_yaw_span_deg=self._yaw_span(), shift_m=self.dir * self.lane_w / 2, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
             n_barriers=BARRIERS, target_gap_m=TARGET_GAP_M, default_action="HOLD", shift_rate_mps=SHIFT_RATE_MPS,
             inner_controller="stand-in for the depth PID: kp*(gap-target) on the leader's speed", spawn_index=int(order[rank]),
             contacts_counted="geometric (ego box vs cone/barrier centres) and the collision sensor, both logged",
@@ -107,6 +108,16 @@ class C2(C.Pilot):
             if abs((far - wp.transform.rotation.yaw + 180.0) % 360.0 - 180.0) < 8.0:
                 return sp, wp, rank
         raise RuntimeError("c2: no straight spawn lane long enough for the zone")
+
+    def _yaw_span(self):
+        yaws = [p[3] for p in self.route.pts]
+        return max(abs((y - yaws[0] + 180.0) % 360.0 - 180.0) for y in yaws)
+
+    def _lane_off(self, et):
+        """Signed (right positive) offset of the ego from the map lane centre under it: tells a drift from a route offset."""
+        w = self.ctx.map.get_waypoint(et.location).transform
+        r = math.radians(w.rotation.yaw)
+        return (et.location.x - w.location.x) * -math.sin(r) + (et.location.y - w.location.y) * math.cos(r)
 
     @staticmethod
     def _side_with_room(wp, wanted):
@@ -163,7 +174,7 @@ class C2(C.Pilot):
                 "lat_err_m": self.ego_lat - self.path(self.ego_s), "leader_s": ld["s"], "leader_speed": ld["v"],
                 "leader_lat": self.path(ld["s"]), "gap_m": gap, "gap_target_m": gap, "cone_contacts": len(self.contacts) - barrier,
                 "barrier_contacts": barrier, "sensor_prop_contacts": len(self.sensor_contacts), "stuck_s": stuck_s,
-                "cones_in_lane": int(self.cones_in_lane(t_sim))}
+                "cones_in_lane": int(self.cones_in_lane(t_sim)), "ego_lane_off_m": self._lane_off(et), "last_prop_type": self.last_prop}
 
     def _steer_target(self):
         want = {"KEEP_LANE": 0.0, "SHIFT_LEFT": -self.lane_w / 2, "SHIFT_RIGHT": self.lane_w / 2}[self.lane_cmd]
@@ -191,7 +202,8 @@ class C2(C.Pilot):
         sensor = self.world.spawn_actor(self.ctx.bp_lib.find("sensor.other.collision"), __import__("carla").Transform(), attach_to=self.ego)
 
         def on_event(event):
-            if event.other_actor.type_id.startswith("static.prop"):
+            if event.other_actor.type_id.startswith("static."):
+                self.last_prop = event.other_actor.type_id
                 self.sensor_contacts.add(getattr(event.other_actor, "id", len(self.sensor_contacts)))
             else:
                 self.collided = self.collided or event.other_actor.type_id

@@ -100,3 +100,9 @@ def test_bad_actions_collisions_and_teardown(carla):
     assert out["done"] and out["outcome"] == "collision"
     b1.teardown()
     assert all(a.destroyed for a in ctx.world.actors)
+
+
+def test_a_full_stop_before_the_onset_ends_as_stopped_not_timeout(carla):
+    for variant in ("step_out", "parallel"):
+        ctx, built, rows, out = run(variant, action="BRAKE", ticks=700)
+        assert out["outcome"] == "stopped"

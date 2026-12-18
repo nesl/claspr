@@ -138,3 +138,12 @@ def test_the_shift_side_needs_a_driving_lane_there(carla):
     assert side(Wp(Lane(-3, "Sidewalk"), Lane(-1)), 1) == -1
     assert side(Wp(Lane(-3), Lane(1)), -1) == 1                    # the left lane is oncoming (opposite sign)
     assert side(Wp(Lane(-3), None), 1) == 1
+
+
+def test_the_params_and_gt_carry_the_stuck_diagnostics(carla):
+    ctx, built, rows, _ = run(ticks=3)
+    assert built["params"]["lane_width_m"] == 3.5 and built["params"]["route_yaw_span_deg"] == 0.0
+    assert rows[-1]["ego_lane_off_m"] == pytest.approx(rows[-1]["ego_lat"], abs=0.05) and rows[-1]["last_prop_type"] == ""
+    sensor = next(a for a in ctx.world.actors if a.type_id == "sensor.other.collision")
+    sensor.listener(types.SimpleNamespace(other_actor=types.SimpleNamespace(type_id="static.prop.mesh", id=9)))
+    assert c2.step(5)["gt"]["last_prop_type"] == "static.prop.mesh"

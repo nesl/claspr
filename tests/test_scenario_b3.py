@@ -116,3 +116,10 @@ def test_the_smoke_script_asks_the_oracle_at_sim_time_not_tick_time(carla):
     assert min(out["gt"]["min_dist_child"], 9) > 2.5
     old = built["oracle"](400 * 0.05)                       # the old call: a time long before the launch
     assert old == "GO"
+
+
+def test_a_full_stop_before_the_trigger_ends_as_stopped_not_timeout(carla):
+    """flash: BRAKE from tick 0 never reaches the TTC trigger, so the run timed out."""
+    for variant in ("prop_child", "prop_only"):
+        ctx, built, rows, out = run(variant, action="BRAKE", ticks=700)
+        assert out["outcome"] == "stopped" and not any(r["collision"] for r in rows)

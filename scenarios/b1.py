@@ -28,6 +28,7 @@ TURN_S = 0.4
 CLEAR_M = 1.5                        # the walker has cleared the lane this far beyond its left edge
 CROSS_SPEED_MPS = 1.6
 EGO_HALF_M = 2.35
+HALT_TICKS = 20                      # the ego starts at speed; below 0.3 m/s after this many ticks it has stopped on its own
 
 
 class B1(C.Pilot):
@@ -89,7 +90,8 @@ class B1(C.Pilot):
         dist = w_s - self.ego_s
         speed = C.speed_of(self.ego)
         onset = False
-        if self.onset_t is None and 0 < dist and C.ttc(dist, speed) <= self.onset_ttc:
+        halted = tick >= HALT_TICKS and speed < 0.3          # braked to a stop before the TTC trigger: the onset still plays out
+        if self.onset_t is None and ((0 < dist and C.ttc(dist, speed) <= self.onset_ttc) or halted):
             self.onset_t, onset = t_sim, True
         fx, fy = C.forward(self.route_yaw)
         lx, ly = C.forward(self.route_yaw - 90.0)                     # to the left of the route

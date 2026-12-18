@@ -27,6 +27,7 @@ GAP_HALF_M = 2.5                     # the gap between the parked vans is 5 m wi
 CHILD_CLEAR_M = 1.5                  # the child has left the lane once this far beyond its left edge
 BALLS = ("static.prop.box01", "static.prop.box02", "static.prop.box03", "static.prop.plasticcontainer", "static.prop.trashcan01")
 HARD_BRAKE = 0.8
+HALT_TICKS = 20                      # the ego starts at speed; below 0.3 m/s after this many ticks it has stopped on its own
 
 
 class B3(C.Pilot):
@@ -103,7 +104,8 @@ class B3(C.Pilot):
         speed = C.speed_of(self.ego)
         dist = self.gap_s - self.ego_s
         lx, ly = self._left()
-        if self.launch_t is None and 0 < dist and C.ttc(dist, speed) <= self.launch_ttc:
+        halted = tick >= HALT_TICKS and speed < 0.3          # braked to a stop before the TTC trigger: play the event out anyway
+        if self.launch_t is None and ((0 < dist and C.ttc(dist, speed) <= self.launch_ttc) or halted):
             self.launch_t = t_sim
             self.actors["prop"].set_target_velocity(carla.Vector3D(lx * BOX_SPEED_MPS, ly * BOX_SPEED_MPS, 0.0))
         if "child" in self.actors and self.launch_t is not None and self.child_t is None and t_sim - self.launch_t >= CHILD_DELAY_S:
