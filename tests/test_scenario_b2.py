@@ -173,3 +173,40 @@ def test_stop_line_dist_is_the_detected_persons_ground_distance_to_the_line(carl
     shifted = (box[0], box[1] - 20, box[2], box[3] - 20)                            # feet higher in the image: farther away
     assert scene["stop_line_dist_m"](shifted, t) > 7.0
     assert abs(scene["stop_line_dist_m"](box, t) - built["params"]["stop_line_m"]) > 20     # no longer the ego's own distance
+
+
+def _block(ctx, center_y, radius):
+    """A world that refuses to spawn a walker within ``radius`` of the spot at ``center_y`` (a parked thing in the way)."""
+    real = ctx.world.try_spawn_actor
+
+    def refuse(bp, transform, attach_to=None):
+        if bp.id.startswith("walker") and abs(transform.location.y - center_y) < radius:
+            return None
+        return real(bp, transform, attach_to)
+
+    ctx.world.try_spawn_actor = refuse
+    ctx.world.spawn_actor = refuse
+
+
+def test_a_blocked_officer_spot_is_nudged_sideways_and_the_final_pose_is_recorded(carla):
+    clean = b2.build(fc.make_ctx(3), 3, "stop")
+    b2.teardown()
+    spot = clean["params"]["officer_pose"]
+    assert clean["params"]["officer_nudge_m"] == 0.0 and clean["params"]["officer_spawn_attempts"] == 1
+    ctx = fc.make_ctx(3)
+    _block(ctx, spot["y"], 0.5)                                     # the first spots are blocked, 0.6 m aside is free
+    built = b2.build(ctx, 3, "stop")
+    p = built["params"]
+    assert abs(p["officer_nudge_m"]) >= 0.5 and p["officer_spawn_attempts"] > 1
+    assert abs(p["officer_pose"]["y"] - spot["y"]) == pytest.approx(abs(p["officer_nudge_m"]))
+    assert p["officer_pose"]["x"] == pytest.approx(spot["x"]) and p["officer_m"] == clean["params"]["officer_m"]   # along the lane: unchanged
+    got = built["actors"]["officer"].get_transform().location
+    assert (got.x, got.y) == (p["officer_pose"]["x"], p["officer_pose"]["y"])
+    b2.teardown()
+
+
+def test_an_officer_that_cannot_be_spawned_anywhere_near_fails_loudly(carla):
+    ctx = fc.make_ctx(3)
+    _block(ctx, 2.5, 50.0)
+    with pytest.raises(RuntimeError, match="could not be spawned"):
+        b2.build(ctx, 3, "stop")
