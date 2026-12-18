@@ -1,5 +1,6 @@
 """B2 v2 options (officer pose, police car, onset distance, officer scale): every default is today's B2, every option is in params."""
 import math
+import types
 
 import pytest
 
@@ -175,3 +176,19 @@ def test_the_runner_accepts_opt_items():
         R.apply_options(b2, ["officer_pose"])
     with pytest.raises(ValueError):
         R.apply_options(b2, ["context=submarine"])
+
+
+def test_the_child_process_applies_the_options_from_its_spec(monkeypatch):
+    """The runner starts every run as a child process: the options must travel in its spec, not stay in the parent."""
+    seen = {}
+    world = types.SimpleNamespace(get_map=lambda: types.SimpleNamespace(get_spawn_points=lambda: []), get_blueprint_library=lambda: None)
+    monkeypatch.setattr(R, "connect", lambda host, port: (None, world))
+    monkeypatch.setattr(R, "versions", lambda client=None: {})
+    monkeypatch.setattr(R, "make_arm", lambda *a, **k: None)
+    monkeypatch.setattr(R, "run_one", lambda *a, **k: seen.update(options=dict(b2.OPTIONS)) or {"outcome": "passed"})
+    monkeypatch.setattr(R, "Ctx", lambda **k: None)
+    spec = {"id": "b2", "arm": "fake:GO", "variant": "stop", "seed": 1, "directory": "/tmp/x", "host": "h", "port": 1, "arm_host": "h",
+            "arm_port": 2, "pace": "fast", "save_frames": False, "argv": [], "world": "async", "max_wall": 5.0,
+            "opts": ["officer_pose=both_arms_up", "context=police_car", "onset_dist_m=45"]}
+    R.child_main(spec)
+    assert seen["options"] == {"officer_pose": "both_arms_up", "context": "police_car", "onset_dist_m": 45.0, "officer_scale": "default"}
