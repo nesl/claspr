@@ -17,7 +17,7 @@ def main():
     import subprocess
     from ultralytics import YOLO
     scn = yaml.safe_load(open(a.scenario)); det = scn["detector"]
-    model = YOLO(a.weights, task="detect")
+    model = YOLO(a.weights, task="segment" if "seg" in os.path.basename(a.weights) else "detect")
     kw = dict(verbose=False, conf=0.001, classes=[det["car_class_id"]], imgsz=det["imgsz"])
     if a.weights.endswith(".engine"):
         kw["half"] = True

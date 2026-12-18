@@ -7,6 +7,7 @@ Wire format: 4-byte big-endian length + pickle (protocol 2; the Orin runs Python
 Self-contained on purpose: only numpy, cv2 and ultralytics are needed on the Orin.
 """
 import argparse
+import os
 import pickle
 import socket
 import struct
@@ -38,7 +39,7 @@ def main():
     ap.add_argument("--ready-file", default=None)
     a = ap.parse_args()
     from ultralytics import YOLO
-    model = YOLO(a.weights, task="detect")
+    model = YOLO(a.weights, task="segment" if "seg" in os.path.basename(a.weights) else "detect")
     dummy = np.full((512, 960, 3), 114, np.uint8)
     for _ in range(a.warmup):
         model.predict(source=dummy, conf=0.1, imgsz=(a.imgsz if len(a.imgsz) > 1 else a.imgsz[0]), verbose=False)

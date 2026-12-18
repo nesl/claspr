@@ -49,7 +49,7 @@ class ObjectDetector:
             device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
             print(device)
             from ultralytics import YOLO
-            self._model = YOLO(params.detector_weights, task='detect')
+            self._model = YOLO(params.detector_weights, task='segment' if 'seg' in os.path.basename(params.detector_weights) else 'detect')
             _blank = np.zeros((params.camera_image_height, params.camera_image_width, 3), dtype=np.uint8)
             for i in range(10):
                 self._model.predict(_blank, device=params.detector_device, verbose=False,
