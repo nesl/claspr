@@ -67,6 +67,7 @@ class C2(C.Pilot):
         self.s0 = float(ctx.rng.uniform(*ZONE_START_M))
         self.dir = 1 if ctx.rng.integers(2) else -1                  # +1: the path shifts to the right
         start, wp, rank = self._find_start(order)
+        self.dir = self._side_with_room(wp, self.dir)
         self.route = Route(wp)
         self.lane_w = float(wp.lane_width)
         self.spawn_ego(start, C.kmh(EGO_KMH))
@@ -106,6 +107,15 @@ class C2(C.Pilot):
             if abs((far - wp.transform.rotation.yaw + 180.0) % 360.0 - 180.0) < 8.0:
                 return sp, wp, rank
         raise RuntimeError("c2: no straight spawn lane long enough for the zone")
+
+    @staticmethod
+    def _side_with_room(wp, wanted):
+        """The shift side (+1 right, -1 left): ``wanted`` when a same-direction Driving lane lies on that side, else the other one.
+        The shifted ego sits half a lane over, so a curb on that side would stop it (a fake map without lane queries has room both ways)."""
+        def room(side):
+            lane = (wp.get_right_lane() if side > 0 else wp.get_left_lane()) if hasattr(wp, "get_right_lane") else wp
+            return lane is not None and "Driving" in str(getattr(lane, "lane_type", "Driving")) and lane.lane_id * wp.lane_id > 0 if hasattr(lane, "lane_id") else lane is not None
+        return wanted if room(wanted) else -wanted if room(-wanted) else wanted
 
     def _tf(self, s, lat_right, dyaw):
         import carla

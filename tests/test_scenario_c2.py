@@ -113,3 +113,28 @@ def test_bad_actions_are_refused_and_vehicle_collisions_end_the_run(carla):
     assert out["done"] and out["outcome"] == "collision" and out["gt"]["sensor_prop_contacts"] == 1
     c2.teardown()
     assert all(a.destroyed for a in ctx.world.actors)
+
+
+def test_the_shift_side_needs_a_driving_lane_there(carla):
+    class Lane:
+        def __init__(self, lane_id, lane_type="Driving"):
+            self.lane_id, self.lane_type = lane_id, lane_type
+
+    class Wp:
+        lane_id = -2
+
+        def __init__(self, right, left):
+            self._r, self._l = right, left
+
+        def get_right_lane(self):
+            return self._r
+
+        def get_left_lane(self):
+            return self._l
+
+    side = c2.C2._side_with_room
+    assert side(Wp(Lane(-3), Lane(-1)), 1) == 1 and side(Wp(Lane(-3), Lane(-1)), -1) == -1
+    assert side(Wp(None, Lane(-1)), 1) == -1                      # no lane on the right (a curb): shift left
+    assert side(Wp(Lane(-3, "Sidewalk"), Lane(-1)), 1) == -1
+    assert side(Wp(Lane(-3), Lane(1)), -1) == 1                    # the left lane is oncoming (opposite sign)
+    assert side(Wp(Lane(-3), None), 1) == 1

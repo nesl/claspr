@@ -94,3 +94,25 @@ def test_bad_actions_collisions_and_teardown(carla):
     assert out["done"] and out["outcome"] == "collision" and out["gt"]["collision_with"].startswith("walker")
     b3.teardown()
     assert all(a.destroyed for a in ctx.world.actors)
+
+
+def test_the_smoke_script_asks_the_oracle_at_sim_time_not_tick_time(carla):
+    """flash's smoke: the oracle stayed GO because the script passed tick*0.05 while world sim time starts elsewhere."""
+    import sys
+    sys.path.insert(0, "tools")
+    import pilot_smoke
+    ctx = fc.make_ctx(1)
+    ctx.world.t = 50.0                                      # a live server's elapsed_seconds is not zero-based
+    built = b3.build(ctx, 1, "prop_child")
+    seen = set()
+    for tick in range(400):
+        b3.apply(pilot_smoke.oracle_action(built, ctx.world), tick)
+        seen.add(pilot_smoke.oracle_action(built, ctx.world))
+        ctx.world.tick()
+        out = b3.step(tick)
+        if out["done"]:
+            break
+    assert {"GO", "SLOW", "BRAKE"} <= seen and out["outcome"] in ("stopped", "passed") and not out["gt"]["collision"]
+    assert min(out["gt"]["min_dist_child"], 9) > 2.5
+    old = built["oracle"](400 * 0.05)                       # the old call: a time long before the launch
+    assert old == "GO"

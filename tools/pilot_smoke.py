@@ -10,6 +10,12 @@ import sys
 import numpy as np
 
 
+def oracle_action(built, world):
+    """The pilot's oracle at the world's *simulation* time (elapsed_seconds is not zero-based on a live server), as an arm action string."""
+    o = built["oracle"](world.get_snapshot().timestamp.elapsed_seconds)
+    return o if isinstance(o, str) else "|".join(o)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("id"), ap.add_argument("variant")
@@ -34,7 +40,7 @@ def main():
     out = None
     try:
         for tick in range(a.ticks):
-            action = a.action or (lambda o: o if isinstance(o, str) else "|".join(o))(built["oracle"](tick * 0.05))
+            action = a.action or oracle_action(built, world)
             mod.apply(action, tick)
             world.tick()
             out = mod.step(tick)
