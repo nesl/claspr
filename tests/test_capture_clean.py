@@ -1,7 +1,10 @@
 import numpy as np
+import pytest
 
-from runners import geometry as geo
-from runners.capture_clean import GT_COLUMNS, row
+pytest.importorskip("carla")   # runners.capture_clean imports the CARLA client at module level
+
+from runners import geometry as geo  # noqa: E402
+from runners.capture_clean import GT_COLUMNS, row  # noqa: E402
 
 
 def test_obstacle_free_row_has_the_sb_columns_and_nothing_visible():

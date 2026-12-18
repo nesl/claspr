@@ -1,4 +1,8 @@
-from runners.client import pace_period
+import pytest
+
+pytest.importorskip("carla")   # runners.client imports the CARLA client at module level
+
+from runners.client import pace_period  # noqa: E402
 
 
 def test_unpaced_by_default():

@@ -12,11 +12,17 @@ import random
 import socket
 import time
 
-from runners.sc import paths  # noqa: F401
-from runners.sc.pipeline import PerceptionStage, ControlStage, decode_sensor
-from objects.messages import ControlMessage, PlannerMessage
-from utils.service import send_msg, recv_msg
 from collections import deque
+
+from runners.sc import paths  # noqa: F401
+
+
+def load_pipeline():
+    """Import the Ch3 pipeline (it needs pandas, cv2, torch ...) when a server starts, so ``--help`` works without them."""
+    global PerceptionStage, ControlStage, decode_sensor, ControlMessage, PlannerMessage, send_msg, recv_msg
+    from runners.sc.pipeline import PerceptionStage, ControlStage, decode_sensor
+    from objects.messages import ControlMessage, PlannerMessage
+    from utils.service import send_msg, recv_msg
 
 
 def load_samples(path):
@@ -187,6 +193,7 @@ def main():
     ap.add_argument("--net-trace", default=None)
     ap.add_argument("--delay-log", default=None)
     a = ap.parse_args()
+    load_pipeline()
     (serve_device if a.role == "device" else serve_cloud)(a)
 
 

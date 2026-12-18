@@ -224,6 +224,14 @@ def test_cli_hooks_exist():
     assert "--cloud-host" in out and "--bind" in out
 
 
+def test_the_cloud_server_help_needs_none_of_the_pipelines_libraries():
+    """``--help`` of the Ch3 server must work where pandas, cv2 and the rest are not installed (they load when a server starts)."""
+    code = ("import sys, runpy; sys.modules.update(pandas=None, cv2=None, torch=None, cvxpy=None, ultralytics=None); "
+            "sys.argv = ['servers', '--help']; runpy.run_module('runners.sc.servers', run_name='__main__')")
+    done = subprocess.run([PYC, "-c", code], cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=ROOT))
+    assert done.returncode == 0 and "--cloud-host" in done.stdout and "--bind" in done.stdout, done.stderr[-400:]
+
+
 def fake_bin(tmp_path):
     b = tmp_path / "bin"; b.mkdir(exist_ok=True)
     log = tmp_path / "calls.log"
