@@ -5,7 +5,7 @@
 
 Reads ``<root>/<pilot>/<arm>/<variant>/<run>/`` (a run dir has outcome.json, and decisions.csv for the AoI). A run dir, or any
 directory above it, whose name contains INVALID_, _aborted or CONTENDED, or that holds a file named so, is not counted: it is
-listed apart, with the unfinished runs (no outcome.json). Writes <out>.md and <out>.csv and prints the markdown.
+listed apart, with the unfinished runs (no outcome.json) and the runs the wall watchdog killed (outcome timeout_wall). Writes <out>.md and <out>.csv and prints the markdown.
 
 Per pilot: one row per arm and variant with success n/N and the median AoI (all decisions of the valid runs), and for the
 paired control variant the false alarms. A run succeeds by the pilot's own rule (``success`` below; a ``success`` key in the
@@ -81,6 +81,10 @@ def scan(root):
                 unfinished.append(rel)
             else:
                 out = json.load(open(os.path.join(here, "outcome.json")))
+                if out.get("outcome") == "timeout_wall":     # killed by the wall watchdog: the run did not finish, so it is not a result
+                    skipped.append((rel, "timeout_wall, last tick %s" % out.get("last_tick")))
+                    dirs[:] = []
+                    continue
                 aoi = []
                 path = os.path.join(here, "decisions.csv")
                 if os.path.exists(path):

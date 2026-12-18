@@ -177,3 +177,11 @@ def test_c2_counts_any_cone_or_barrier_contact_as_a_failure(tmp_path):
     assert cells[("c2", "det", "taper")]["ok"] == 0 and cells[("c2", "det_human30", "taper")]["ok"] == 0
     assert cells[("c2", "fm9b", "taper")]["ok"] == 5
     assert pt.verdicts(cells)["c2"]["verdict"] == "PASS"
+
+
+def test_a_run_killed_by_the_wall_watchdog_is_listed_apart_not_counted(tmp_path):
+    d = tmp_path / "b2" / "det" / "stop" / "s1"
+    d.mkdir(parents=True)
+    (d / "outcome.json").write_text(json.dumps({"outcome": "timeout_wall", "last_tick": 40, "metrics": {}}))
+    runs, skipped, unfinished = pt.scan(str(tmp_path))
+    assert runs == [] and skipped == [("b2/det/stop/s1", "timeout_wall, last tick 40")]

@@ -7,6 +7,11 @@ the arm), outcome.json (outcome, the pilot's metrics, seed, variant, arm, versio
 line) and, with --save-frames, frames/<cam>_<tick>.webp (lossless). A finished run (outcome.json present) is skipped unless
 --force; a failing run writes error.txt and the others carry on (exit status 1 at the end).
 
+Every run is a child process of its own (own process group), supervised by the parent: a run that has not finished ``--max-wall``
+(+ ``--hard-grace``, 20 s) wall seconds after it started, whatever it is stuck in (an RPC, the arm, a teardown), has its whole group
+killed; the parent then writes outcome.json with outcome ``timeout_wall`` and the last tick and simulation time it had reached
+(progress.json, written every 20 ticks), clears the world and goes on with the next run. ``--inline`` runs in-process instead (debugging).
+
 The world is asynchronous by default (``--world async``: every live run), the server running freely and the model never waited for:
 a step per new server frame, sim time from the snapshots, camera frames from the sensor callbacks (the cameras' new frames go to
 ``arm.on_frame``, newest wins inside the arm), and a decision that ``arm.poll`` returns is applied to the scenario the moment it
@@ -36,6 +41,8 @@ import numpy as np
 from scenarios.ctx import Ctx
 
 OUT_ROOT = os.environ.get("PILOT_OUT", "/mnt/ssd/claspr/pilots")
+HARD_GRACE_S = 20.0           # beyond --max-wall: the run's own check gets this long to end it before the parent kills the group
+PROGRESS_EVERY = 20           # ticks between writes of progress.json
 MAP = "Town03"
 DT = 0.05
 POLL_S = 0.005          # async: how long to wait for a server frame before polling the arm again
@@ -176,6 +183,8 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
                 tick += 1
                 out = module.step(tick)
                 gt.append(out["gt"])
+                if tick % PROGRESS_EVERY == 0:
+                    _progress(directory, tick, out["gt"].get("t_sim"))
             while not frames.empty():
                 cam, image = frames.get_nowait()
                 last_capture = image.timestamp
@@ -214,6 +223,8 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
     result = {"outcome": outcome, "metrics": metrics, "seed": seed, "variant": variant, "arm": arm_name,
               "versions": vers or versions(), "frame_writer": writer, **world_info}
     json.dump(result, open(os.path.join(directory, "outcome.json"), "w"), indent=1, default=str)
+    if os.path.exists(os.path.join(directory, "progress.json")):     # only for a run that has to be killed
+        os.remove(os.path.join(directory, "progress.json"))
     return result
 
 
@@ -279,7 +290,19 @@ def seeds(text):
     return out
 
 
+def _progress(directory, tick, t_sim):
+    """Where the run has got to, for the parent if it has to kill it (written through a temp file)."""
+    path = os.path.join(directory, "progress.json")
+    with open(path + ".tmp", "w") as fh:
+        json.dump({"tick": tick, "t_sim": t_sim, "wall": time.time()}, fh)
+    os.replace(path + ".tmp", path)
+
+
 def connect(host, port):
+    hook = os.environ.get("PILOT_CONNECT")           # "package.module:function" returning (client, world): for tests
+    if hook:
+        module_name, _, function = hook.partition(":")
+        return getattr(importlib.import_module(module_name), function)(host, port)
     import carla
     client = carla.Client(host, port)
     client.set_timeout(60.0)
@@ -289,11 +312,77 @@ def connect(host, port):
     return client, world
 
 
+def module_of(pilot_id):
+    return importlib.import_module(pilot_id if "." in pilot_id else "scenarios." + pilot_id)
+
+
+def child_main(spec):
+    """One run, in this process (the parent starts it with ``--child <json>``)."""
+    module = module_of(spec["id"])
+    client, world = connect(spec["host"], spec["port"])
+    directory, seed = spec["directory"], spec["seed"]
+    ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(),
+              spawn_points=world.get_map().get_spawn_points(), rng=np.random.default_rng(seed), out_dir=directory)
+    res = run_one(ctx, module, make_arm(spec["arm"], spec["arm_host"], spec["arm_port"]), spec["arm"], spec["variant"], seed, directory,
+                  spec["pace"], spec["save_frames"], versions(client), spec["argv"], spec["world"], spec["max_wall"])
+    print("{} {} {} s{}: {}".format(spec["id"], spec["arm"], spec["variant"], seed, res["outcome"]), flush=True)
+    return 0
+
+
+def kill_group(proc, grace=5.0):
+    """Kill the child's whole process group: TERM, then KILL when it does not go in ``grace`` seconds."""
+    import signal
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(timeout=grace)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def supervise(spec, hard_limit_s, world=None):
+    """Run one child; kill its group at ``hard_limit_s`` and write the timeout_wall outcome. Returns the outcome string."""
+    directory = spec["directory"]
+    os.makedirs(directory, exist_ok=True)
+    t0 = time.monotonic()
+    proc = subprocess.Popen([sys.executable, "-m", "pilots.run", "--child", json.dumps(spec)], start_new_session=True)
+    try:
+        code = proc.wait(timeout=hard_limit_s)
+    except subprocess.TimeoutExpired:
+        kill_group(proc)
+        last = {}
+        try:
+            last = json.load(open(os.path.join(directory, "progress.json")))
+        except (OSError, ValueError):
+            pass
+        result = {"outcome": "timeout_wall", "metrics": {}, "seed": spec["seed"], "variant": spec["variant"], "arm": spec["arm"],
+                  "world": spec["world"], "wall_limit_s": hard_limit_s, "killed_after_s": time.monotonic() - t0,
+                  "last_tick": last.get("tick"), "last_t_sim": last.get("t_sim"), "note": "killed by the parent's wall-clock watchdog"}
+        json.dump(result, open(os.path.join(directory, "outcome.json"), "w"), indent=1)
+        if world is not None:
+            try:
+                clean_world(world)       # the killed child could not destroy its actors
+            except Exception as exc:     # a server that is itself stuck: say so, the next run will fail loudly
+                open(os.path.join(directory, "error.txt"), "w").write("world cleanup after the kill failed: %r\n" % (exc,))
+        print("{} {} {} s{}: timeout_wall (killed after {:.0f} s, last tick {})".format(
+            spec["id"], spec["arm"], spec["variant"], spec["seed"], time.monotonic() - t0, last.get("tick")), flush=True)
+        return "timeout_wall"
+    if code != 0 and not os.path.exists(os.path.join(directory, "outcome.json")):
+        open(os.path.join(directory, "error.txt"), "w").write("the run's process exited with status %s\n" % code)
+        print("{} {} {} s{}: FAILED (exit {})".format(spec["id"], spec["arm"], spec["variant"], spec["seed"], code), flush=True)
+        return "failed"
+    return "ok"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--id", required=True, help="pilot id: a1 a2 b1 b2 b3 c1 c2")
-    ap.add_argument("--arm", required=True, help="comma-separated arm names")
-    ap.add_argument("--variant", required=True, help="comma-separated variants, or 'all'")
+    ap.add_argument("--id", default="", help="pilot id: a1 a2 b1 b2 b3 c1 c2")
+    ap.add_argument("--arm", default="", help="comma-separated arm names")
+    ap.add_argument("--variant", default="", help="comma-separated variants, or 'all'")
     ap.add_argument("--seeds", default="1-5")
     ap.add_argument("--out", default=OUT_ROOT)
     ap.add_argument("--host", default="localhost")
@@ -305,10 +394,17 @@ def main(argv=None):
     ap.add_argument("--delta", type=float, default=0.0, help="async only: fixed_delta_seconds (0: variable, sim time follows wall time)")
     ap.add_argument("--max-wall", type=float, default=300.0, help="a run is cut off (outcome timeout) after this many wall seconds")
     ap.add_argument("--pace", choices=("realtime", "fast"), default="realtime", help="sync only: a tick takes at least dt of wall time")
+    ap.add_argument("--hard-grace", type=float, default=HARD_GRACE_S, help="seconds beyond --max-wall before the parent kills the run's process group")
+    ap.add_argument("--inline", action="store_true", help="run in this process, with no watchdog (debugging)")
+    ap.add_argument("--child", help=argparse.SUPPRESS)
     ap.add_argument("--save-frames", action="store_true")
     ap.add_argument("--force", action="store_true", help="redo runs that already have an outcome.json")
     a = ap.parse_args(argv)
-    module = importlib.import_module("scenarios." + a.id)
+    if a.child:
+        return child_main(json.loads(a.child))
+    if not a.id or not a.arm or not a.variant:
+        ap.error("--id, --arm and --variant are required")
+    module = module_of(a.id)
     client, world = connect(a.host, a.port)
     import carla
     settings = world.get_settings()
@@ -323,6 +419,13 @@ def main(argv=None):
                 for arm_name in a.arm.split(","):
                     directory = run_dir(a.out, a.id, arm_name, variant, seed)
                     if os.path.exists(os.path.join(directory, "outcome.json")) and not a.force:
+                        continue
+                    if not a.inline:
+                        spec = {"id": a.id, "arm": arm_name, "variant": variant, "seed": seed, "directory": directory, "host": a.host, "port": a.port,
+                                "arm_host": a.arm_host, "arm_port": a.arm_port, "pace": a.pace, "save_frames": a.save_frames,
+                                "argv": sys.argv, "world": a.world, "max_wall": a.max_wall}
+                        if supervise(spec, a.max_wall + a.hard_grace, world) == "failed":
+                            failed += 1
                         continue
                     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(),
                               spawn_points=world.get_map().get_spawn_points(), rng=np.random.default_rng(seed), out_dir=directory)

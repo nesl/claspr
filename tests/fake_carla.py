@@ -313,6 +313,17 @@ class World:
                 a._t.location.y += a._v.y * self.dt
 
 
+def _settings_api():
+    World.get_settings = lambda self: getattr(self, "_settings", WorldSettings())
+    World.apply_settings = lambda self, st: setattr(self, "_settings", st)
+    World.get_map = lambda self: Map()
+    Map.get_spawn_points = lambda self: [Transform(Location(float(x), 0.0, 0.3), Rotation(yaw=0.0)) for x in (0, 10, 20)]
+    World.get_blueprint_library = lambda self: BpLib()
+
+
+_settings_api()
+
+
 def make_ctx(seed=1, out_dir="/tmp"):
     from scenarios.ctx import Ctx
     world = World()
@@ -323,13 +334,22 @@ def make_ctx(seed=1, out_dir="/tmp"):
                rng=np.random.default_rng(seed), out_dir=out_dir)
 
 
-def install(monkeypatch):
-    names = ("Location", "Rotation", "Vector3D", "Transform", "VehicleControl", "WalkerControl", "WalkerBoneControlIn",
+class WorldSettings:
+    def __init__(self, synchronous_mode=False, fixed_delta_seconds=0.0, **kw):
+        self.synchronous_mode, self.fixed_delta_seconds = synchronous_mode, fixed_delta_seconds
+
+
+def install(monkeypatch=None):
+    """Put the fake ``carla`` module in sys.modules (monkeypatched away at test end, or for good in a child process)."""
+    names = ("WorldSettings", "Location", "Rotation", "Vector3D", "Transform", "VehicleControl", "WalkerControl", "WalkerBoneControlIn",
              "TrafficLightState", "VehicleLightState", "LaneType", "CityObjectLabel")
     mod = types.ModuleType("carla")
     for n in names:
         setattr(mod, n, globals()[n])
-    monkeypatch.setitem(sys.modules, "carla", mod)
+    if monkeypatch is None:
+        sys.modules["carla"] = mod
+    else:
+        monkeypatch.setitem(sys.modules, "carla", mod)
 
 
 def make_junction_ctx(seed=1, out_dir="/tmp"):
