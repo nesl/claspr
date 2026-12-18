@@ -70,3 +70,15 @@ def test_the_csv_keeps_its_columns_and_adds_the_split(tmp_path, monkeypatch):
     assert float(row["pre_ms_med"]) == 1.0 and float(row["post_ms_med"]) == 3.0
     assert float(row["model_ms_med"]) == 3.5 and float(row["model_ms_repmin"]) == 3.5 and float(row["model_ms_p99"]) == 5.0
     assert float(row["total_ms_med"]) == sum(float(row[k + "_ms_med"]) for k in ("pre", "model", "post"))
+
+
+def test_load_frames_reads_the_selection_beside_a_symlinked_frames_dir(tmp_path):
+    big = tmp_path / "big"
+    (big / "frames").mkdir(parents=True)
+    (big / "selection.csv").write_text("file\na.png\nb.png\n")
+    small = tmp_path / "small"
+    small.mkdir()
+    (small / "selection.csv").write_text("file\na.png\n")
+    (small / "frames").symlink_to(big / "frames")
+    Image.fromarray(np.zeros((2, 2, 3), np.uint8)).save(big / "frames" / "a.png")
+    assert len(profile.load_frames(str(small / "frames"))) == 1

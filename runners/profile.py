@@ -37,7 +37,8 @@ def gpu_state():
 
 
 def load_frames(d):
-    names = [r["file"] for r in csv.DictReader(open(os.path.join(d, "..", "selection.csv")))]
+    """Frames listed in <d>/../selection.csv; the parent is taken by name, so a ``frames`` symlink keeps its own selection."""
+    names = [r["file"] for r in csv.DictReader(open(os.path.normpath(os.path.join(d, "..", "selection.csv"))))]
     return [np.array(Image.open(os.path.join(d, n)).convert("RGB")) for n in names]
 
 
