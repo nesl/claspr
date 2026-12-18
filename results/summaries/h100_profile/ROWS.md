@@ -15,7 +15,7 @@
 | qwen35_32b | - | - | - | - | - | TO |
 | qwen35_35b | - | - | - | - | - | TO |
 | qwen35_4b | - | - | - | - | - | TO |
-| qwen35_9b | - | - | - | - | - | TO |
+| qwen35_9b | - | - | - | - | - | To- |
 | rfdetr_2xl | TO | - | TO | TO | - | - |
 | rfdetr_large | TO | - | TO | TO | - | - |
 | rfdetr_medium | TO | - | TO | TO | - | - |
@@ -48,4 +48,4 @@ VLA/WAM backends return no detections by design (no output dump possible); VLM d
 INVALID (excluded): yoloe26_trt_fp16_INVALID_ptfallback.csv (engines not loaded).
 PT16 = half=True via local wrapper (ultralytics) or half() (GDINO). TRTTF32 = TF32 engine. FastWorld not run.
 
-Missing cells (T/O): alpamayo15 native(bf16/default) no outputs; epona native(bf16/default) no outputs; gdino_base PT16 not timed; gdino_tiny PT16 not timed; simlingo native(bf16/default) no outputs
+Missing cells (T/O): alpamayo15 native(bf16/default) no outputs; epona native(bf16/default) no outputs; gdino_base PT16 not timed; gdino_tiny PT16 not timed; qwen35_9b native(bf16/default) no outputs; simlingo native(bf16/default) no outputs

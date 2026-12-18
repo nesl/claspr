@@ -15,3 +15,9 @@ Caveats
 - vLLM 0.31.0+cu129 on driver 570 (CUDA 12.8); torch 2.13.0+cu129. Detectors: torch 2.11.0+cu128, ultralytics 8.4.244, TensorRT 10.13.3.9.
 - Output dumps (results/dumps): detections of the first timed pass; present only for rows run through scripts/prof_dump.py (RF-DETR TRT, R0, YOLOE TRT rerun, YOLO26 TRT FP16 dump pass, 35B/32B VLM passes, OV-DEIM s/l, YOLO-World s/l, GDINO tiny, YOLOE PT).
 - Other tenants were active on GPUs 0, 1 and 3 and on CPU (load average 4 to 6 of 128 cores); GPU2 itself had no foreign process (every row status ok).
+
+## Dump colour order and alignment (final)
+- dump4_* files: frames fed in true BGR (cv2.imread order, no conversion), field color_order_fed in each JSON. All 200 frames kept (warmup_dropped recorded; dumps are untimed passes).
+- Older ultralytics-family dumps (RGB fed as BGR) are in dumps_rgbasbgr/ and must not be used; non-default-warmup dumps from before are in dumps_misaligned_warmup/.
+- YOLOE-26 TRT FP16: 0 detections with task=segment too (even conf=0.001); the FP16 engine is numerically broken. TRT FP32 and PT are fine. dump5_yoloe_seg_trt* repeats this with explicit task=segment.
+- YOLOE timing rows already used task=segment (stem contains "seg").
