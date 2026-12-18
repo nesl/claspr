@@ -181,7 +181,43 @@ def key_boxes(keys, ego, cam_t, width, height):
         locs = [a.get_transform().location for a in actors]
         dist = min((math.dist((l.x, l.y, l.z), (e.x, e.y, e.z)) for l in locs), default=None)
         out[name] = {"box": [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None,
-                     "distance_m": dist, "n": len(actors)}
+                     "distance_m": dist, "n": len(actors), **pose_in_ego(actors, ego)}
+    return out
+
+
+def pose_in_ego(actors, ego):
+    """The nearest member's pose in the ego frame, for the variant confound check: ``ahead_m`` and ``right_m`` of its centre and its yaw relative to
+    the ego's heading (0: facing away from the ego, driving the same way; +-180: facing it), in degrees in [-180, 180)."""
+    if not actors:
+        return {}
+    et = ego.get_transform()
+    e = et.location
+    a = min(actors, key=lambda x: math.dist((x.get_transform().location.x, x.get_transform().location.y), (e.x, e.y)))
+    at = a.get_transform()
+    yaw = math.radians(et.rotation.yaw)
+    dx, dy = at.location.x - e.x, at.location.y - e.y
+    rel = (at.rotation.yaw - et.rotation.yaw + 180.0) % 360.0 - 180.0
+    return {"ahead_m": dx * math.cos(yaw) + dy * math.sin(yaw), "right_m": -dx * math.sin(yaw) + dy * math.cos(yaw), "yaw_rel_deg": rel}
+
+
+WEATHER_FIELDS = ("cloudiness", "precipitation", "precipitation_deposits", "wind_intensity", "sun_azimuth_angle", "sun_altitude_angle", "fog_density",
+                  "fog_distance", "fog_falloff", "wetness", "scattering_intensity", "mie_scattering_scale", "rayleigh_scattering_scale")
+
+
+def weather_of(world):
+    """The world's weather and lighting as a plain dict (None where this CARLA has no such field), for the confound check."""
+    weather = world.get_weather() if hasattr(world, "get_weather") else None
+    return {f: getattr(weather, f, None) for f in WEATHER_FIELDS} if weather is not None else None
+
+
+def actor_types(keys):
+    """``{name: {type_id, extent}}`` of the first member of each key actor: blueprint and bounding-box half sizes."""
+    out = {}
+    for name, actors in keys.items():
+        if actors:
+            box = getattr(actors[0], "bounding_box", None)
+            ext = getattr(box, "extent", None)
+            out[name] = {"type_id": actors[0].type_id, "extent": [ext.x, ext.y, ext.z] if ext is not None else None}
     return out
 
 
@@ -275,7 +311,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
     entry = {"level": level, "map": map_name, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
              "outcome": outcome, "world": "sync", "ego_policy": EGO_POLICY, "camera": camera_name, "channel_order": "RGB",
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
-             "key_actors": sorted(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
+             "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
              "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction") if k in built["params"]}}
     if entry["status"] == "ok":
         os.makedirs(out_dir, exist_ok=True)

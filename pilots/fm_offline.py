@@ -317,8 +317,8 @@ def check_bank(path, load=None):
 
     Checks: every line is JSON with the required keys; the pilot is known; the label is within the pilot's options (two-head pilots: every head);
     ``id`` is unique; ``seed`` and ``t`` are numbers; the image exists, opens and is RGB; the boxes are four numbers inside the image; ``dist_m``
-    is a non-negative number or null; ``group`` is hazard or control; C1 rows carry an instruction; and every (pilot, seed) has both hazard and control
-    frames. Warnings: hazard frames without a GT box (F3 skips them), without a DET box (F2), a t that is not on the 0.25 s grid (F4)."""
+    is a non-negative number or null; ``group`` is hazard or control; C1 rows carry an instruction; every (pilot, seed) has both hazard and control
+    frames; and, when dump_bank manifests sit under the bank folder, the variants differ only in the cue (tools/variant_confound_check.py). Warnings: hazard frames without a GT box (F3 skips them), without a DET box (F2), a t that is not on the 0.25 s grid (F4)."""
     errors, warnings = [], []
     file = path if path.endswith(".jsonl") else os.path.join(path, "bank.jsonl")
     if not os.path.exists(file):
@@ -406,7 +406,28 @@ def check_bank(path, load=None):
     for pilot, by_size in sizes.items():
         if len(by_size) > 1:
             warnings.append("%s: images of different sizes %s" % (pilot, ", ".join("%dx%d (%d)" % (w, h, c) for (w, h), c in sorted(by_size.items()))))
+    errors += confound_errors(base)
     return errors, warnings, {"frames": n, "pilots": sorted({p for p, _ in groups}), "runs": len(groups)}
+
+
+def confound_errors(base):
+    """Findings of tools/variant_confound_check.py for the dump_bank manifests under ``base`` (``<base>/<pilot>/manifest.json``), as error strings: a bank
+    whose hazard and control variants differ in more than the cue fails before scoring. No manifests, no check."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "variant_confound_check.py")
+    if not os.path.exists(path) or not os.path.isdir(base) or not any(os.path.exists(os.path.join(base, d, "manifest.json")) for d in os.listdir(base)):
+        return []
+    spec = importlib.util.spec_from_file_location("variant_confound_check", path)
+    vcc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vcc)
+    out = []
+    for pilot, data in vcc.load_manifests(root=base).items():
+        findings, _, _ = vcc.check(data, pilot)
+        for f in findings:
+            out.append("confound: %s level %s seed %s %s vs %s%s %s: %s vs %s (tolerance %s)" % (
+                pilot, f["level"], f["seed"], f["a"], f["b"], "" if f["k"] is None else " k=%s" % f["k"], f["feature"] + (" of " + f["actor"] if f["actor"] else ""),
+                f["value_a"], f["value_b"], f["tol"]))
+    return out
 
 
 def report_check(errors, warnings, stats, out=print):
