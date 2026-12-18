@@ -40,7 +40,7 @@ def test_the_built_dict_matches_the_interface_and_the_arm_contract(carla):
     assert min(u for u, v in poly) < 640 < max(u for u, v in poly)         # the lane straddles the image centre
     assert max(v for u, v in poly) == 720 and min(v for u, v in poly) > 360                 # road is below the horizon
     assert built["params"]["stop_line_m"] == pytest.approx(100.0 - built["ego"].get_transform().location.x, abs=1.0)
-    assert scene["stop_line_dist_m"]((0, 0, 1, 1), 0.0) == pytest.approx(built["params"]["stop_line_m"], abs=1.0)
+    assert scene["stop_line_dist_m"]((0, 0, 1, 1), 0.0) == b2.NO_GROUND_M                  # a box above the horizon has no ground point
     assert built["oracle"](0.0) == "GO" and built["params"]["ego_kmh"] == 40.0
 
 
@@ -150,3 +150,26 @@ def test_the_arm_callbacks_read_recorded_state_and_never_the_live_world(carla):
     assert built["oracle"](t) == "GO"
     snap = b2.PILOT.snapshot_at if hasattr(b2.PILOT, "snapshot_at") else None
     assert snap is not None
+
+
+def _history(module):
+    """The recorded history of the scenario instance a module built (found through the export closure)."""
+    cell = [c.cell_contents for c in module.build.__closure__ if isinstance(c.cell_contents, dict)][0]
+    return list(cell["s"].history)
+
+
+def test_stop_line_dist_is_the_detected_persons_ground_distance_to_the_line(carla):
+    ctx = fc.make_ctx(1)
+    built = b2.build(ctx, 1, "stop")
+    for tick in range(10):
+        ctx.world.tick()
+        b2.step(tick)
+    scene, t = built["scene"], 0.5
+    officer = built["actors"]["officer"].get_transform().location
+    pose = next(h[1] for h in sorted(_history(b2), key=lambda h: abs(h[0] - t)) if h[2] is not None)
+    foot = b2.project(pose, (officer.x, officer.y, 0.0))
+    box = (foot[0] - 15, foot[1] - 80, foot[0] + 15, foot[1])                      # 30 x 80 px, feet at the bottom edge
+    assert scene["stop_line_dist_m"](box, t) == pytest.approx(6.0, abs=0.3)         # the officer stands 6 m before the line
+    shifted = (box[0], box[1] - 20, box[2], box[3] - 20)                            # feet higher in the image: farther away
+    assert scene["stop_line_dist_m"](shifted, t) > 7.0
+    assert abs(scene["stop_line_dist_m"](box, t) - built["params"]["stop_line_m"]) > 20     # no longer the ego's own distance

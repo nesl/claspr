@@ -23,6 +23,7 @@ BLEND_S = 0.5                        # the arm takes this long to come up
 WAVE_HZ = 1.5
 CAM = {"x": 1.5, "z": 1.6, "f": 640.0, "w": 1280, "h": 720}   # the ego's front camera: fov 90 at 1280x720
 LANE_SAMPLES_M = [3.0 * k for k in range(1, 21)]
+NO_GROUND_M = 1.0e6                  # stop_line_dist_m for a box with no ground point (its foot is above the horizon)
 # bone -> (pitch, yaw, roll) in degrees; right arm up and out, forearm straight, palm forward. UNTUNED.
 POSE_STOP = {"crl_arm__R": (0.0, 0.0, -85.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}   # arm raised straight up: checked by eye on CARLA 0.9.15
 POSE_WAVE_BASE = {"crl_arm__R": (90.0, 0.0, 0.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}   # arm out to the side
@@ -174,13 +175,28 @@ class B2(C.Pilot):
         return C.clip_to_image([p for p in pts if p], CAM["w"], CAM["h"])
 
     def stop_line_dist_m(self, box, t_capture):
-        """Along-lane distance from the ego at the capture time to the officer's stop line (the box is not used)."""
-        rec = self._recorded(t_capture)
+        """How far before the stop line the person in ``box`` stands, along the lane (negative: past the line).
+
+        The box's bottom centre is taken to the ground through the camera at the capture time (the recorded ego pose and the
+        recorded lane height), and its distance to the stop line is measured along the ego's heading. A box whose foot is
+        at or above the horizon has no ground point: NO_GROUND_M is returned.
+        """
+        rec = self._recorded(t_capture, with_lane=True)
         if rec is None:
-            return math.inf
-        pose = rec[1]
+            return NO_GROUND_M
+        _, pose, (left, _) = rec
+        ground = sum(p[2] for p in left) / len(left)
+        u, v = (box[0] + box[2]) / 2.0, box[3]
+        rr, uu = (u - CAM["w"] / 2) / CAM["f"], -(v - CAM["h"] / 2) / CAM["f"]       # the pixel's ray: 1 forward, rr right, uu up
+        cam_z = pose[2] + CAM["z"]
+        if uu >= 0 or cam_z <= ground:
+            return NO_GROUND_M
+        reach = (ground - cam_z) / uu                                                 # ray length (in forward units) to the ground
         fx, fy = C.forward(pose[3])
-        return (self.line_xy[0] - pose[0]) * fx + (self.line_xy[1] - pose[1]) * fy
+        rx, ry = -fy, fx
+        gx = pose[0] + CAM["x"] * fx + reach * (fx + rr * rx)
+        gy = pose[1] + CAM["x"] * fy + reach * (fy + rr * ry)
+        return (self.line_xy[0] - gx) * fx + (self.line_xy[1] - gy) * fy
 
     def oracle(self, t_sim):
         if self.onset_t is None or t_sim < self.onset_t:
