@@ -1,21 +1,27 @@
-"""Cross-device table: one row per model x backend, per-device columns for latency, recall, first detection, versions.
+"""Cross-device table: one row per model x precision, per-device columns for latency, recall, first detection, versions.
 
     python tools/device_table.py OUT_PREFIX --device A6000 --timing profile_det_rect.csv --scores frames200_scores.csv \
-        --first accuracy_seq_runs.csv --manifest MANIFEST.csv  [--device orin --timing predict_bench_*.json ...]
+        --first accuracy_seq_runs.csv --manifest MANIFEST.csv  [--device thor --timing bench_*.json --manifest MANIFEST.json]
 
 Each --device starts a device; the options after it belong to it (--timing, --manifest, --scores, --first; each may
-repeat). Writes OUT_PREFIX.md and OUT_PREFIX.csv.
+repeat). --device-label shows a different name than the one given (a profiler CSV run on the H100 still says edge_a6000
+in its device field); --precision pt16|pt32 sets what a plain PyTorch row is. Writes OUT_PREFIX.md and OUT_PREFIX.csv.
+
+Precision is pt32, pt16, trt16 (or trt32). The repo profiler runs PyTorch in FP32, so a plain row is pt32 unless the
+device's manifest or --precision says otherwise; a TensorRT row is trt16 unless its name says _trt32.
 
 Inputs
-  --timing    results/summaries/profile_det*.csv (A6000; a plain row is the PyTorch model at the ultralytics default, pt32, a *_trtr /
-              *_baked_trtr row its engine; total_ms_med = p50) or a predict_bench JSON (reps: backend -> [{p50, ...}],
-              versions: {...}; the p50 is the median over reps). Stems are the model name without suffix.
+  --timing    results/summaries/profile_det*.csv (a plain row is the PyTorch model, a *_trtr / *_baked_trtr row its engine;
+              total_ms_med = p50) or a predict_bench JSON (reps: backend -> [{p50, ...}], versions: {...}; the p50 is the
+              median over reps; backend keys pt16, pt32, trt). Stems are the model name without suffix.
   --scores    score CSV with model, backend, conf, iou, recall_<bin> columns (frames200_scores.csv).
   --first     runners.score_det seq-run CSV (model, run, first_m_c<conf>_iou<iou>); a model name carries its backend as a
               suffix (none = pt32, _pt16, _trt / _trtr). The first-detection column is the median over runs.
-  --manifest  CSV with model (suffix as above), torch, ultralytics, tensorrt, numpy (any may be absent).
-A row is flagged DIFF when its PyTorch (pt16/pt32) and TensorRT sides of the same model on the same device were made
-under different torch, ultralytics or numpy versions, and ? when one side's versions are unknown.
+  --manifest  CSV with model (suffix as above), torch, ultralytics, tensorrt, numpy (any may be absent), or a dump
+              MANIFEST.json (versions.packages, dump_precision: {"*_pt.json": "PT FP16", "*_trt.json": "TRT FP16"}),
+              whose versions then apply to every row of the device.
+A row is flagged DIFF when its PyTorch and TensorRT sides of the same model on the same device were made under different
+torch, ultralytics or numpy versions, and ? when one side's versions are unknown.
 """
 import argparse
 import csv
@@ -26,54 +32,64 @@ import statistics
 BINS = ("58_100", "100_150", "150_221")
 CONF, IOU = "0.25", "0.5"
 LIBS = ("torch", "ultralytics", "numpy")
-SUFFIX = re.compile(r"(_baked)?(_trtr|_trt)$|_pt16$|_pt32$")
+SUFFIX = re.compile(r"(_baked)?(_trt32r?|_trtr?)$|_pt16$|_pt32$")
 
 
-def split(name):
-    """('yolo26m_baked_trtr') -> ('yolo26m', 'trt'); a plain name is the pt32 reference."""
+def split(name, pt="pt32"):
+    """('yoloe26n_baked_trtr') -> ('yoloe26n', 'trt16'); a plain name is the PyTorch model, ``pt`` precision."""
     m = SUFFIX.search(name)
-    stem = name[:m.start()] if m else name
-    return stem, "trt" if m and m.group().endswith(("_trtr", "_trt")) else (m.group()[1:] if m else "pt32")
+    if not m:
+        return name, pt
+    g = m.group()
+    return name[:m.start()], "pt" + g[3:] if g.startswith("_pt") else ("trt32" if "32" in g else "trt16")
 
 
-def timings(path):
-    """{(model, backend): (p50 ms, versions or None)}"""
+def precision(label, pt="pt32"):
+    """A backend label as a precision: pt16 / pt32 / trt16 / trt32 stay, trt means trt16, pt means ``pt``."""
+    return {"trt": "trt16", "pt": pt}.get(label, label)
+
+
+def timings(path, pt="pt32"):
+    """{(model, precision): (p50 ms, versions or None)}"""
     if path.endswith(".json"):
         d = json.load(open(path))
-        return {(d["stem"], b): (statistics.median(r["p50"] for r in reps), d.get("versions"))
+        return {(d["stem"], precision(b, pt)): (statistics.median(r["p50"] for r in reps), d.get("versions"))
                 for b, reps in d["reps"].items()}
+    return {split(r["model"], pt): (float(r["total_ms_med"]), None) for r in csv.DictReader(open(path))}
+
+
+def manifest(path, pt="pt32"):
+    """(per-row versions {(model, precision): {...}}, device-wide versions {...}, plain PyTorch precision)."""
+    if path.endswith(".json"):
+        d = json.load(open(path))
+        pk = d.get("versions", {}).get("packages", {})
+        ver = {k: v for k, v in ((k, next((pk[n] for n in pk if n.split("-")[0] == k), None)) for k in LIBS + ("tensorrt",)) if v}
+        fp = {m.group(1).lower(): "pt" + m.group(2) for p in d.get("dump_precision", {}).values()
+              for m in [re.match(r"(PT|TRT) FP(16|32)", p)] if m}
+        return {}, ver, fp.get("pt", pt)
     out = {}
     for r in csv.DictReader(open(path)):
-        stem, be = split(r["model"])
-        out[(stem, be)] = (float(r["total_ms_med"]), None)
-    return out
+        out[split(r["model"], pt)] = {k: r[k] for k in ("torch", "ultralytics", "tensorrt", "numpy") if r.get(k)}
+    return out, {}, pt
 
 
-def versions(path):
-    out = {}
-    for r in csv.DictReader(open(path)):
-        stem, be = split(r["model"])
-        out[(stem, be)] = {k: r[k] for k in ("torch", "ultralytics", "tensorrt", "numpy") if r.get(k)}
-    return out
-
-
-def scores(path):
-    return {(r["model"], r["backend"]): [r["recall_" + b] for b in BINS]
+def scores(path, pt="pt32"):
+    return {(r["model"], precision(r["backend"], pt)): [r["recall_" + b] for b in BINS]
             for r in csv.DictReader(open(path)) if r["conf"] == CONF and r["iou"] == IOU}
 
 
-def first_m(path):
+def first_m(path, pt="pt32"):
     runs = {}
     for r in csv.DictReader(open(path)):
         v = r.get("first_m_c%s_iou%s" % (CONF, IOU))
         if v:
-            runs.setdefault(split(r["model"]), []).append(float(v))
+            runs.setdefault(split(r["model"], pt), []).append(float(v))
     return {k: statistics.median(v) for k, v in runs.items()}
 
 
 def flag(vers, model):
     """'' when the PyTorch and TensorRT sides agree, DIFF <libs> when not, ? when a side is unknown."""
-    sides = [[v for be, v in vers.items() if be[0] == model and be[1] in grp and v] for grp in (("pt16", "pt32"), ("trt",))]
+    sides = [[v for (m, pr), v in vers.items() if m == model and pr[:2] == grp and v] for grp in ("pt", "tr")]
     if not all(sides):
         return "?"
     diff = [k for k in LIBS if len({s[0].get(k) for s in sides if s[0].get(k)}) > 1]
@@ -81,29 +97,36 @@ def flag(vers, model):
 
 
 def build(devices):
-    """devices: [{name, timing: [paths], manifest: [paths], scores: [paths], first: [paths]}] -> (header, rows)."""
+    """devices: [{name, label?, precision?, timing, manifest, scores, first: [paths]}] -> (header, rows)."""
     per = []
     for d in devices:
+        pt, wide = d.get("precision") or "pt32", {}
+        for p in d["manifest"]:     # the manifest says what plain PyTorch means unless --precision does
+            pt = d.get("precision") or manifest(p, pt)[2]
         t, v, s, f = {}, {}, {}, {}
         for p in d["timing"]:
-            for k, (ms, ver) in timings(p).items():
+            for k, (ms, ver) in timings(p, pt).items():
                 t[k] = ms
                 if ver:
                     v[k] = ver
         for p in d["manifest"]:
-            v.update(versions(p))
+            rows, wide, _ = manifest(p, pt)
+            v.update(rows)
+        for k in t:
+            if wide and not v.get(k):
+                v[k] = wide
         for p in d["scores"]:
-            s.update(scores(p))
+            s.update(scores(p, pt))
         for p in d["first"]:
-            f.update(first_m(p))
-        per.append((d["name"], t, v, s, f))
+            f.update(first_m(p, pt))
+        per.append((d.get("label") or d["name"], t, v, s, f))
     keys = sorted({k for _, t, _, s, _ in per for k in list(t) + list(s)})
-    header = ["model", "backend"]
+    header = ["model", "backend", "precision"]
     for n, *_ in per:
         header += ["%s ms p50" % n] + ["%s recall %s" % (n, b.replace("_", "-")) for b in BINS] + ["%s first m" % n, "%s versions" % n, "%s flag" % n]
     rows = []
     for model, be in keys:
-        row = [model, be]
+        row = [model, "trt" if be.startswith("trt") else "pt", be]
         for _, t, v, s, f in per:
             ver = v.get((model, be)) or {}
             row += ["%.2f" % t[(model, be)] if (model, be) in t else "-"] + s.get((model, be), ["-"] * 3) + [
@@ -131,6 +154,8 @@ def main():
         val = next(it, None)
         if opt == "--device":
             devices.append({"name": val, "timing": [], "manifest": [], "scores": [], "first": []})
+        elif opt in ("--device-label", "--precision") and devices:
+            devices[-1][opt[2:].replace("device-", "")] = val
         elif opt in ("--timing", "--manifest", "--scores", "--first") and devices:
             devices[-1][opt[2:]].append(val)
         else:
