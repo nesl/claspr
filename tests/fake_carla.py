@@ -1,0 +1,228 @@
+"""A small stand-in for the parts of the CARLA 0.9.15 API the pilot scenarios use, on a straight road along +x.
+
+``install(monkeypatch)`` registers it as ``carla``; ``make_ctx()`` builds a Ctx on a 400 m road with one traffic light whose
+stop line is at x = 100 and spawn points at x = 0, 10, 20; ``World.tick()`` advances every actor by ``dt`` with a trivial
+longitudinal model (walkers walk at their control speed along their direction).
+"""
+import math
+import sys
+import types
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+class Location:
+    def __init__(self, x=0.0, y=0.0, z=0.0):
+        self.x, self.y, self.z = x, y, z
+
+
+class Rotation:
+    def __init__(self, pitch=0.0, yaw=0.0, roll=0.0):
+        self.pitch, self.yaw, self.roll = pitch, yaw, roll
+
+
+class Vector3D(Location):
+    pass
+
+
+class Transform:
+    def __init__(self, location=None, rotation=None):
+        self.location, self.rotation = location or Location(), rotation or Rotation()
+
+
+class VehicleControl:
+    def __init__(self, throttle=0.0, steer=0.0, brake=0.0, **kw):
+        self.throttle, self.steer, self.brake = throttle, steer, brake
+
+
+class WalkerControl:
+    def __init__(self, direction=None, speed=0.0, jump=False):
+        self.direction, self.speed = direction or Vector3D(), speed
+
+
+class WalkerBoneControlIn:
+    def __init__(self, bone_transforms=()):
+        self.bone_transforms = list(bone_transforms)
+
+
+class TrafficLightState:
+    Red, Yellow, Green, Off, Unknown = "Red", "Yellow", "Green", "Off", "Unknown"
+
+
+class VehicleLightState:
+    Special1 = "Special1"
+
+
+class Actor:
+    def __init__(self, world, bp, transform, attach_to=None):
+        self.world, self.type_id, self.id = world, bp.id, world.next_id()
+        self.attributes = dict(bp.attributes)
+        self._t, self._v, self.attach_to = transform, Vector3D(), attach_to
+        self._control, self.destroyed, self.calls = VehicleControl(), False, []
+        self.listener = None
+
+    def get_transform(self):
+        if self.attach_to is not None:
+            p = self.attach_to.get_transform()
+            return Transform(Location(p.location.x, p.location.y, p.location.z), Rotation(0, p.rotation.yaw, 0))
+        return self._t
+
+    def get_location(self):
+        return self.get_transform().location
+
+    def get_velocity(self):
+        return self._v
+
+    def set_transform(self, t):
+        self._t = t
+
+    def set_target_velocity(self, v):
+        self._v = v
+
+    def get_control(self):
+        return self._control
+
+    def apply_control(self, c):
+        self._control = c
+        self.calls.append(("control", c))
+
+    def set_bones(self, c):
+        self.calls.append(("bones", c))
+
+    def blend_pose(self, v):
+        self.calls.append(("blend", v))
+
+    def set_simulate_physics(self, on):
+        self.calls.append(("physics", on))
+
+    def add_impulse(self, v):
+        self.calls.append(("impulse", v))
+
+    def listen(self, cb):
+        self.listener = cb
+
+    def destroy(self):
+        self.destroyed = True
+        return True
+
+
+class Light(Actor):
+    def __init__(self, world, x):
+        self.world, self.id, self.type_id, self.x, self.state, self.frozen = world, world.next_id(), "traffic.traffic_light", x, "Red", False
+        self.destroyed = False
+
+    def get_stop_waypoints(self):
+        return [Waypoint(self.x)]
+
+    def set_state(self, s):
+        self.state = s
+
+    def freeze(self, on):
+        self.frozen = on
+
+    def get_state(self):
+        return self.state
+
+
+class Waypoint:
+    lane_width = 3.5
+
+    def __init__(self, x):
+        self.x = x
+        self.transform = Transform(Location(x, 0.0, 0.0), Rotation(yaw=0.0))
+
+    def next(self, d):
+        return [Waypoint(self.x + d)]
+
+
+class Map:
+    def get_waypoint(self, loc):
+        return Waypoint(loc.x)
+
+
+class Blueprint:
+    def __init__(self, id, **attrs):
+        self.id, self.attributes = id, dict(attrs)
+
+    def set_attribute(self, k, v):
+        self.attributes[k] = v
+
+    def has_attribute(self, k):
+        return k in self.attributes
+
+    def get_attribute(self, k):
+        return types.SimpleNamespace(as_str=lambda: self.attributes[k])
+
+
+class BpLib:
+    def __init__(self):
+        walkers = [Blueprint("walker.pedestrian.%04d" % i, age="child" if i % 5 == 0 else "adult") for i in range(1, 16)]
+        self.bps = {b.id: b for b in walkers}
+        for i in ("vehicle.tesla.model3", "vehicle.mercedes.sprinter", "vehicle.ford.ambulance", "sensor.camera.rgb",
+                  "sensor.other.collision", "static.prop.box01", "static.prop.constructioncone", "static.prop.trafficcone01",
+                  "static.prop.streetbarrier", "vehicle.mitsubishi.fusorosa"):
+            self.bps[i] = Blueprint(i, color="0,0,0")
+
+    def find(self, id):
+        return Blueprint(self.bps[id].id, **self.bps[id].attributes)
+
+    def filter(self, pattern):
+        stem = pattern.rstrip("*")
+        return [Blueprint(b.id, **b.attributes) for b in self.bps.values() if b.id.startswith(stem)]
+
+
+class World:
+    def __init__(self, dt=0.05):
+        self.dt, self.t, self._id, self.actors, self.light = dt, 0.0, 0, [], None
+
+    def next_id(self):
+        self._id += 1
+        return self._id
+
+    def get_snapshot(self):
+        return types.SimpleNamespace(timestamp=types.SimpleNamespace(elapsed_seconds=self.t))
+
+    def get_traffic_lights_from_waypoint(self, wp, distance):
+        return [self.light] if wp.x <= self.light.x <= wp.x + distance else []
+
+    def try_spawn_actor(self, bp, transform, attach_to=None):
+        a = Actor(self, bp, transform, attach_to)
+        self.actors.append(a)
+        return a
+
+    spawn_actor = try_spawn_actor
+
+    def tick(self):
+        """Vehicles follow their control along x; walkers move at their control speed along its direction."""
+        self.t += self.dt
+        for a in self.actors:
+            if a.destroyed or a.attach_to is not None:
+                continue
+            c = a._control
+            if isinstance(c, WalkerControl):
+                a._t.location.x += c.direction.x * c.speed * self.dt
+                a._t.location.y += c.direction.y * c.speed * self.dt
+                a._v = Vector3D(c.direction.x * c.speed, c.direction.y * c.speed, 0.0)
+            elif a.type_id.startswith("vehicle"):
+                speed = max(0.0, a._v.x + (3.0 * c.throttle - 8.0 * c.brake) * self.dt)
+                a._v = Vector3D(speed, 0.0, 0.0)
+                a._t.location.x += speed * self.dt
+
+
+def make_ctx(seed=1, out_dir="/tmp"):
+    from scenarios.ctx import Ctx
+    world = World()
+    world.light = Light(world, 100.0)
+    spawn_points = [Transform(Location(float(x), 0.0, 0.3), Rotation(yaw=0.0)) for x in (0, 10, 20)]
+    return Ctx(client=None, world=world, map=Map(), bp_lib=BpLib(), spawn_points=spawn_points,
+               rng=np.random.default_rng(seed), out_dir=out_dir)
+
+
+def install(monkeypatch):
+    names = ("Location", "Rotation", "Vector3D", "Transform", "VehicleControl", "WalkerControl", "WalkerBoneControlIn",
+             "TrafficLightState", "VehicleLightState")
+    mod = types.ModuleType("carla")
+    for n in names:
+        setattr(mod, n, globals()[n])
+    monkeypatch.setitem(sys.modules, "carla", mod)
