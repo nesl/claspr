@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""qrun: a job queue that keeps a device busy without a Claude session (python stdlib only, no root).
+
+    qrun add [--lane gpu0|gpu1|cpu] [--timed yes|no] [--max-runtime 2h] [--name N] SCRIPT|-   queue a shell script
+    qrun ls | status | tick | install-cron [--print]
+
+Queue: $QRUN_HOME (default ~/claspr_queue) with pending/ running/ done/ failed/ logs/ and status.txt. A job is a shell file
+``NN_<lane>_<name>.sh`` whose header comments say ``# lane: gpu0``, ``# timed: yes`` and ``# max_runtime: 2h`` (the header
+wins over the file name; defaults: lane from the name, timed no, max runtime 4 h).
+
+``tick`` (a user crontab line every 5 minutes, see install-cron; flock'd so ticks never overlap) does, in order:
+  1. reaps finished jobs into done/ (exit 0) or failed/, and kills and fails a job past its max runtime;
+  2. per GPU lane: starts the next pending job (lowest NN) only when no job of ours runs on the lane and the GPU has been
+     below 10 % utilisation for 15 minutes; a timed job also needs no foreign process on that GPU, and while it runs
+     nothing else starts on the lane (one job per lane, so timed jobs are exclusive by construction). A Jetson has no
+     per-process view: there a timed job needs no other qrun job running anywhere and $QRUN_ORIN_LOCK
+     (/tmp/claspr_orin.lock, the lock runners/orinlock.sh takes) free, besides the idle GPU;
+  3. cpu lane: starts pending jobs while fewer than $QRUN_CPU_JOBS (default 2) run; a timed cpu job needs the cpu lane
+     empty and holds the others back while it runs;
+  4. writes status.txt, one line per lane: job, GPU utilisation, queue depth, time of the last change.
+GPU utilisation is nvidia-smi's, or tegrastats' GR3D_FREQ on a Jetson; an unreadable GPU never starts anything. Jobs run
+detached (setsid) with QRUN_LANE and CUDA_VISIBLE_DEVICES set, their output in logs/<job>.log.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser(os.environ.get("QRUN_HOME", "~/claspr_queue"))
+GPU_LANES = ("gpu0", "gpu1")
+LANES = GPU_LANES + ("cpu",)
+ORIN_LOCK = os.environ.get("QRUN_ORIN_LOCK", "/tmp/claspr_orin.lock")
+BUSY_PCT = 10          # below this a GPU counts as idle
+IDLE_S = 15 * 60       # ... for this long before a job starts
+DEFAULT_MAX_S = 4 * 3600
+KILL_GRACE_S = 10
+
+
+# ---------------------------------------------------------------- GPU sources
+def parse_smi_util(text):
+    """``nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits`` -> [util per GPU]."""
+    return [int(x) for x in re.findall(r"^\s*(\d+)\s*$", text, re.M)]
+
+
+def parse_tegrastats(line):
+    """The GR3D_FREQ percentage of a tegrastats line, or None."""
+    m = re.search(r"GR3D_FREQ (\d+)%", line)
+    return int(m.group(1)) if m else None
+
+
+def parse_compute_apps(apps, gpus):
+    """``--query-compute-apps=pid,gpu_uuid`` and ``--query-gpu=index,uuid`` outputs -> {gpu index: [pids]}."""
+    index = {uuid.strip(): int(i) for i, uuid in (ln.split(",") for ln in gpus.strip().splitlines() if "," in ln)}
+    out = {}
+    for ln in apps.strip().splitlines():
+        if "," in ln:
+            pid, uuid = (x.strip() for x in ln.split(","))
+            out.setdefault(index.get(uuid), []).append(int(pid))
+    return out
+
+
+def _run(cmd, timeout=10):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+class Gpus:
+    """Utilisation and foreign processes of this machine's GPUs. A source returns None when it cannot tell."""
+
+    @property
+    def jetson(self):
+        """True on a machine with tegrastats and no nvidia-smi: one GPU, no per-process view."""
+        return shutil.which("nvidia-smi") is None and shutil.which("tegrastats") is not None
+
+    def util(self, lane):
+        i = GPU_LANES.index(lane)
+        out = _run(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"])
+        if out is not None:
+            utils = parse_smi_util(out)
+            return utils[i] if i < len(utils) else None
+        if i == 0 and shutil.which("tegrastats"):   # a Jetson: one GPU, no per-process view
+            p = subprocess.Popen(["tegrastats", "--interval", "500"], stdout=subprocess.PIPE, text=True)
+            try:
+                return parse_tegrastats(p.stdout.readline())
+            finally:
+                p.terminate()
+        return None
+
+    def foreign(self, lane, our_sids):
+        """True when a compute process that is not in one of our jobs' sessions uses this GPU (None: cannot tell).
+
+        On a Jetson it is whether the Orin lock is held by anyone.
+        """
+        if self.jetson:
+            return _lock_held(ORIN_LOCK)
+        apps = _run(["nvidia-smi", "--query-compute-apps=pid,gpu_uuid", "--format=csv,noheader"])
+        gpus = _run(["nvidia-smi", "--query-gpu=index,uuid", "--format=csv,noheader"])
+        if apps is None or gpus is None:
+            return None
+        pids = parse_compute_apps(apps, gpus).get(GPU_LANES.index(lane), [])
+        return any(_sid(p) not in our_sids for p in pids)
+
+
+def _lock_held(path):
+    """True when some process has the lock file open (``fuser``); a missing file or missing fuser is None / free."""
+    if not os.path.exists(path):
+        return False
+    try:
+        return subprocess.run(["fuser", path], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _sid(pid):
+    try:
+        return os.getsid(pid)
+    except OSError:
+        return None
+
+
+# ---------------------------------------------------------------- jobs
+def seconds(text):
+    """``90``, ``90s``, ``45m``, ``2h`` -> seconds."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([smh]?)\s*", str(text))
+    if not m:
+        raise ValueError("bad duration {!r}".format(text))
+    return float(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)]
+
+
+def read_header(path):
+    """``{lane, timed, max_s}`` of a job file: its ``# key: value`` comments, else its name, else the defaults."""
+    name = os.path.basename(path)
+    meta = {"lane": None, "timed": False, "max_s": DEFAULT_MAX_S}
+    for line in open(path):
+        m = re.match(r"#\s*(lane|timed|max_runtime)\s*:\s*(\S+)", line)
+        if m:
+            key, val = m.groups()
+            meta["lane" if key == "lane" else "timed" if key == "timed" else "max_s"] = (
+                val if key == "lane" else val.lower() in ("yes", "true", "1") if key == "timed" else seconds(val))
+    if meta["lane"] is None:
+        m = re.match(r"\d+_(gpu\d|cpu)_", name)
+        meta["lane"] = m.group(1) if m else "cpu"
+    if meta["lane"] not in LANES:
+        raise ValueError("{}: unknown lane {!r}".format(name, meta["lane"]))
+    return meta
+
+
+class Queue:
+    def __init__(self, home=None, gpus=None, now=time.time, idle_s=IDLE_S, cpu_jobs=None):
+        self.home, self.gpus, self.now, self.idle_s = home or HOME, gpus or Gpus(), now, idle_s
+        self.cpu_jobs = cpu_jobs or int(os.environ.get("QRUN_CPU_JOBS", 2))
+        for d in ("pending", "running", "done", "failed", "logs"):
+            os.makedirs(os.path.join(self.home, d), exist_ok=True)
+        self._state_path = os.path.join(self.home, "state.json")
+        try:
+            self.state = json.load(open(self._state_path))
+        except (OSError, ValueError):
+            self.state = {}
+        self.state.setdefault("idle", {})
+        self.state.setdefault("changed", {})
+
+    def path(self, *parts):
+        return os.path.join(self.home, *parts)
+
+    def pending(self, lane):
+        out = []
+        for f in sorted(os.listdir(self.path("pending"))):
+            if f.endswith(".sh") and read_header(self.path("pending", f))["lane"] == lane:
+                out.append(f)
+        return out
+
+    def running(self):
+        """``[(name, meta)]`` of the jobs that were started and not yet reaped."""
+        return [(f[:-5], json.load(open(self.path("running", f)))) for f in sorted(os.listdir(self.path("running")))
+                if f.endswith(".meta")]
+
+    def _changed(self, lane):
+        self.state["changed"][lane] = self.now()
+
+    # -- add
+    def add(self, text, lane, timed, max_runtime, name):
+        taken = [int(m.group(1)) for d in ("pending", "running", "done", "failed") for f in os.listdir(self.path(d))
+                 for m in [re.match(r"(\d+)_", f)] if m]
+        fname = "{:02d}_{}_{}.sh".format(max(taken, default=0) + 1, lane, re.sub(r"\W+", "_", name))
+        body = "".join(l for l in text.splitlines(True) if not re.match(r"#\s*(lane|timed|max_runtime)\s*:", l))
+        head = "#!/usr/bin/env bash\n# lane: {}\n# timed: {}\n# max_runtime: {}\n".format(lane, "yes" if timed else "no", max_runtime)
+        with open(self.path("pending", fname), "w") as fh:
+            fh.write(head + (body[body.index("\n") + 1:] if body.startswith("#!") else body))
+        return fname
+
+    # -- tick
+    def tick(self):
+        self._reap()
+        for lane in GPU_LANES:
+            self._start_gpu(lane)
+        self._start_cpu()
+        self._status()
+        json.dump(self.state, open(self._state_path, "w"))
+
+    def _spawn(self, name, meta):
+        job, log, exitfile = (self.path("running", name + ".sh"), self.path("logs", name + ".log"),
+                              self.path("running", name + ".exit"))
+        env = dict(os.environ, QRUN_LANE=meta["lane"], QRUN_JOB=name)
+        if meta["lane"] in GPU_LANES:
+            env["CUDA_VISIBLE_DEVICES"] = meta["lane"][3:]
+        p = subprocess.Popen(["sh", "-c", 'bash "$1" >> "$2" 2>&1; echo $? > "$3"', "sh", job, log, exitfile],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+                             start_new_session=True)
+        return p.pid
+
+    def _start(self, fname):
+        name, meta = fname[:-3], read_header(self.path("pending", fname))
+        shutil.move(self.path("pending", fname), self.path("running", fname))
+        meta.update(start=self.now(), pid=self._spawn(name, meta))
+        json.dump(meta, open(self.path("running", name + ".meta"), "w"))
+        self._changed(meta["lane"])
+
+    def _reap(self):
+        for name, meta in self.running():
+            exitfile = self.path("running", name + ".exit")
+            code = None
+            if os.path.exists(exitfile):
+                code = int(open(exitfile).read().strip() or 255)
+            elif self.now() - meta["start"] > meta["max_s"]:
+                self._kill(meta["pid"])
+                code = 124
+            elif not _alive(meta["pid"]):
+                code = 255                       # gone without an exit code: the machine restarted or it was killed
+            if code is None:
+                continue
+            for ext in (".sh", ".meta"):
+                shutil.move(self.path("running", name + ext), self.path("done" if code == 0 else "failed", name + ext))
+            if os.path.exists(exitfile):
+                os.remove(exitfile)
+            with open(self.path("logs", name + ".log"), "a") as fh:
+                fh.write("[qrun] exit {}{}\n".format(code, " (past its max runtime)" if code == 124 else ""))
+            self._changed(meta["lane"])
+
+    @staticmethod
+    def _kill(pid):
+        try:
+            os.killpg(pid, signal.SIGTERM)
+            deadline = time.time() + KILL_GRACE_S
+            while _alive(pid) and time.time() < deadline:
+                time.sleep(0.1)
+                try:
+                    os.waitpid(pid, os.WNOHANG)
+                except ChildProcessError:
+                    pass
+            if _alive(pid):
+                os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def _start_gpu(self, lane):
+        util = self.gpus.util(lane)
+        idle = self.state["idle"]
+        if util is None or util >= BUSY_PCT:
+            idle[lane] = None
+        elif idle.get(lane) is None:
+            idle[lane] = self.now()
+        if any(m["lane"] == lane for _, m in self.running()) or idle.get(lane) is None:
+            return
+        if self.now() - idle[lane] < self.idle_s:
+            return
+        queue = self.pending(lane)
+        if not queue:
+            return
+        if read_header(self.path("pending", queue[0]))["timed"]:
+            if getattr(self.gpus, "jetson", False) and self.running():   # nothing of ours may share the Jetson with a timed job
+                return
+            sids = {m["pid"] for _, m in self.running() if m["lane"] == lane}
+            if self.gpus.foreign(lane, sids) is not False:      # a foreign process, or no way to tell
+                return
+        self._start(queue[0])
+        idle[lane] = None
+
+    def _start_cpu(self):
+        run = [m for _, m in self.running() if m["lane"] == "cpu"]
+        if any(m["timed"] for m in run):
+            return
+        for fname in self.pending("cpu"):
+            if len(run) >= self.cpu_jobs:
+                return
+            if read_header(self.path("pending", fname))["timed"]:
+                if run:
+                    return                                      # a timed cpu job gets the cpu to itself
+                self._start(fname)
+                return
+            self._start(fname)
+            run.append({})
+
+    def _status(self):
+        stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t)) if t else "never"
+        lines = []
+        for lane in LANES:
+            jobs = [n for n, m in self.running() if m["lane"] == lane]
+            util = self.gpus.util(lane) if lane in GPU_LANES else None
+            lines.append("{} job={} util={} queue={} changed={}".format(
+                lane, ",".join(jobs) or "-", "-" if util is None else "{}%".format(util), len(self.pending(lane)),
+                stamp(self.state["changed"].get(lane))))
+        with open(self.path("status.txt"), "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+# ---------------------------------------------------------------- commands
+def cron_line(script):
+    env = "QRUN_HOME={} ".format(HOME) if "QRUN_HOME" in os.environ else ""   # cron has no environment of its own
+    return "*/5 * * * * {}{} {} tick >> {}/logs/tick.log 2>&1  # qrun".format(env, sys.executable, script, HOME)
+
+
+def install_cron(script, show_only=False):
+    line = cron_line(script)
+    if show_only:
+        return line
+    old = _run(["crontab", "-l"]) or ""
+    kept = "".join(l for l in old.splitlines(True) if "# qrun" not in l)
+    subprocess.run(["crontab", "-"], input=kept + line + "\n", text=True, check=True)
+    return line
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    add = sub.add_parser("add")
+    add.add_argument("script", help="a shell script file, or - for stdin")
+    add.add_argument("--lane", choices=LANES, default="gpu0")
+    add.add_argument("--timed", choices=("yes", "no"), default="no")
+    add.add_argument("--max-runtime", default="4h")
+    add.add_argument("--name", default=None)
+    for name in ("ls", "status", "tick"):
+        sub.add_parser(name)
+    cron = sub.add_parser("install-cron")
+    cron.add_argument("--print", action="store_true")
+    a = ap.parse_args(argv)
+    if a.cmd == "tick":
+        os.makedirs(HOME, exist_ok=True)
+        with open(os.path.join(HOME, ".lock"), "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0                     # the previous tick is still running
+            Queue().tick()
+        return 0
+    if a.cmd == "install-cron":
+        print(install_cron(os.path.abspath(__file__), a.print))
+        return 0
+    q = Queue()
+    if a.cmd == "add":
+        text = sys.stdin.read() if a.script == "-" else open(a.script).read()
+        seconds(a.max_runtime)
+        print(q.add(text, a.lane, a.timed == "yes", a.max_runtime, a.name or os.path.splitext(os.path.basename(a.script))[0] or "job"))
+    elif a.cmd == "ls":
+        for d in ("running", "pending", "failed", "done"):
+            print("{}: {}".format(d, " ".join(f for f in sorted(os.listdir(q.path(d))) if f.endswith(".sh")) or "-"))
+    else:
+        print(open(q.path("status.txt")).read() if os.path.exists(q.path("status.txt")) else "no status yet: run `qrun tick`", end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
