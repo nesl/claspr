@@ -5,7 +5,8 @@
 Models are runners.fm.backends.make_backend names. All named backends are loaded, warmed up (--warmup frames,
 discarded), then the passes over the frames are interleaved: rep 1 of every backend, rep 2 of every backend, ...
 Per backend the CSV gives the median of per-rep medians, the min and max of the rep medians (spread) and the
-p99 over all frames, for total latency (preprocess + model + postprocess) and for TTFT (prefill_ms, VLMs only).
+p99 over all frames, for total latency (preprocess + model + postprocess; columns total_ms_*), for each part of it
+(pre_ms_*, model_ms_*, post_ms_*, the same four aggregates) and for TTFT (prefill_ms, VLMs only).
 GPU state (processes other than ours, SM clock, temperature, power) is read before and after every pass; a
 foreign process marks the backend SUSPECT.
 """
@@ -41,13 +42,24 @@ def load_frames(d):
 
 
 def one_pass(be, frames):
-    tot, ttft = [], []
+    """Per-frame latencies of one pass: total and its preprocess, model and postprocess parts, and TTFT (VLMs)."""
+    out = {k: [] for k in ("tot", "pre", "model", "post", "ttft")}
     for f in frames:
         _, t = be.detect(f)
-        tot.append(t["preprocess_ms"] + t["model_ms"] + t["postprocess_ms"])
+        out["tot"].append(t["preprocess_ms"] + t["model_ms"] + t["postprocess_ms"])
+        out["pre"].append(t["preprocess_ms"])
+        out["model"].append(t["model_ms"])
+        out["post"].append(t["postprocess_ms"])
         if "prefill_ms" in t:
-            ttft.append(t["prefill_ms"])
-    return tot, ttft
+            out["ttft"].append(t["prefill_ms"])
+    return out
+
+
+def aggregate(name, passes):
+    """``{name_ms_med, _repmin, _repmax, _p99}``: median of the per-rep medians, their spread, p99 over all frames."""
+    med = [float(np.median(p)) for p in passes]
+    return {name + "_ms_med": float(np.median(med)), name + "_ms_repmin": min(med), name + "_ms_repmax": max(med),
+            name + "_ms_p99": float(np.percentile(np.concatenate(passes), 99))}
 
 
 if __name__ == "__main__":
@@ -68,27 +80,26 @@ if __name__ == "__main__":
     for be in bes:
         for f in (frames * a.warmup)[:a.warmup]:
             be.detect(f)
-    res = {m: {"tot": [], "ttft": [], "sus": False, "clk": [], "temp": [], "pw": []} for m in a.models}
+    res = {m: {"tot": [], "pre": [], "model": [], "post": [], "ttft": [], "sus": False, "clk": [], "temp": [], "pw": []} for m in a.models}
     for rep in range(a.reps):
         for m, be in zip(a.models, bes):
-            tot, ttft = one_pass(be, frames)
+            passed = one_pass(be, frames)
             pids, clk, temp, pw = gpu_state()
             r = res[m]
-            r["tot"].append(tot)
-            r["ttft"].append(ttft)
+            for k, v in passed.items():
+                r[k].append(v)
             r["sus"] |= bool(pids - {mine})
             r["clk"].append(clk); r["temp"].append(temp); r["pw"].append(pw)
     with open(a.out, "a", newline="") as fh:
         w = None
         for m, r in res.items():
-            med = [float(np.median(t)) for t in r["tot"]]
             tt = [float(np.median(t)) for t in r["ttft"] if t]
             row = {"model": m, "n_frames": len(frames), "reps": a.reps, "status": "SUSPECT" if r["sus"] else "ok",
-                   "total_ms_med": float(np.median(med)), "total_ms_repmin": min(med), "total_ms_repmax": max(med),
-                   "total_ms_p99": float(np.percentile(np.concatenate(r["tot"]), 99)),
+                   **aggregate("total", r["tot"]),
                    "ttft_ms_med": float(np.median(tt)) if tt else "", "ttft_ms_repmax": max(tt) if tt else "",
                    "sm_clock_mhz": float(np.median(r["clk"])), "temp_c": max(r["temp"]), "power_w": float(np.median(r["pw"])),
-                   "device": "edge_a6000", "note": a.note, "commit": commit, "time": time.strftime("%Y-%m-%d %H:%M")}
+                   "device": "edge_a6000", "note": a.note, "commit": commit, "time": time.strftime("%Y-%m-%d %H:%M"),
+                   **aggregate("pre", r["pre"]), **aggregate("model", r["model"]), **aggregate("post", r["post"])}
             if w is None:
                 w = csv.DictWriter(fh, list(row))
                 if fh.tell() == 0:
