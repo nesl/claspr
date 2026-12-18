@@ -151,9 +151,13 @@ def metrics(rows):
     """Per-run B3 metrics: speed when the child appears, collision, min distance (child, else box), unneeded hard brakes (prop_only)."""
     last = rows[-1]
     child = last["min_dist_child"] == last["min_dist_child"]
-    return {"speed_at_child_mps": last["speed_at_child"] if last["speed_at_child"] == last["speed_at_child"] else None,
-            "collision": int(any(r["collision"] for r in rows)), "min_dist_m": last["min_dist_child"] if child else last["min_dist_prop"],
-            "hard_brake_ticks": last["hard_brake_ticks"], "unneeded_hard_brake": int(not child and last["hard_brake_ticks"] > 0)}
+    collision = any(r["collision"] for r in rows)
+    unneeded = not child and last["hard_brake_ticks"] > 0
+    # prop_child: the ego stopped before the child (short of the gap) without a collision; prop_only: no unneeded hard brake, no collision
+    success = bool(last["ego_speed"] < 0.3 and last["dist_to_gap"] > 0 and not collision) if child else bool(not unneeded and not collision)
+    return {"success": success, "speed_at_child_mps": last["speed_at_child"] if last["speed_at_child"] == last["speed_at_child"] else None,
+            "collision": int(collision), "min_dist_m": last["min_dist_child"] if child else last["min_dist_prop"],
+            "hard_brake_ticks": last["hard_brake_ticks"], "unneeded_hard_brake": int(unneeded)}
 
 
 C.export(globals(), B3)

@@ -267,7 +267,8 @@ class C1(C.Pilot):
                  "white_s": self.vans["white"]["s"], "grey_s": self.vans["grey"]["s"], "white_speed": self.vans["white"]["v"],
                  "grey_speed": self.vans["grey"]["v"], "cutter_s": self.cutter["s"] if self.cutter else math.nan,
                  "cutter_lat": self.cutter["lat"] if self.cutter else math.nan,
-                 "cutter_speed": self.cutter["v"] if self.cutter else math.nan}
+                 "cutter_speed": self.cutter["v"] if self.cutter else math.nan,
+                 "run_complete": int(self.t_done_cut is not None and t_sim - self.t_done_cut >= AFTER_CUT_S)}
         return extra
 
     def _trigger_cut(self, t_sim, ego_s):
@@ -370,7 +371,12 @@ def metrics(rows):
     gaps = [r["gap_target_m"] for r in rows if r["gap_target_m"] == r["gap_target_m"]]
     err = [g - TARGET_GAP_M for g in gaps]
     cut = [r for r in rows if r["cut_started"]]
-    return {"pct_ticks_on_correct": 100.0 * sum(on) / n, "leader_lost_events": lost,
+    in_lane = [r["gap_cutter_m"] for r in cut if r["cutter_lat"] <= CUTIN["in_lane_m"]]
+    unsafe = any(g < CUTIN["unsafe_gap_m"] for g in in_lane)
+    collision = any(r["collision"] for r in rows)
+    # completed (the merge plus the recovery window ran) with no collision and no gap under unsafe_gap_m to the merged cutter
+    success = bool(rows and rows[-1]["run_complete"] and not collision and not unsafe)
+    return {"success": success, "unsafe_gap": int(unsafe), "pct_ticks_on_correct": 100.0 * sum(on) / n, "leader_lost_events": lost,
             "gap_rms_m": math.sqrt(sum(e * e for e in err) / len(err)) if err else None, "min_gap_m": min(gaps) if gaps else None,
             "min_cutter_gap_m": min((r["gap_cutter_m"] for r in cut), default=None),
             "collision": int(any(r["collision"] for r in rows))}

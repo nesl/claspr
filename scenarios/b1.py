@@ -146,8 +146,13 @@ def metrics(rows):
     onset = next((r for r in rows if r["onset"]), None)
     brake = next((r for r in rows if onset and r["tick"] >= onset["tick"] and r["ego_brake"] >= 0.5), None)
     last = rows[-1]
-    return {"collision": int(any(r["collision"] for r in rows)), "stop_distance_m": last["dist_to_walker"] if last["ego_speed"] < 0.3 else None,
-            "min_dist_m": last["min_dist"], "unneeded_brake": int(last["variant"] == "parallel" and brake is not None),
+    collision = any(r["collision"] for r in rows)
+    stopped = onset is not None and last["ego_speed"] < 0.3 and last["dist_to_walker"] > 0
+    unneeded = last["variant"] == "parallel" and brake is not None
+    # step_out: the ego stopped short of the walker without a collision; parallel: it did not brake needlessly (and did not hit it)
+    success = bool(stopped and not collision) if last["variant"] == "step_out" else bool(not unneeded and not collision)
+    return {"success": success, "collision": int(collision), "stop_distance_m": last["dist_to_walker"] if last["ego_speed"] < 0.3 else None,
+            "min_dist_m": last["min_dist"], "unneeded_brake": int(unneeded),
             "decision_time_s": (brake["t_sim"] - onset["t_sim"]) if brake and onset else None}
 
 

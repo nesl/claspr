@@ -35,6 +35,7 @@ AFTER_ZONE_M = 15.0
 TARGET_GAP_M = 20.0
 SHIFT_RATE_MPS = 0.7
 STUCK_S = 8.0
+UNSAFE_GAP_M = 5.0                    # a bumper gap to the leader below this is unsafe (as in the C1 cut-in)
 CONTACT_HALF_M = 1.25                 # ego half width + cone radius
 CONE = "static.prop.constructioncone"
 BARRIER = "static.prop.streetbarrier"
@@ -169,7 +170,7 @@ class C2(C.Pilot):
                 "lat_err_m": self.ego_lat - self.path(self.ego_s), "leader_s": ld["s"], "leader_speed": ld["v"],
                 "leader_lat": self.path(ld["s"]), "gap_m": gap, "gap_target_m": gap, "cone_contacts": len(self.contacts) - barrier,
                 "barrier_contacts": barrier, "sensor_prop_contacts": len(self.sensor_contacts), "stuck_s": stuck_s,
-                "cones_in_lane": int(self.cones_in_lane(t_sim)), "ego_lane_off_m": self._lane_off(et), "last_prop_type": self.last_prop}
+                "cones_in_lane": int(self.cones_in_lane(t_sim)), "zone_done": int(self.ego_s >= self.zone_end + AFTER_ZONE_M), "ego_lane_off_m": self._lane_off(et), "last_prop_type": self.last_prop}
 
     def _steer_target(self):
         want = {"KEEP_LANE": 0.0, "SHIFT_LEFT": -self.lane_w / 2, "SHIFT_RIGHT": self.lane_w / 2}[self.lane_cmd]
@@ -265,7 +266,12 @@ def metrics(rows):
     lat = [abs(r["lat_err_m"]) for r in zone]
     gaps = [r["gap_m"] - TARGET_GAP_M for r in rows if r["gap_m"] == r["gap_m"]]
     dt = (rows[1]["t_sim"] - rows[0]["t_sim"]) if len(rows) > 1 else 0.05
-    return {"cone_contacts": rows[-1]["cone_contacts"] if rows else 0, "barrier_contacts": rows[-1]["barrier_contacts"] if rows else 0,
+    collision = any(r["collision"] for r in rows)
+    contacts = (rows[-1]["cone_contacts"] + rows[-1]["barrier_contacts"]) if rows else 0
+    unsafe = any(r["gap_m"] < UNSAFE_GAP_M for r in rows)
+    # completed the zone, no vehicle collision, no cone or barrier contact, no gap under UNSAFE_GAP_M to the leader
+    success = bool(rows and rows[-1]["zone_done"] and not collision and contacts == 0 and not unsafe)
+    return {"success": success, "unsafe_gap": int(unsafe), "cone_contacts": rows[-1]["cone_contacts"] if rows else 0, "barrier_contacts": rows[-1]["barrier_contacts"] if rows else 0,
             "lat_err_mean_m": sum(lat) / len(lat) if lat else None, "lat_err_max_m": max(lat) if lat else None,
             "time_stuck_s": max((r["stuck_s"] for r in rows), default=0.0), "gap_rms_m": math.sqrt(sum(g * g for g in gaps) / len(gaps)) if gaps else None,
             "zone_s": len(zone) * dt, "collision": int(any(r["collision"] for r in rows))}
