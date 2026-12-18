@@ -244,9 +244,11 @@ class World:
                 a._t.location.y += c.direction.y * c.speed * self.dt
                 a._v = Vector3D(c.direction.x * c.speed, c.direction.y * c.speed, 0.0)
             elif a.type_id.startswith("vehicle"):
-                heading = math.radians(a._t.rotation.yaw)
                 speed = max(0.0, math.hypot(a._v.x, a._v.y) + (3.0 * c.throttle - 8.0 * c.brake) * self.dt)
-                a._v = Vector3D(speed * math.cos(heading), speed * math.sin(heading), 0.0)
+                if getattr(c, "steer", 0.0):          # a kinematic bicycle: yaw follows the steer (0.6 rad at full lock)
+                    a._t.rotation.yaw += math.degrees(speed / 2.8 * math.tan(c.steer * 0.6) * self.dt)
+                yaw = math.radians(a._t.rotation.yaw)
+                a._v = Vector3D(speed * math.cos(yaw), speed * math.sin(yaw), 0.0)
                 a._t.location.x += a._v.x * self.dt
                 a._t.location.y += a._v.y * self.dt
 

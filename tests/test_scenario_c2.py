@@ -1,0 +1,115 @@
+"""C2 on a fake CARLA: the taper geometry, the oracle label, contacts for the wrong action, and the contract."""
+import types
+
+import pytest
+
+from scenarios import c2
+from tests import fake_carla as fc
+
+
+@pytest.fixture
+def carla(monkeypatch):
+    fc.install(monkeypatch)
+
+
+def run(seed=1, action="KEEP_LANE|HOLD", ticks=1100):
+    ctx = fc.make_ctx(seed)
+    built = c2.build(ctx, seed, "taper")
+    rows = []
+    for tick in range(ticks):
+        c2.apply(action(rows[-1]) if callable(action) and rows else (action if isinstance(action, str) else "KEEP_LANE|HOLD"), tick)
+        ctx.world.tick()
+        out = c2.step(tick)
+        rows.append(out["gt"])
+        if out["done"]:
+            break
+    return ctx, built, rows, out
+
+
+def follow_oracle(row):
+    return "SHIFT_%s|SLOW_DOWN" % ("RIGHT" if row["correct_lane"] == "SHIFT_RIGHT" else "LEFT") if row["correct_lane"] != "KEEP_LANE" else "KEEP_LANE|HOLD"
+
+
+def test_the_built_dict_matches_the_arm_contract(carla):
+    ctx, built, rows, _ = run(ticks=1)
+    assert built["pilot"] == "C2" and built["variants"] == ["taper"] and built["instruction"] is None
+    assert set(built["actions"]) == {"KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "SPEED_UP", "HOLD", "SLOW_DOWN"}
+    assert set(built["actors"]) == {"leader"} and set(built["cameras"]) == {"front"}
+    assert {"lane", "width", "target_gap_m", "gap_m", "cones_in_lane"} <= set(built["scene"]) and built["params"]["default_action"] == "HOLD"
+    assert callable(built["oracle"])
+
+
+def test_a_seed_reproduces_the_scene_and_seeds_differ(carla):
+    a, b, c = run(3, ticks=1)[1]["params"], run(3, ticks=1)[1]["params"], run(5, ticks=1)[1]["params"]
+    assert a == b and a != c
+
+
+def test_the_taper_shifts_half_a_lane_over_40_m_and_the_cones_follow_it(carla):
+    ctx, built, rows, _ = run(ticks=1)
+    p = built["params"]
+    assert p["taper_m"] == 40.0 and abs(p["shift_m"]) == pytest.approx(1.75)
+    cones = [a for a in ctx.world.actors if a.type_id == c2.CONE]
+    assert len(cones) == p["n_cones"] and len([a for a in ctx.world.actors if a.type_id == c2.BARRIER]) == 3
+    first, last_taper = cones[0].get_transform().location, cones[20].get_transform().location        # 0 .. 40 m, every 2 m
+    sign = 1 if p["shift_dir"] == "RIGHT" else -1
+    assert first.y == pytest.approx(-sign * 1.75) and last_taper.y == pytest.approx(0.0, abs=1e-6)       # lane edge to lane centre
+    assert last_taper.x - first.x == pytest.approx(40.0)
+
+
+def test_the_leader_follows_the_shifted_path(carla):
+    ctx, built, rows, _ = run(seed=2, ticks=600)
+    p = built["params"]
+    assert rows[0]["leader_lat"] == 0.0
+    lead_y = [r["leader_y"] for r in rows]
+    assert max(abs(y) for y in lead_y) == pytest.approx(1.75, abs=0.05)
+    assert (max(lead_y) > 0) == (p["shift_dir"] == "RIGHT")
+
+
+def test_the_oracle_is_the_shift_with_slow_down_inside_the_zone_and_keep_lane_outside(carla):
+    ctx, built, rows, _ = run(ticks=900)
+    assert rows[0]["correct_lane"] == "KEEP_LANE" and built["oracle"](0.0) in (("KEEP_LANE", "HOLD"),)
+    inside = [r for r in rows if r["in_zone"]]
+    assert inside and {r["correct_lane"] for r in inside} == {"SHIFT_" + built["params"]["shift_dir"]}
+
+
+def test_keep_lane_in_the_zone_hits_cones_and_the_correct_actions_do_not(carla):
+    _, _, bad, _ = run(action="KEEP_LANE|HOLD", seed=1, ticks=1100)
+    assert bad[-1]["cone_contacts"] >= 1
+    _, built, good, out = run(action=lambda r: follow_oracle(r), seed=1, ticks=1100)
+    assert good[-1]["cone_contacts"] == 0 and good[-1]["barrier_contacts"] == 0
+    assert out["outcome"] == "completed"
+    errs = [abs(r["lat_err_m"]) for r in good if r["in_zone"]]
+    assert max(errs) < 1.3 and sum(errs) / len(errs) < 0.6
+    m = c2.metrics(good)
+    assert m["cone_contacts"] == 0 and m["time_stuck_s"] == 0.0
+
+
+def test_the_wrong_shift_direction_hits_the_cones(carla):
+    ctx, built, rows, _ = run(ticks=1)
+    wrong = "SHIFT_LEFT" if built["params"]["shift_dir"] == "RIGHT" else "SHIFT_RIGHT"
+    _, _, bad, _ = run(action=wrong + "|SLOW_DOWN", ticks=1100)
+    assert bad[-1]["cone_contacts"] >= 1
+
+
+def test_cones_in_lane_is_a_function_of_the_capture_time(carla):
+    ctx, built, rows, _ = run(ticks=1)
+    f = built["scene"]["cones_in_lane"]
+    assert f(0.0) is False
+    ctx, built, rows, _ = run(action=lambda r: follow_oracle(r), ticks=400)
+    assert any(r["cones_in_lane"] for r in rows)
+
+
+def test_bad_actions_are_refused_and_vehicle_collisions_end_the_run(carla):
+    ctx = fc.make_ctx(1)
+    c2.build(ctx, 1, "taper")
+    for bad in ("KEEP|HOLD", "KEEP_LANE", "KEEP_LANE|FLOOR"):
+        with pytest.raises(ValueError):
+            c2.apply(bad, 0)
+    sensor = next(a for a in ctx.world.actors if a.type_id == "sensor.other.collision")
+    sensor.listener(types.SimpleNamespace(other_actor=types.SimpleNamespace(type_id="static.prop.streetbarrier", id=7)))
+    assert not c2.step(0)["done"]
+    sensor.listener(types.SimpleNamespace(other_actor=types.SimpleNamespace(type_id="vehicle.audi.tt")))
+    out = c2.step(1)
+    assert out["done"] and out["outcome"] == "collision" and out["gt"]["sensor_prop_contacts"] == 1
+    c2.teardown()
+    assert all(a.destroyed for a in ctx.world.actors)
