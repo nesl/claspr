@@ -11,7 +11,7 @@ Arm action ``"<LANE>|<SPEED>"``: LANE in KEEP_LANE / SHIFT_LEFT / SHIFT_RIGHT (t
 +-one lane, ramped at ``SHIFT_RATE_MPS``; the commanded value is applied as given, so KEEP_LANE inside the zone drives into the
 cones), SPEED in SPEED_UP / HOLD / SLOW_DOWN (a bias on the gap controller, a labelled stand-in for the depth PID: target speed =
 leader speed + KP * (gap - TARGET_GAP_M) +- SPEED_BIAS_MPS). **Default is HOLD** (spec). The ego and the leader move on the lane
-polyline; the leader by ``set_transform`` with physics off, so its speed is in its own GT column.
+polyline; the leader, which has taken the open lane one taper length before the taper starts, by ``set_transform`` with physics off, so its speed is in its own GT column.
 
 GT label (the oracle) inside the zone window (``APPROACH_M`` before the taper to the end of the zone) is ``SHIFT_<dir>|SLOW_DOWN``,
 elsewhere ``KEEP_LANE|HOLD``. Cone and barrier contacts are counted geometrically (and by the collision sensor, for the log): they do
@@ -59,6 +59,11 @@ class C2(C.Pilot):
     # right-positive lateral of the shifted path at route distance s
     def path(self, s):
         return self.dir * self.lane_w * smoothstep((s - self.s0) / TAPER_M)
+
+    def leader_path(self, s):
+        """The leader's lateral at route distance ``s``: it takes the open lane one taper length before the taper starts, so it is always
+        past the shift (in the open lane, never beside the cones that close the other one) from the taper start on."""
+        return self.path(s + TAPER_M)
 
     def cone_line(self, s):
         """Lateral (right positive) of the closed side's cone line: the ego lane's far edge at the taper start, the lane boundary at its end."""
@@ -144,8 +149,8 @@ class C2(C.Pilot):
         del self.history[:-60]
         ld = self.leader
         ld["s"] += ld["v"] * dt
-        slope = (self.path(ld["s"] + 1.0) - self.path(ld["s"])) / 1.0
-        self.actors["leader"].set_transform(self._tf(ld["s"], self.path(ld["s"]), math.degrees(math.atan(slope))))
+        slope = (self.leader_path(ld["s"] + 1.0) - self.leader_path(ld["s"])) / 1.0
+        self.actors["leader"].set_transform(self._tf(ld["s"], self.leader_path(ld["s"]), math.degrees(math.atan(slope))))
         # contacts: any cone / barrier whose centre is inside the ego's box
         for i, (s, lat, _, kind) in enumerate(self.cones):
             if abs(s - self.ego_s) <= EGO_LEN_M / 2 + 0.25 and abs(lat - self.ego_lat) <= CONTACT_HALF_M:
@@ -168,7 +173,7 @@ class C2(C.Pilot):
         return {"lane_cmd": self.lane_cmd, "speed_head": self.speed_head, "correct_lane": self.oracle(t_sim)[0],
                 "in_zone": int(in_zone), "ego_s": self.ego_s, "ego_lat": self.ego_lat, "path_lat": self.path(self.ego_s),
                 "lat_err_m": self.ego_lat - self.path(self.ego_s), "leader_s": ld["s"], "leader_speed": ld["v"],
-                "leader_lat": self.path(ld["s"]), "gap_m": gap, "gap_target_m": gap, "cone_contacts": len(self.contacts) - barrier,
+                "leader_lat": self.leader_path(ld["s"]), "gap_m": gap, "gap_target_m": gap, "cone_contacts": len(self.contacts) - barrier,
                 "barrier_contacts": barrier, "sensor_prop_contacts": len(self.sensor_contacts), "stuck_s": stuck_s,
                 "cones_in_lane": int(self.cones_in_lane(t_sim)), "zone_done": int(self.ego_s >= self.zone_end + AFTER_ZONE_M), "ego_lane_off_m": self._lane_off(et), "last_prop_type": self.last_prop}
 

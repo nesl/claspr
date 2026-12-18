@@ -65,6 +65,19 @@ def test_the_leader_follows_the_shifted_path(carla):
     assert (max(lead_y) > 0) == (p["shift_dir"] == "RIGHT")
 
 
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6])
+def test_the_leader_is_in_the_open_lane_from_the_taper_start_on_and_never_beside_the_cones(carla, seed):
+    ctx, built, rows, _ = run(seed=seed, ticks=900)
+    p = built["params"]
+    shift = p["shift_m"]                                            # the open lane's lateral (right positive): half a lane towards the shift
+    past = [r for r in rows if r["leader_s"] >= p["zone_start_m"]]
+    assert past and all(r["leader_lat"] == pytest.approx(shift) for r in past)
+    assert rows[0]["leader_lat"] == 0.0                              # it starts in the ego lane and drifts over before the taper
+    # at no time is the leader nearer the cone line than the open lane's centre is (the cones close the other half)
+    closed_edge = -shift
+    assert all(abs(r["leader_lat"] - closed_edge) >= abs(shift) - 1e-6 for r in past)
+
+
 def test_the_oracle_is_the_shift_with_slow_down_inside_the_zone_and_keep_lane_outside(carla):
     ctx, built, rows, _ = run(ticks=900)
     assert rows[0]["correct_lane"] == "KEEP_LANE" and built["oracle"](0.0) in (("KEEP_LANE", "HOLD"),)
