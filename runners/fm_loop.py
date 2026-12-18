@@ -5,7 +5,8 @@ overwritten one is counted in ``skipped``), ``poll(t_now)`` (the decisions finis
 ``{action, t_capture (sim s), t_input, t_output (wall s), frame_id, skipped (running total)}``; the runner adds ``t_apply`` and AoI.
 A two-head pilot (C1, C2) gives ``"<head 1>|<head 2>"``, e.g. ``"LEFT|HOLD"``.
 
-Arms (``make_arm(name, ...)``): det (YOLO26m PT FP16 and the pilot's hand rule), fm4b and fm9b (Qwen3.5 on vLLM, ONE token per head restricted to the enum's codes with
+Arms (``make_arm(name, ...)``): det, det_human0, det_human30 (YOLO26m PT FP16 and the pilot's hand rule; the human variants stop, wait T_h seconds of
+simulation time, then apply the oracle action), fm4b and fm9b (Qwen3.5 on vLLM, ONE token per head restricted to the enum's codes with
 ``allowed_token_ids``), simlingo (C1, C2: a decision becomes SimLingo's language instruction).
 
 The model, detector, clock and oracle are passed in, so the unit tests use fakes. What a scenario must put in ``built``: ``actions`` (the enum),
@@ -168,6 +169,59 @@ def yolo26m_fp16(weights, device=0):
     return detect
 
 
+# what a pilot's DET rule is doing when nothing is wrong, and what the ego does while it waits for the human
+IDLE = {"A1": "KEEP", "A2": "CLEAR", "B1": "GO", "B2": "GO", "B3": "GO", "C1": "NONE|HOLD", "C2": "KEEP_LANE|HOLD"}
+STOP = {"A1": "HOLD_WALK", "A2": "WARN", "B1": "BRAKE", "B2": "BRAKE", "B3": "BRAKE", "C1": "NONE|SLOW_DOWN", "C2": "KEEP_LANE|SLOW_DOWN"}
+RELEVANT = {"A1": LARGE | PEOPLE, "A2": PEOPLE, "B1": PEOPLE, "B2": PEOPLE, "B3": PEOPLE, "C1": VEHICLES, "C2": VEHICLES}
+
+
+class DetHumanBackend:
+    """DET until the rule is uncertain or acts (anything but IDLE): then stop, wait ``t_human`` s of simulation time, apply the oracle action.
+
+    Uncertain = a detection of a pilot-relevant class with confidence in [0.25, 0.5) (ASSUMED; the spec does not define it). ``t_human`` (0 or 30)
+    is ASSUMED, not measured: ``assumed`` carries the label for the manifest. ``oracle(t_sim)`` is the scenario's correct action, kept
+    in force once taken over.
+    """
+
+    def __init__(self, det, oracle, t_human):
+        self.det, self.oracle, self.t_human = det, oracle, float(t_human)
+        self.assumed = {"t_human_s": self.t_human, "label": "assumed, not measured"}
+        self._since = None
+
+    def decide(self, frame, t_capture):
+        if self._since is None:
+            dets = self.det.detector(frame)
+            action = _join(self.det.rule(dets, self.det.scene))
+            unsure = any(d["cls"] in RELEVANT[self.det.pilot] and MIN_CONF <= d["conf"] < 0.5 for d in dets)
+            if action == IDLE[self.det.pilot] and not unsure:
+                return action
+            self._since = t_capture
+        if t_capture - self._since < self.t_human:
+            return STOP[self.det.pilot]
+        return _join(self.oracle(t_capture))
+
+
+def instruction(pilot, decision):
+    """The language instruction SimLingo gets for a C1 or C2 decision ``"a|b"`` (ASSUMED wording)."""
+    first, speed = decision.split("|")
+    pace = {"SPEED_UP": "speed up", "HOLD": "keep your speed", "SLOW_DOWN": "slow down"}[speed]
+    if pilot == "C1":
+        where = {"LEFT": "on the left", "CENTER": "ahead", "RIGHT": "on the right"}.get(first)
+        return "Follow the vehicle %s and %s." % (where, pace) if where else "Drive on the road and %s." % pace
+    change = {"KEEP_LANE": "Stay in your lane", "SHIFT_LEFT": "Move to the left lane", "SHIFT_RIGHT": "Move to the right lane"}[first]
+    return "%s and %s." % (change, pace)
+
+
+class SimLingoBackend:
+    """C1 and C2: another backend's decision becomes SimLingo's instruction; ``call(frame, text)`` returns SimLingo's action string."""
+
+    def __init__(self, call, pilot, inner):
+        self.call, self.pilot, self.inner = call, pilot, inner
+
+    def decide(self, frame, t_capture):
+        return self.call(frame, instruction(self.pilot, self.inner.decide(frame, t_capture)))
+
+
 # ---- the Arm contract
 CAMERA = {"A1": "pole", "A2": "pole"}      # every other pilot uses the ego "front" camera
 
@@ -250,7 +304,12 @@ def make_arm(name, detector=None, vlm=None, simlingo=None, questions=None):
     def make(pilot, built):
         if name == "det":
             return det(pilot, built)
+        if name.startswith("det_human"):
+            return DetHumanBackend(det(pilot, built), built["oracle"], float(name[len("det_human"):]))
         if name in ("fm4b", "fm9b"):
             return VlmBackend(*vlm[name], pilot, questions[pilot], built.get("scene"))
+        if name == "simlingo":
+            call, inner = simlingo
+            return SimLingoBackend(call, pilot, make_arm(inner, detector, vlm, None, questions)._make(pilot, built))
         raise ValueError("unknown arm %r" % name)
     return Arm(name, make)

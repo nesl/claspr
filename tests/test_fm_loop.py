@@ -181,6 +181,42 @@ def test_pilot_must_be_given_when_the_enum_is_shared():
     assert fl.pilot_of({"actions": ["GO", "SLOW", "BRAKE"], "pilot": "B3"}) == "B3"
 
 
-def test_make_arm_refuses_an_unknown_arm():
+# ---- DET+HUMAN and SimLingo
+def human(t_human, dets):
+    arm_det = fl.DetBackend(lambda frame: dets[0], "B2", SCENE)
+    return fl.DetHumanBackend(arm_det, lambda t: "SLOW", t_human), dets
+
+
+def test_det_human_acts_like_det_until_something_happens_then_waits_then_follows_the_oracle():
+    backend, dets = human(30, [[]])
+    assert backend.decide("f", 0.0) == "GO"
+    dets[0] = [PERSON_IN_LANE]                                        # the rule fires at t=10: stop and wait 30 s of simulation time
+    assert backend.decide("f", 10.0) == "BRAKE" and backend.decide("f", 39.9) == "BRAKE"
+    dets[0] = []                                                      # whatever DET sees now, the human has been called
+    assert backend.decide("f", 40.0) == "SLOW" and backend.assumed == {"t_human_s": 30.0, "label": "assumed, not measured"}
+
+
+def test_det_human_zero_applies_the_oracle_at_once_and_an_unsure_detection_calls_the_human():
+    backend, dets = human(0, [[PERSON_IN_LANE]])
+    assert backend.decide("f", 5.0) == "SLOW"
+    unsure, _ = human(30, [[det("person", (50, 400, 80, 480), 0.3)]])    # outside the lane (the rule says GO) but low confidence
+    assert unsure.decide("f", 1.0) == "BRAKE"
+
+
+def test_make_arm_builds_the_human_arms_with_their_delay():
+    arm = fl.make_arm("det_human30", detector=lambda f: [])
+    arm.reset({"pilot": "B2", "actions": ["GO", "SLOW", "BRAKE"], "scene": SCENE, "oracle": lambda t: "BRAKE"}, 1, "stop")
+    assert arm.backend.t_human == 30.0
+    arm.close()
     with pytest.raises(ValueError):
         fl.make_arm("nope").reset({"pilot": "B2", "actions": []}, 1, "x")
+
+
+def test_simlingo_gets_the_decision_as_language():
+    assert fl.instruction("C1", "LEFT|HOLD") == "Follow the vehicle on the left and keep your speed."
+    assert fl.instruction("C1", "NONE|SLOW_DOWN") == "Drive on the road and slow down."
+    assert fl.instruction("C2", "SHIFT_LEFT|SPEED_UP") == "Move to the left lane and speed up."
+    texts = []
+    inner = type("I", (), {"decide": lambda self, f, t: "CENTER|SPEED_UP"})()
+    backend = fl.SimLingoBackend(lambda frame, text: texts.append(text) or "KEEP_LANE|HOLD", "C1", inner)
+    assert backend.decide("f", 0.0) == "KEEP_LANE|HOLD" and texts == ["Follow the vehicle ahead and speed up."]
