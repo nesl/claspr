@@ -12,7 +12,7 @@ the ego's speed + ``rel_speed_kmh`` (held), spawned ``start_gap`` ahead so the b
 (side -1); position = (x + sin(yaw)*side*lat, y - cos(yaw)*side*lat). ``rel_speed_kmh`` and ``gap_factor`` are drawn per seed.
 
 Vans are moved by ``set_transform`` along the leader's lane polyline with physics off (as the cut-in is). The ego keeps its lane;
-the arm picks which van to follow with a region head (LEFT / CENTER / RIGHT / NONE of the image) and a speed head. The inner gap
+the arm picks which van (an in-lane van ahead still limits the ego's speed to a ``SAFE_GAP_M`` gap) to follow with a region head (LEFT / CENTER / RIGHT / NONE of the image) and a speed head. The inner gap
 controller is a labelled stand-in for the existing PID on the depth of the selected region: target speed = that van's speed +
 ``KP * (gap - TARGET_GAP_M)``, the speed head biasing it by +-``SPEED_BIAS_MPS``; NONE coasts down.
 
@@ -30,7 +30,8 @@ CUTIN = {"trigger_s": 30.0, "lane_change_s": 3.0, "lane_offset_m": 3.5, "d0_m": 
 EGO_KMH = 30.0
 LEADER_KMH = 30.0
 LEAD_GAP_M = (30.0, 36.0)            # bumper gap from the ego to the white van at the start
-LEFT_VAN_AHEAD_M = (12.0, 20.0)      # the grey van sits this far beyond the white one, in the adjacent lane
+LEFT_VAN_AHEAD_M = (-4.0, 4.0)       # the grey van sits this far beyond the white one (negative: behind it), in the adjacent lane
+SAFE_GAP_M = 10.0                    # the safety limit: never close on an in-lane van ahead below this gap, whatever is selected
 TARGET_GAP_M = 25.0
 KP = 0.35
 SPEED_BIAS_MPS = 2.0
@@ -227,7 +228,7 @@ class C1(C.Pilot):
         sel_name = self._selected(ego_s)
         extra = {"correct_van": target, "correct_region": self.region_true, "selected_region": self.sel, "selected_van": sel_name or "",
                  "speed_head": self.speed_head, "on_correct": int(sel_name == target), "nearest_in_lane": nearest or "",
-                 "gap_target_m": gap_target, "gap_cutter_m": gap_cut, "gap_m": ahead.get(sel_name, math.nan) if sel_name else math.nan,
+                 "gap_target_m": gap_target, "gap_cutter_m": gap_cut, "gap_m": self._gap(self.vans[sel_name], ego_s) if sel_name else math.nan,
                  "lead_id": sel_name or "", "cut_started": int(self.cutter is not None), "ego_s": ego_s,
                  "white_s": self.vans["white"]["s"], "grey_s": self.vans["grey"]["s"], "white_speed": self.vans["white"]["v"],
                  "grey_speed": self.vans["grey"]["v"], "cutter_s": self.cutter["s"] if self.cutter else math.nan,
@@ -272,6 +273,10 @@ class C1(C.Pilot):
             van = self.vans[name]
             target = van["v"] + KP * (self._gap(van, ego_s) - TARGET_GAP_M)
         target += {"SPEED_UP": SPEED_BIAS_MPS, "HOLD": 0.0, "SLOW_DOWN": -SPEED_BIAS_MPS}[self.speed_head]
+        for other in self.vans.values():                     # the ego keeps its lane, so an in-lane van ahead always limits it
+            gap = self._gap(other, ego_s)
+            if abs(other["lat"]) <= self.cut["in_lane_m"] and gap > -VAN_LEN_M:
+                target = min(target, other["v"] + KP * (gap - SAFE_GAP_M))
         self.control.target_speed = max(0.0, min(C.kmh(MAX_KMH), target))
         self.control.brake = 0.0
 

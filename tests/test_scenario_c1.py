@@ -17,7 +17,7 @@ def run(variant, seed=1, action="CENTER|HOLD", ticks=900, stop_on_done=True):
     built = c1.build(ctx, seed, variant)
     rows = []
     for tick in range(ticks):
-        c1.apply(action(tick) if callable(action) else action, tick)
+        c1.apply(action(rows[-1]) if callable(action) and rows else ('CENTER|HOLD' if callable(action) else action), tick)
         ctx.world.tick()
         out = c1.step(tick)
         rows.append(out["gt"])
@@ -129,3 +129,19 @@ def test_collision_and_teardown(carla):
     assert out["done"] and out["outcome"] == "collision"
     c1.teardown()
     assert all(a.destroyed for a in ctx.world.actors)
+
+
+def oracle_action(row):
+    return row["correct_region"] + "|HOLD"
+
+
+def test_following_the_left_van_never_collides_and_keeps_a_gap_to_it(carla):
+    """flash's smoke: grey_left lost its gap (NaN) and rear-ended the white van; the ego keeps its lane, so the in-lane van limits it."""
+    for variant in ("grey_left", "white"):
+        for seed in (1, 2, 3):
+            ctx, built, rows, out = run(variant, seed=seed, action=oracle_action, ticks=1500)
+            assert out["outcome"] == "completed", (variant, seed, out["outcome"])
+            sel = [r for r in rows if r["selected_van"]]
+            assert sel and all(r["gap_m"] == r["gap_m"] for r in sel)          # no NaN while a van is selected
+            assert min(r["gap_m"] for r in rows if r["selected_van"] in ("white", "grey")) > 0
+            assert min(r["gap_target_m"] for r in rows) > 0 and rows[-1]["on_correct"] == 1 or variant == "white"
