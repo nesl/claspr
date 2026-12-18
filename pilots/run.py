@@ -112,6 +112,17 @@ def run_dir(root, pilot_id, arm, variant, seed):
     return os.path.join(root, pilot_id, arm, variant, "s%d" % seed)
 
 
+def clean_world(world):
+    """Destroy every vehicle, walker, sensor and prop left in the world (a failed build leaves some), then tick once so the spawn points are free."""
+    for pattern in ("vehicle.*", "walker.*", "sensor.*", "static.prop.*"):
+        for actor in world.get_actors().filter(pattern):
+            try:
+                actor.destroy()
+            except RuntimeError:
+                pass
+    world.tick()
+
+
 def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", save_frames=False, vers=None, argv=None,
             world_mode="async", max_wall_s=300.0):
     """One run on a prepared ctx; returns the outcome dict. ``ctx.world`` is already in ``world_mode`` (see main).
@@ -122,7 +133,13 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
     """
     os.makedirs(directory, exist_ok=True)
     frames = queue.Queue()
-    built = module.build(ctx, seed, variant)
+    clean_world(ctx.world)
+    try:
+        built = module.build(ctx, seed, variant)
+    except Exception:
+        module.teardown()
+        clean_world(ctx.world)
+        raise
     listening = []
     try:
         for name, sensor in built["cameras"].items():
@@ -180,6 +197,7 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
             except (AttributeError, RuntimeError):
                 pass
         module.teardown()
+        clean_world(ctx.world)
         arm.close()
     write_csv(os.path.join(directory, "gt.csv"), gt)
     write_csv(os.path.join(directory, "decisions.csv"), decisions, DECISION_FIELDS)
