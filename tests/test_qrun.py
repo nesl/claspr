@@ -454,3 +454,56 @@ def test_stalled_lanes_pure():
     assert sc.stalled_lanes(1000, 0, set(), set(), 900) == ([], [])
     assert sc.stalled_lanes(1000, 200, {"gpu0"}, set(), 900) == ([], [])
     assert sc.stalled_lanes(1000, 0, {"gpu0", "gpu1"}, {"gpu1"}, 900) == (["gpu0", "gpu1"], ["gpu0"])
+
+
+def run_cpu(q, body, name="chk"):
+    fname = job(q, "cpu", body, name=name)
+    q.tick()
+    wait_exit(q, fname[:-3])
+    q.tick()
+    return fname
+
+
+def verdict_of(q, fname):
+    for d in ("done", "failed"):
+        if os.path.exists(q.path(d, fname[:-3] + ".meta")):
+            return d, qrun._read_json(q.path(d, fname[:-3] + ".meta"))["status"]
+
+
+def test_a_traceback_in_the_log_fails_a_job_that_exited_zero(env):
+    q, _, _ = env
+    f = run_cpu(q, 'echo "Traceback (most recent call last):"; echo boom; exit 0')
+    assert verdict_of(q, f) == ("failed", "exit=0 verdict=FAILED:traceback")
+    assert "FAILED:traceback" in open(q.path("logs", f[:-3] + ".log")).read()
+
+
+def test_allow_traceback_header_and_clean_job(env):
+    q, _, _ = env
+    f = run_cpu(q, '# allow_traceback: yes\necho "Traceback (most recent call last):"', "a")
+    g = run_cpu(q, "echo fine", "b")
+    assert verdict_of(q, f) == ("done", "exit=0 verdict=OK") and verdict_of(q, g)[0] == "done"
+
+
+def test_declared_output_must_exist_and_have_rows(env, tmp_path, monkeypatch):
+    q, _, _ = env
+    monkeypatch.setenv("OUTD", str(tmp_path / "out"))
+    (tmp_path / "out").mkdir()
+    miss = run_cpu(q, '# output: $OUTD/r.csv\ntrue', "miss")
+    assert verdict_of(q, miss) == ("failed", "exit=0 verdict=FAILED:output-missing $OUTD/r.csv")
+    hdr = run_cpu(q, '# output: $OUTD/h.csv\necho a,b > $OUTD/h.csv', "hdr")
+    assert verdict_of(q, hdr)[0] == "failed"                        # header only
+    ok = run_cpu(q, '# output: $OUTD/o.csv\n# output: $OUTD/*.jsonl\nprintf "a\\n1\\n" > $OUTD/o.csv; echo {} > $OUTD/x.jsonl', "ok")
+    assert verdict_of(q, ok) == ("done", "exit=0 verdict=OK")
+    undefined = run_cpu(q, '# output: $NOPE_UNSET/r.txt\ntrue', "undef")
+    assert verdict_of(q, undefined)[0] == "failed"
+
+
+def test_has_rows_by_file_kind(tmp_path):
+    def mk(name, text):
+        p = tmp_path / name
+        p.write_text(text)
+        return str(p)
+    assert not qrun.has_rows(mk("a.csv", "h\n")) and qrun.has_rows(mk("b.csv", "h\n1\n"))
+    assert not qrun.has_rows(mk("c.json", "[]")) and qrun.has_rows(mk("d.json", "[1]"))
+    assert not qrun.has_rows(mk("e.jsonl", "\n")) and qrun.has_rows(mk("f.txt", "x"))
+    assert not qrun.has_rows(mk("g.txt", "")) and not qrun.has_rows(str(tmp_path / "none.csv"))

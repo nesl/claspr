@@ -23,9 +23,19 @@ GPU utilisation is nvidia-smi's, or tegrastats' GR3D_FREQ when nvidia-smi gives 
 unreadable GPU never starts anything and status.txt says WARN=util-unreadable when work is waiting on it. ``tick --force``
 starts the next job on a lane that is idle now without waiting the 15 minutes. Jobs run
 detached (setsid) with QRUN_LANE and CUDA_VISIBLE_DEVICES set, their output in logs/<job>.log.
+
+A job counts as done only when its exit code is 0 and it passes two checks; otherwise it goes to failed/ (its logs stay) and
+its .meta gets ``"status": "exit=0 verdict=FAILED:..."`` (a passing job gets ``exit=0 verdict=OK``):
+  * outputs: every header ``# output: PATH`` (may repeat; PATH may hold $VARS, expanded from the job's environment, and globs)
+    must match at least one file that has rows: non-empty and, for .csv/.jsonl/.json (a list), at least one data row beyond a
+    header line (.json: a non-empty list); any other file just needs size > 0. Else ``FAILED:output-missing PATH``.
+    A path with a $VAR the job's environment does not define counts as missing.
+  * traceback: the job's own log (logs/<job>.log) has no ``Traceback (most recent call last)``. Else ``FAILED:traceback``.
+    A job that handles tracebacks itself says ``# allow_traceback: yes``. A job with no ``# output:`` header gets only this check.
 """
 import argparse
 import fcntl
+import glob
 import json
 import os
 import re
@@ -161,6 +171,61 @@ def read_header(path):
     return meta
 
 
+def read_checks(path):
+    """``(outputs, allow_traceback)`` of a job file: its ``# output: PATH`` lines and ``# allow_traceback: yes`` flag."""
+    outputs, allow = [], False
+    for line in open(path):
+        m = re.match(r"#\s*(output|allow_traceback)\s*:\s*(.*?)\s*$", line)
+        if m and m.group(1) == "output" and m.group(2):
+            outputs.append(m.group(2))
+        elif m and m.group(1) == "allow_traceback":
+            allow = m.group(2).lower() in ("yes", "true", "1")
+    return outputs, allow
+
+
+def has_rows(path):
+    """True when ``path`` is non-empty and, for .csv/.jsonl/.json, holds a data row beyond the header (.json: a non-empty list)."""
+    try:
+        if os.path.getsize(path) == 0:
+            return False
+        ext = os.path.splitext(path)[1].lower()
+        if ext == ".csv":
+            with open(path, errors="replace") as fh:
+                return sum(1 for ln in fh if ln.strip()) >= 2
+        if ext == ".jsonl":
+            with open(path, errors="replace") as fh:
+                return any(ln.strip() for ln in fh)
+        if ext == ".json":
+            with open(path) as fh:
+                data = json.load(fh)
+            return bool(data) if isinstance(data, (list, dict)) else True
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def verdict(script, log, env):
+    """None when a finished job passes the output and traceback checks, else the reason (``output-missing PATH``, ``traceback``)."""
+    outputs, allow = read_checks(script)
+    for out in outputs:
+        pattern = _expand(out, env)
+        if pattern is None or not any(has_rows(f) for f in glob.glob(pattern)):
+            return "output-missing " + out
+    if not allow and os.path.exists(log):
+        with open(log, errors="replace") as fh:
+            if any("Traceback (most recent call last)" in ln for ln in fh):
+                return "traceback"
+    return None
+
+
+def _expand(path, env):
+    """``path`` with $VAR / ${VAR} taken from ``env`` and ~ expanded; None when a variable is not defined."""
+    names = [m.group(1) or m.group(2) for m in re.finditer(r"\$(?:\{(\w+)\}|(\w+))", path)]
+    if any(n not in env for n in names):
+        return None
+    return os.path.expanduser(re.sub(r"\$(?:\{(\w+)\}|(\w+))", lambda m: env[m.group(1) or m.group(2)], path))
+
+
 class Queue:
     def __init__(self, home=None, gpus=None, now=time.time, idle_s=IDLE_S, cpu_jobs=None, force=False):
         self.home, self.gpus, self.now, self.idle_s, self.force = home or HOME, gpus or Gpus(), now, idle_s, force
@@ -228,12 +293,17 @@ class Queue:
         self._status()
         _write_json(self._state_path, self.state)
 
-    def _spawn(self, name, meta):
-        job, log, exitfile = (self.path("running", name + ".sh"), self.path("logs", name + ".log"),
-                              self.path("running", name + ".exit"))
+    @staticmethod
+    def _job_env(name, meta):
         env = dict(os.environ, QRUN_LANE=meta["lane"], QRUN_JOB=name)
         if meta["lane"] in GPU_LANES:
             env["CUDA_VISIBLE_DEVICES"] = meta["lane"][3:]
+        return env
+
+    def _spawn(self, name, meta):
+        job, log, exitfile = (self.path("running", name + ".sh"), self.path("logs", name + ".log"),
+                              self.path("running", name + ".exit"))
+        env = self._job_env(name, meta)
         p = subprocess.Popen(["sh", "-c", 'bash "$1" >> "$2" 2>&1; echo $? > "$3"', "sh", job, log, exitfile],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                              start_new_session=True)
@@ -282,12 +352,18 @@ class Queue:
                 code = 255                       # gone without an exit code: the machine restarted or it was killed
             if code is None:
                 continue
-            for ext in (".sh", ".meta"):
-                shutil.move(self.path("running", name + ext), self.path("done" if code == 0 else "failed", name + ext))
-            if os.path.exists(exitfile):
-                os.remove(exitfile)
             with open(self.path("logs", name + ".log"), "a") as fh:
                 fh.write("[qrun] exit {}{}\n".format(code, " (past its max runtime)" if code == 124 else ""))
+            why = verdict(self.path("running", name + ".sh"), self.path("logs", name + ".log"), self._job_env(name, meta)) if code == 0 else None
+            meta["status"] = "exit={} verdict={}".format(code, "FAILED:" + why if why else "OK" if code == 0 else "FAILED")
+            _write_json(self.path("running", name + ".meta"), meta)
+            for ext in (".sh", ".meta"):
+                shutil.move(self.path("running", name + ext), self.path("done" if code == 0 and not why else "failed", name + ext))
+            if os.path.exists(exitfile):
+                os.remove(exitfile)
+            if why:
+                with open(self.path("logs", name + ".log"), "a") as fh:
+                    fh.write("[qrun] FAILED:{}\n".format(why))
             self._changed(meta["lane"])
             if meta["lane"] in GPU_LANES:
                 self.state["own_done"][meta["lane"]] = self.now()
