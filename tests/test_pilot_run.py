@@ -140,3 +140,53 @@ def test_sync_is_labelled_screening_and_a_wall_budget_ends_a_run(carla, tmp_path
     assert manifest["world"] == "sync" and "screening" in manifest["label"] and res["world"] == "sync"
     d, res, _ = go(tmp_path, "fake:GO", variant="wave", world="async", max_wall_s=0.0)
     assert res["outcome"] == "timeout"
+
+
+def test_a_failing_frame_writer_neither_dies_nor_blocks_the_loop(monkeypatch, tmp_path):
+    """A B1 run hung after a few hundred frames: the writer thread died on an exception, the 256-slot queue filled and put() blocked for ever."""
+    import sys
+    import time
+    import types
+
+    calls = {"n": 0}
+
+    def imwrite(path, bgr, params):
+        calls["n"] += 1
+        if calls["n"] in (3, 4):
+            raise ValueError("bad frame")
+        if calls["n"] == 5:
+            return False
+        return True
+
+    monkeypatch.setitem(sys.modules, "cv2", types.SimpleNamespace(imwrite=imwrite, IMWRITE_WEBP_QUALITY=64))
+    monkeypatch.setattr(R, "_WRITER", {})
+    monkeypatch.setattr(R, "WRITER_QUEUE", 4)
+    monkeypatch.setattr(R, "PUT_TIMEOUT_S", 0.05)
+    frame = np.zeros((4, 4, 3), dtype=np.uint8)
+    t0 = time.monotonic()
+    for tick in range(60):
+        R._save(str(tmp_path), "front", tick, frame)             # far more frames than the queue holds, with writes that fail
+    stats = R.flush_frames(timeout_s=5.0)
+    assert time.monotonic() - t0 < 10.0 and stats["pending"] == 0
+    assert stats["failed"] == 3 and stats["last_error"].startswith("OSError")                  # two raises and one False (the last one)
+    assert calls["n"] + stats["dropped"] == 60 and calls["n"] > 5                   # the writer kept going after the failures
+
+
+def test_a_stuck_writer_cannot_stall_save_or_flush(monkeypatch, tmp_path):
+    import sys
+    import threading
+    import time
+    import types
+
+    gate = threading.Event()
+    monkeypatch.setitem(sys.modules, "cv2", types.SimpleNamespace(imwrite=lambda *a: gate.wait(30) or True, IMWRITE_WEBP_QUALITY=64))
+    monkeypatch.setattr(R, "_WRITER", {})
+    monkeypatch.setattr(R, "WRITER_QUEUE", 2)
+    monkeypatch.setattr(R, "PUT_TIMEOUT_S", 0.05)
+    frame = np.zeros((2, 2, 3), dtype=np.uint8)
+    t0 = time.monotonic()
+    for tick in range(10):
+        R._save(str(tmp_path), "front", tick, frame)
+    stats = R.flush_frames(timeout_s=0.3)
+    gate.set()
+    assert time.monotonic() - t0 < 5.0 and stats["dropped"] >= 6 and stats["pending"] >= 1

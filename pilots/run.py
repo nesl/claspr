@@ -208,45 +208,65 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
         module.teardown()
         clean_world(ctx.world)
         arm.close()
-    flush_frames()
+    writer = flush_frames()
     write_csv(os.path.join(directory, "gt.csv"), gt)
     write_csv(os.path.join(directory, "decisions.csv"), decisions, DECISION_FIELDS)
     result = {"outcome": outcome, "metrics": metrics, "seed": seed, "variant": variant, "arm": arm_name,
-              "versions": vers or versions(), **world_info}
+              "versions": vers or versions(), "frame_writer": writer, **world_info}
     json.dump(result, open(os.path.join(directory, "outcome.json"), "w"), indent=1, default=str)
     return result
 
 
 _WRITER = {}
+WRITER_QUEUE, PUT_TIMEOUT_S, FLUSH_TIMEOUT_S = 256, 2.0, 120.0
 
 
 def _writer():
-    """One background thread that writes the saved frames, so the simulation loop never waits for the encoder."""
+    """One background thread that writes the saved frames, so the simulation loop never waits for the encoder.
+
+    A frame that cannot be written (cv2 raises) is counted in ``_WRITER['failed']`` and skipped: the thread never dies, because a dead writer
+    plus a full queue would block the simulation loop in ``put`` for ever (a B1 step_out run hung that way after a few hundred frames)."""
     if "q" not in _WRITER:
         import threading
-        _WRITER["q"] = queue.Queue(maxsize=256)
+        _WRITER.update(q=queue.Queue(maxsize=WRITER_QUEUE), failed=0, dropped=0, last_error="")
 
         def work():
             import cv2
             while True:
                 path, bgr = _WRITER["q"].get()
                 try:
-                    cv2.imwrite(path, bgr, [cv2.IMWRITE_WEBP_QUALITY, 101])
+                    if not cv2.imwrite(path, bgr, [cv2.IMWRITE_WEBP_QUALITY, 101]):
+                        raise IOError("cv2.imwrite returned False for " + path)
+                except Exception as exc:                  # noqa: BLE001 - nothing may kill the writer
+                    _WRITER["failed"] += 1
+                    _WRITER["last_error"] = repr(exc)
                 finally:
                     _WRITER["q"].task_done()
         threading.Thread(target=work, daemon=True).start()
     return _WRITER["q"]
 
 
-def flush_frames():
-    """Wait until every queued frame is on disk."""
+def flush_frames(timeout_s=FLUSH_TIMEOUT_S):
+    """Wait until every queued frame is on disk, but not for ever; returns the writer's counters (failed, dropped, last_error, pending)."""
     if "q" in _WRITER:
-        _WRITER["q"].join()
+        end = time.monotonic() + timeout_s
+        while _WRITER["q"].unfinished_tasks and time.monotonic() < end:
+            time.sleep(0.05)
+    return frame_writer_stats()
+
+
+def frame_writer_stats():
+    q = _WRITER.get("q")
+    return {"failed": _WRITER.get("failed", 0), "dropped": _WRITER.get("dropped", 0), "last_error": _WRITER.get("last_error", ""),
+            "pending": q.unfinished_tasks if q is not None else 0}
 
 
 def _save(directory, cam, tick, bgr):
     os.makedirs(os.path.join(directory, "frames"), exist_ok=True)
-    _writer().put((os.path.join(directory, "frames", "{}_{}.webp".format(cam, tick)), bgr.copy()))
+    try:
+        _writer().put((os.path.join(directory, "frames", "{}_{}.webp".format(cam, tick)), bgr.copy()), timeout=PUT_TIMEOUT_S)
+    except queue.Full:                                       # the encoder is far behind: drop the frame, never stall the simulation
+        _WRITER["dropped"] += 1
 
 
 
