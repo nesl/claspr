@@ -10,6 +10,7 @@ onnx                     1.23.2
 tensorrt_cu12            10.13.3.9
 torch                    2.11.0+cu128
 torchvision              0.26.0+cu128
+transformers             5.17.0
 ultralytics              8.4.244
 == venv_rf
 nvidia-cudnn-cu12        9.19.0.56
