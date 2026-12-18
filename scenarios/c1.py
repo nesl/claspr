@@ -70,6 +70,11 @@ class Route:
         for a, b in zip(self.pts, self.pts[1:]):
             self.cum.append(self.cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
 
+    def span(self, length=None):
+        """Largest heading change from the start over the first ``length`` metres (degrees)."""
+        n = len(self.pts) if length is None else min(len(self.pts), int(length / STEP_M) + 1)
+        return max(abs((p[3] - self.pts[0][3] + 180.0) % 360.0 - 180.0) for p in self.pts[:n])
+
     def at(self, s, lateral=0.0, side=1):
         i = min(max(bisect.bisect_right(self.cum, s) - 1, 0), len(self.pts) - 2)
         f = (s - self.cum[i]) / max(1e-9, self.cum[i + 1] - self.cum[i])
@@ -93,6 +98,23 @@ class Route:
                 lat = ((x - px) * dy - (y - py) * dx) / math.sqrt(L2) if L2 else 0.0      
                 best = (d, self.cum[i] + f * math.sqrt(L2), -lat)
         return best[1], best[2]
+
+
+SPAN_MAX_DEG = 5.0                   # the lane must stay within this many degrees of its start heading over the pilot's length
+
+
+def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG):
+    """The first spawn point (in the seeded order) whose lane, followed with ``wp.next`` exactly as :class:`Route` does, keeps its heading
+    within ``max_span`` degrees of the start over ``length`` metres. Returns (spawn transform, waypoint, rank, yaw span)."""
+    best = None
+    for rank, index in enumerate(order):
+        sp = ctx.spawn_points[int(index)]
+        wp = ctx.map.get_waypoint(sp.location)
+        span = Route(wp).span(length)
+        if span <= max_span:
+            return sp, wp, rank, span
+        best = span if best is None else min(best, span)
+    raise RuntimeError("no spawn lane keeps its heading within %.1f deg over %.0f m (best span %.1f)" % (max_span, length, best or -1))
 
 
 class C1(C.Pilot):
@@ -139,21 +161,14 @@ class C1(C.Pilot):
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
             instruction=self.INSTRUCTION, ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, lead_gap_m=lead_gap, left_van_ahead_m=left_ahead,
-            target_gap_m=TARGET_GAP_M, spawn_index=int(order[rank]), cutin=self.cut, cutin_side="left" if self.side > 0 else "right",
+            target_gap_m=TARGET_GAP_M, spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, cutin=self.cut, cutin_side="left" if self.side > 0 else "right",
             cutin_side_sign=self.side, inner_controller="stand-in for the depth PID: kp*(gap-target) on the selected van's speed",
             van_lengths_m="constants %s ego %s (extents not read)" % (VAN_LEN_M, EGO_LEN_M), vans_moved_by="set_transform, physics off",
             colours={"white": "white", "grey": "grey (cutter: grey look-alike of it)"})
 
     def _find_start(self, order):
-        """The first seeded spawn point whose lane is straight for ROUTE_M and (on a real map) has a Driving lane on a side."""
-        for rank, index in enumerate(order):
-            sp = self.ctx.spawn_points[int(index)]
-            wp = self.ctx.map.get_waypoint(sp.location)
-            far = wp.next(ROUTE_M)[0].transform.rotation.yaw
-            turn = abs((far - wp.transform.rotation.yaw + 180.0) % 360.0 - 180.0)
-            if turn < 8.0:
-                return sp, wp, rank
-        raise RuntimeError("c1: no straight spawn lane of %d m" % ROUTE_M)
+        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, ROUTE_M)
+        return sp, wp, rank
 
     def _spawn_van(self, name, van):
         import carla

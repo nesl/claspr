@@ -20,7 +20,7 @@ import math
 
 from scenarios import _common as C
 from scenarios.b2 import CAM, LANE_SAMPLES_M, project
-from scenarios.c1 import KP, Route, smoothstep, SPEED_BIAS_MPS, VAN, VAN_LEN_M, EGO_LEN_M, MAX_KMH
+from scenarios.c1 import KP, Route, straight_start, smoothstep, SPEED_BIAS_MPS, VAN, VAN_LEN_M, EGO_LEN_M, MAX_KMH
 
 EGO_KMH = 30.0
 LEADER_KMH = 30.0
@@ -94,20 +94,15 @@ class C2(C.Pilot):
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
             ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, lead_gap_m=lead_gap, zone_start_m=self.s0, taper_m=TAPER_M, zone_end_m=self.zone_end,
-            lane_width_m=self.lane_w, route_yaw_span_deg=self._yaw_span(), shift_m=self.dir * self.lane_w / 2, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
+            lane_width_m=self.lane_w, route_yaw_span_deg=self.yaw_span, route_yaw_span_full_deg=self._yaw_span(), shift_m=self.dir * self.lane_w / 2, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
             n_barriers=BARRIERS, target_gap_m=TARGET_GAP_M, default_action="HOLD", shift_rate_mps=SHIFT_RATE_MPS,
             inner_controller="stand-in for the depth PID: kp*(gap-target) on the leader's speed", spawn_index=int(order[rank]),
             contacts_counted="geometric (ego box vs cone/barrier centres) and the collision sensor, both logged",
             props="static.prop.constructioncone and streetbarrier (CARLA 0.9.15 props)")
 
     def _find_start(self, order):
-        for rank, index in enumerate(order):
-            sp = self.ctx.spawn_points[int(index)]
-            wp = self.ctx.map.get_waypoint(sp.location)
-            far = wp.next(self.s0 + TAPER_M + STRAIGHT_M + 60.0)[0].transform.rotation.yaw
-            if abs((far - wp.transform.rotation.yaw + 180.0) % 360.0 - 180.0) < 8.0:
-                return sp, wp, rank
-        raise RuntimeError("c2: no straight spawn lane long enough for the zone")
+        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, self.s0 + TAPER_M + STRAIGHT_M + 60.0)
+        return sp, wp, rank
 
     def _yaw_span(self):
         yaws = [p[3] for p in self.route.pts]

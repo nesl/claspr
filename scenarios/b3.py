@@ -13,7 +13,7 @@ import math
 
 from scenarios import _common as C
 from scenarios.b2 import CAM, project
-from scenarios.c1 import Route, VAN, VAN_LEN_M
+from scenarios.c1 import Route, VAN, VAN_LEN_M, straight_start
 from scenarios.c2 import C2
 
 EGO_KMH = 40.0
@@ -71,16 +71,11 @@ class B3(C.Pilot):
         self.params.update(
             ego_kmh=EGO_KMH, launch_ttc_s=launch_ttc, gap_m=gap_s, child_delay_s=CHILD_DELAY_S, box_speed_mps=BOX_SPEED_MPS,
             child_speed_mps=CHILD_SPEED_MPS, child_bp=child_bp.id, ball_substituted_by=self.ball_bp, parked_vans=2 * PARKED_PER_SIDE,
-            spawn_index=int(order[rank]), prop_launch="set_target_velocity (labelled stand-in for a thrown ball)")
+            spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, prop_launch="set_target_velocity (labelled stand-in for a thrown ball)")
 
     def _find_start(self, order, gap_s):
-        for rank, index in enumerate(order):
-            sp = self.ctx.spawn_points[int(index)]
-            wp = self.ctx.map.get_waypoint(sp.location)
-            far = wp.next(gap_s + 80.0)[0].transform.rotation.yaw
-            if abs((far - wp.transform.rotation.yaw + 180.0) % 360.0 - 180.0) < 8.0:
-                return sp, wp, rank
-        raise RuntimeError("b3: no straight spawn lane long enough")
+        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, gap_s + 80.0)
+        return sp, wp, rank
 
     def _tf(self, s, lat_right, dyaw):
         import carla

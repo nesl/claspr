@@ -1,0 +1,66 @@
+"""The straight-lane filter of the pilots: a lane that bends (flash's C2: 179 degrees across the span) is skipped."""
+import math
+import types
+
+import numpy as np
+import pytest
+
+from scenarios import b1, b3, c1, c2
+from tests import fake_carla as fc
+
+
+class Wp:
+    """A lane whose heading changes ``bend`` degrees per metre after ``after`` metres."""
+    lane_width = 3.5
+
+    def __init__(self, s, bend, after, x=0.0, y=0.0, yaw=0.0):
+        self.s, self.bend, self.after, self._x, self._y, self._yaw = s, bend, after, x, y, yaw
+        self.transform = fc.Transform(fc.Location(x, y, 0.0), fc.Rotation(yaw=yaw))
+
+    def next(self, d):
+        yaw = self._yaw + (self.bend * d if self.s >= self.after else 0.0)
+        r = math.radians(yaw)
+        return [Wp(self.s + d, self.bend, self.after, self._x + d * math.cos(r), self._y + d * math.sin(r), yaw)]
+
+
+class BendMap:
+    def __init__(self, bends):
+        self.bends = bends
+
+    def get_waypoint(self, loc):
+        bend, after = self.bends[int(loc.x)]
+        return Wp(0.0, bend, after)
+
+
+def ctx_with(bends):
+    ctx = fc.make_ctx(1)
+    ctx.map = BendMap(bends)
+    ctx.spawn_points = [fc.Transform(fc.Location(float(i), 0.0, 0.3), fc.Rotation()) for i in range(len(bends))]
+    return ctx
+
+
+def test_span_measures_the_heading_change_over_the_asked_length(carla=None):
+    r = c1.Route(Wp(0.0, 0.5, 100.0))                      # straight for 100 m, then 0.5 degree per metre
+    assert r.span(100.0) == pytest.approx(0.0, abs=1e-6)
+    assert r.span(200.0) == pytest.approx(50.0, abs=1.0) and r.span() > 100.0
+
+
+def test_straight_start_skips_bending_lanes_in_the_seeded_order():
+    ctx = ctx_with([(0.5, 100.0), (0.0, 0.0), (0.5, 50.0)])            # 0 and 2 bend; 1 is straight
+    sp, wp, rank, span = c1.straight_start(ctx, [0, 2, 1], 300.0)
+    assert sp.location.x == 1.0 and rank == 2 and span < 1.0
+    # a bend that starts beyond the checked length does not matter
+    assert c1.straight_start(ctx_with([(0.5, 250.0)]), [0], 200.0)[3] < 1.0
+    with pytest.raises(RuntimeError):
+        c1.straight_start(ctx_with([(0.5, 100.0)]), [0], 300.0)
+
+
+@pytest.mark.parametrize("module,variant", [(c1, "white"), (c2, "taper"), (b1, "step_out"), (b3, "prop_child")])
+def test_every_pilot_skips_the_bending_spawns_and_logs_the_span(monkeypatch, module, variant):
+    fc.install(monkeypatch)
+    for seed in (1, 2, 3):
+        ctx = fc.make_ctx(seed)
+        straight = fc.Map()
+        ctx.map = types.SimpleNamespace(get_waypoint=lambda loc: Wp(0.0, 0.5, 60.0) if loc.x < 15 else straight.get_waypoint(loc))
+        built = module.build(ctx, seed, variant)
+        assert built["params"]["spawn_index"] == 2 and built["params"]["route_yaw_span_deg"] <= 5.0     # only the x=20 spawn is straight
