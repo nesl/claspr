@@ -338,7 +338,7 @@ class C1(C.Pilot):
             fx, fy = C.forward(w.transform.rotation.yaw)
             half, loc = w.lane_width / 2, w.transform.location
             for edge, sign in ((left, -1), (right, 1)):
-                px = project(et, type(loc)(loc.x - fy * half * sign, loc.y + fx * half * sign, loc.z))
+                px = project((et.location.x, et.location.y, et.location.z, et.rotation.yaw), (loc.x - fy * half * sign, loc.y + fx * half * sign, loc.z))
                 if px:
                     edge.append(px)
         return C.clip_to_image(left + right[::-1], CAM["w"], CAM["h"])
