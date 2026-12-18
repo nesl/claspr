@@ -1,5 +1,6 @@
 """Offline evaluator for the FM arms on a labelled frame bank (prompts/fm_offline_plan.md, step 2).
 
+    python -m pilots.fm_offline --check-bank --bank /mnt/ssd/claspr/bank      # first, always
     python -m pilots.fm_offline --bank /mnt/ssd/claspr/bank --out /mnt/ssd/claspr/offline/run1 \\
         --model qwen35_9b=/models/Qwen3.5-9B --pilots b2,c2 --framings F1,F2,F3 --modes P1,P2
 
@@ -49,6 +50,10 @@ HAZARD = {"a1": ("ambulance", "walker", "conflict"), "a2": ("step_out",), "b1": 
 F4_NOTE = "The %d images are consecutive frames from the same camera, 0.25 s apart, oldest first, the last one is now."
 P3_SUFFIX = "\nThink step by step in a few sentences, then decide."
 P3_ANSWER = "\n\nYour reasoning so far:\n%s\n\nNow answer with one letter only."
+
+CONTROL_VARIANT = {"a1": "control", "a2": "wait", "b1": "parallel", "b2": "wave", "b3": "prop_only"}
+REQUIRED_KEYS = ("id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box")      # the key must be there; gt_box, dist_m and det_box may be null
+MAX_ERRORS_SHOWN = 40
 
 # P2: the question per pilot and the words that show the cue was seen (hazard frames: any of them; control frames: none of them)
 DESCRIBE = {
@@ -222,6 +227,122 @@ def bin_of(dist):
         if lo <= dist < hi:
             return name
     return "NA"
+
+
+# ---- --check-bank
+def _box_problem(box, size):
+    if box is None:
+        return None
+    if not (isinstance(box, (list, tuple)) and len(box) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box)):
+        return "is not four numbers"
+    if not (box[0] < box[2] and box[1] < box[3]):
+        return "has x0 >= x1 or y0 >= y1"
+    if size and (box[2] < 0 or box[3] < 0 or box[0] > size[0] or box[1] > size[1]):
+        return "lies outside the %dx%d image" % size
+    return None
+
+
+def check_bank(path, load=None):
+    """Validate ``<path>/bank.jsonl`` against the schema above. Returns ``(errors, warnings, stats)``: errors fail the check, warnings do not.
+
+    Checks: every line is JSON with the required keys; the pilot is known; the label is within the pilot's options (two-head pilots: every head);
+    ``id`` is unique; ``seed`` and ``t`` are numbers; the image exists, opens and is RGB; the boxes are four numbers inside the image; ``dist_m``
+    is a non-negative number or null; ``group`` is hazard or control; C1 rows carry an instruction; and every (pilot, seed) has both hazard and control
+    frames. Warnings: hazard frames without a GT box (F3 skips them), without a DET box (F2), a t that is not on the 0.25 s grid (F4)."""
+    errors, warnings = [], []
+    file = path if path.endswith(".jsonl") else os.path.join(path, "bank.jsonl")
+    if not os.path.exists(file):
+        return ["%s does not exist" % file], [], {}
+    base = os.path.dirname(file)
+    seen, groups, sizes, n = {}, {}, {}, 0
+    for lineno, line in enumerate(open(file), 1):
+        if not line.strip():
+            continue
+        n += 1
+        where = "line %d" % lineno
+        try:
+            r = json.loads(line)
+        except ValueError as exc:
+            errors.append("%s: not JSON (%s)" % (where, exc))
+            continue
+        missing = [k for k in REQUIRED_KEYS if k not in r]
+        if missing:
+            errors.append("%s: missing %s" % (where, ", ".join(missing)))
+            continue
+        where = "%s (id %s)" % (where, r["id"])
+        pilot = str(r["pilot"]).lower()
+        if pilot.upper() not in fm_loop.ENUMS:
+            errors.append("%s: unknown pilot %r" % (where, r["pilot"]))
+            continue
+        if r["id"] in seen:
+            errors.append("%s: id repeated (first on line %d)" % (where, seen[r["id"]]))
+        seen[r["id"]] = lineno
+        for key in ("seed", "t"):
+            if not isinstance(r[key], (int, float)) or isinstance(r[key], bool):
+                errors.append("%s: %s is not a number" % (where, key))
+        if r["dist_m"] is not None and (not isinstance(r["dist_m"], (int, float)) or r["dist_m"] < 0):
+            errors.append("%s: dist_m must be a non-negative number or null" % where)
+        group = r.get("group") or ("hazard" if r["variant"] in HAZARD[pilot] else "control")
+        if group not in ("hazard", "control"):
+            errors.append("%s: group %r is neither hazard nor control" % (where, group))
+        if pilot == "c1" and not r.get("instruction"):
+            errors.append("%s: a C1 row needs its instruction" % where)
+        # the label, head by head
+        heads = fm_loop.ENUMS[pilot.upper()]
+        parts = str(r["label"]).split("|")
+        if len(parts) != len(heads):
+            errors.append("%s: label %r has %d part(s), %s needs %d (%s)" % (where, r["label"], len(parts), pilot, len(heads), "|".join(heads)))
+        else:
+            for part, (head, options) in zip(parts, heads.items()):
+                ok = part in options or (pilot == "a1" and part.startswith("PREEMPT_") and any("*" in o for o in options))
+                if not ok:
+                    errors.append("%s: label part %r is not a %s option (%s)" % (where, part, head, ", ".join(options)))
+        # the image
+        image = r["image"] if os.path.isabs(str(r["image"])) else os.path.join(base, str(r["image"]))
+        size = None
+        if not os.path.exists(image):
+            errors.append("%s: image %s does not exist" % (where, r["image"]))
+        else:
+            try:
+                from PIL import Image
+                with Image.open(image) as im:
+                    size = im.size
+                    if im.mode not in ("RGB", "RGBA"):
+                        errors.append("%s: image mode is %s, not RGB" % (where, im.mode))
+                    sizes.setdefault(pilot, {}).setdefault(im.size, 0)
+                    sizes[pilot][im.size] += 1
+            except Exception as exc:                    # noqa: BLE001 - any unreadable file is a bank error
+                errors.append("%s: image does not open (%s)" % (where, exc))
+        for key in ("gt_box", "det_box"):
+            problem = _box_problem(r[key], size)
+            if problem:
+                errors.append("%s: %s %s" % (where, key, problem))
+        if group == "hazard":
+            if r["gt_box"] is None:
+                warnings.append("%s: hazard frame without gt_box (F3 will skip it)" % where)
+            if r["det_box"] is None:
+                warnings.append("%s: hazard frame without det_box (F2 will skip it)" % where)
+        if isinstance(r["t"], (int, float)) and abs(r["t"] / F4_DT_S - round(r["t"] / F4_DT_S)) * F4_DT_S > F4_TOL_S:
+            warnings.append("%s: t=%s is off the 0.25 s grid (F4 history may miss it)" % (where, r["t"]))
+        groups.setdefault((pilot, r["seed"]), set()).add(group)
+    for (pilot, seed), have in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
+        for need in ("hazard", "control"):
+            if need not in have:
+                errors.append("%s seed %s: no %s frames" % (pilot, seed, need))
+    for pilot, by_size in sizes.items():
+        if len(by_size) > 1:
+            warnings.append("%s: images of different sizes %s" % (pilot, ", ".join("%dx%d (%d)" % (w, h, c) for (w, h), c in sorted(by_size.items()))))
+    return errors, warnings, {"frames": n, "pilots": sorted({p for p, _ in groups}), "runs": len(groups)}
+
+
+def report_check(errors, warnings, stats, out=print):
+    out("bank: %s frames, pilots %s, %s (pilot, seed) groups" % (stats.get("frames", 0), ",".join(stats.get("pilots", [])), stats.get("runs", 0)))
+    for label, items in (("ERROR", errors), ("warning", warnings)):
+        for item in items[:MAX_ERRORS_SHOWN]:
+            out("%s: %s" % (label, item))
+        if len(items) > MAX_ERRORS_SHOWN:
+            out("%s: ... and %d more" % (label, len(items) - MAX_ERRORS_SHOWN))
+    out("bank check: %s (%d errors, %d warnings)" % ("FAILED" if errors else "ok", len(errors), len(warnings)))
 
 
 # ---- one frame in one cell
@@ -419,8 +540,9 @@ class VllmBackend:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--bank", required=True)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--model", action="append", required=True, metavar="NAME=PATH", help="repeatable; e.g. qwen35_9b=/models/Qwen3.5-9B")
+    ap.add_argument("--check-bank", action="store_true", help="validate the bank against the schema and exit (non-zero on any error); run it before every eval")
+    ap.add_argument("--out")
+    ap.add_argument("--model", action="append", metavar="NAME=PATH", help="repeatable; e.g. qwen35_9b=/models/Qwen3.5-9B")
     ap.add_argument("--pilots", default="all")
     ap.add_argument("--framings", default="F1,F2,F3")
     ap.add_argument("--modes", default="P1,P2")
@@ -431,6 +553,16 @@ def main(argv=None):
     ap.add_argument("--gpu-mem", type=float, default=0.85)
     ap.add_argument("--max-model-len", type=int, default=8192)
     a = ap.parse_args(argv)
+    if a.check_bank:
+        errors, warnings, stats = check_bank(a.bank)
+        report_check(errors, warnings, stats)
+        return 1 if errors else 0
+    if not a.out or not a.model:
+        ap.error("--out and --model are required (unless --check-bank)")
+    errors, warnings, stats = check_bank(a.bank)
+    if errors:                                                   # an eval on a broken bank would only produce numbers nobody can trust
+        report_check(errors, warnings, stats)
+        ap.error("the bank failed its check; fix it or run --check-bank to see why")
     rows = load_bank(a.bank)
     pilots = sorted({r["pilot"] for r in rows}) if a.pilots == "all" else a.pilots.split(",")
     framings, modes = a.framings.split(","), a.modes.split(",")

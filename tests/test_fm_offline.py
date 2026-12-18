@@ -271,3 +271,81 @@ def test_the_vllm_backend_renders_through_fm_loop(monkeypatch):
     backend = fo.VllmBackend.__new__(fo.VllmBackend)
     backend.processor = object()
     assert backend.render("t", 4, True) == "x" and calls == [("t", 4, True)]
+
+
+def check(tmp_path, mutate=None, rows=None):
+    rows = rows or make_bank(tmp_path)
+    raw = [json.loads(l) for l in open(os.path.join(str(tmp_path), "bank.jsonl")) if l.strip()]
+    if mutate:
+        mutate(raw)
+    with open(os.path.join(str(tmp_path), "bank.jsonl"), "w") as f:
+        for r in raw:
+            f.write(json.dumps(r) + "\n")
+    return fo.check_bank(str(tmp_path))
+
+
+def test_check_bank_accepts_a_good_bank(tmp_path):
+    errors, warnings, stats = check(tmp_path)
+    assert errors == [] and stats["frames"] == 12 and stats["pilots"] == ["b2"] and stats["runs"] == 1
+    assert fo.main(["--check-bank", "--bank", str(tmp_path)]) == 0
+
+
+def test_check_bank_reports_each_kind_of_problem(tmp_path):
+    def messages(mutate):
+        return " | ".join(check(tmp_path, mutate)[0])
+    make_bank(tmp_path)
+    assert "missing gt_box" in messages(lambda rows: rows[0].pop("gt_box"))
+    assert "unknown pilot" in messages(lambda rows: rows[0].update(pilot="z9"))
+    assert "label part 'HONK'" in messages(lambda rows: rows[0].update(label="HONK"))
+    make_bank(tmp_path)
+    assert "id repeated" in messages(lambda rows: rows[1].update(id=rows[0]["id"]))
+    make_bank(tmp_path)
+    assert "does not exist" in messages(lambda rows: rows[0].update(image="nope.png"))
+    make_bank(tmp_path)
+    assert "not a number" in messages(lambda rows: rows[0].update(t="soon"))
+    make_bank(tmp_path)
+    assert "dist_m must be" in messages(lambda rows: rows[0].update(dist_m=-3))
+    make_bank(tmp_path)
+    assert "gt_box is not four numbers" in messages(lambda rows: rows[0].update(gt_box=[1, 2, 3]))
+    make_bank(tmp_path)
+    assert "gt_box has x0 >= x1" in messages(lambda rows: rows[0].update(gt_box=[50, 5, 10, 90]))
+    make_bank(tmp_path)
+    assert "outside the 320x240 image" in messages(lambda rows: rows[0].update(det_box=[500, 10, 600, 90]))
+    make_bank(tmp_path)
+    assert "neither hazard nor control" in messages(lambda rows: rows[0].update(group="maybe"))
+
+
+def test_check_bank_needs_rgb_images_both_groups_per_seed_and_the_c1_instruction(tmp_path):
+    rows = make_bank(tmp_path)
+    Image.new("L", (320, 240)).save(os.path.join(str(tmp_path), "stop_0.png"))
+    assert any("mode is L, not RGB" in e for e in fo.check_bank(str(tmp_path))[0])
+    make_bank(tmp_path)
+    errors = check(tmp_path, lambda rows: [r.update(variant="stop") for r in rows])[0]
+    assert any("seed 1: no control frames" in e for e in errors)                          # hazard only
+    make_bank(tmp_path)
+    errors = check(tmp_path, lambda rows: [r.update(pilot="c1", label="AHEAD_1|HOLD") for r in rows])[0]
+    assert any("C1 row needs its instruction" in e for e in errors)
+    errors = check(tmp_path, lambda rows: [r.update(pilot="c1", label="AHEAD_1", instruction="x") for r in rows])[0]
+    assert any("label 'AHEAD_1' has 1 part(s), c1 needs 2" in e for e in errors)
+    errors = check(tmp_path, lambda rows: [r.update(pilot="c1", label="LEFT|HOLD", instruction="x", group="hazard" if i % 2 else "control") for i, r in enumerate(rows)])[0]
+    assert errors == []                                                                    # a two-head C1 label with both groups present passes
+
+
+def test_check_bank_warns_about_missing_boxes_and_the_time_grid(tmp_path):
+    make_bank(tmp_path)
+    errors, warnings, _ = check(tmp_path, lambda rows: [rows[0].update(gt_box=None, det_box=None, t=0.1)])
+    assert errors == [] and any("without gt_box" in w for w in warnings) and any("without det_box" in w for w in warnings) and any("0.25 s grid" in w for w in warnings)
+
+
+def test_main_check_bank_exits_non_zero_and_an_eval_refuses_a_broken_bank(tmp_path, capsys, monkeypatch):
+    make_bank(tmp_path)
+    check(tmp_path, lambda rows: rows[0].update(label="HONK"))
+    assert fo.main(["--check-bank", "--bank", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "ERROR: line 1 (id stop-0)" in out and "bank check: FAILED (1 errors" in out
+    assert fo.main(["--check-bank", "--bank", os.path.join(str(tmp_path), "missing")]) == 1
+    monkeypatch.setattr(fo, "VllmBackend", lambda *a, **k: pytest.fail("the model must not load on a broken bank"))
+    with pytest.raises(SystemExit):
+        fo.main(["--bank", str(tmp_path), "--out", os.path.join(str(tmp_path), "o"), "--model", "m=/m"])
+    with pytest.raises(SystemExit):
+        fo.main(["--bank", str(tmp_path)])                                                  # --out and --model are needed without --check-bank
