@@ -1,0 +1,2 @@
+model,n_frames,reps,status,total_ms_med,total_ms_repmin,total_ms_repmax,total_ms_p99,ttft_ms_med,ttft_ms_repmax,sm_clock_mhz,temp_c,power_w,device,note,commit,time
+qwen35_2b,200,5,ok,66.8680164963007,66.57637236639857,67.15177884325385,69.4620302785188,55.184504482895136,55.47542218118906,1785.0,48.0,140.73,edge_a6000,"H100 GPU2 shared host, repo harness vLLM bf16 sb_decision; gemma4_e4b = Gemma 3 4B it, local dir",f12ac65,2026-12-17 18:38

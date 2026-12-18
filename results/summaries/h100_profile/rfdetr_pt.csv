@@ -1,0 +1,4 @@
+model,n_frames,reps,status,total_ms_med,total_ms_repmin,total_ms_repmax,total_ms_p99,ttft_ms_med,ttft_ms_repmax,sm_clock_mhz,temp_c,power_w,device,note,commit,time
+rfdetr_large,200,5,ok,10.185346938669682,9.838853497058153,10.64459327608347,16.34989971294999,,,1785.0,49.0,143.24,edge_a6000,"H100 GPU2 shared host, repo harness, PT default precision",f12ac65,2026-12-17 18:30
+rfdetr_xl,200,5,ok,11.739621870219707,11.729531921446323,11.988456826657057,16.199769210070368,,,1785.0,49.0,181.46,edge_a6000,"H100 GPU2 shared host, repo harness, PT default precision",f12ac65,2026-12-17 18:30
+rfdetr_2xl,200,5,ok,12.707639951258898,12.65336386859417,12.926905415952206,22.415983602404594,,,1785.0,50.0,194.15,edge_a6000,"H100 GPU2 shared host, repo harness, PT default precision",f12ac65,2026-12-17 18:30

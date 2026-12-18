@@ -1,0 +1,2 @@
+model,n_frames,reps,status,total_ms_med,total_ms_repmin,total_ms_repmax,total_ms_p99,ttft_ms_med,ttft_ms_repmax,sm_clock_mhz,temp_c,power_w,device,note,commit,time
+qwen35_4b,200,5,ok,82.97989005222917,81.02865051478148,85.22903313860297,91.08846078626812,70.97478304058313,73.04838625714183,1785.0,51.0,152.84,edge_a6000,"H100 GPU2 shared host, repo harness vLLM bf16 sb_decision; qwen35_32b = cloud ceiling Qwen3-VL-32B-Instruct local dir; gemma4_e4b = Gemma 3 4B it local dir",f12ac65,2026-12-17 18:48

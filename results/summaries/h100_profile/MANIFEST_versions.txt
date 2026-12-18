@@ -1,0 +1,39 @@
+label: H100 GPU2, shared host (other tenants on GPUs 0,1,3 and CPU)
+driver: 570.86.15  gpu: NVIDIA H100 NVL
+cpu: AMD EPYC 9354 32-Core Processor
+timed process pinned: taskset -c 24-27 (NUMA node 0) for queue runs from 19:28 PT; earlier rows unpinned
+profiler: CLASPR runners/profile.py (rows <19:50 old format without split; later rows wip 3553d83 with pre/model/post split); device column in CSVs says edge_a6000 and must be read as H100 GPU2
+claspr clone head: f12ac65 (+ local profile.py replaced by wip split version, prof_dump/prof_fp16/prof_local wrappers in scripts/)
+== venv_det
+nvidia-cudnn-cu12        9.19.0.56
+onnx                     1.23.2
+tensorrt_cu12            10.13.3.9
+torch                    2.11.0+cu128
+torchvision              0.26.0+cu128
+ultralytics              8.4.244
+== venv_rf
+nvidia-cudnn-cu12        9.19.0.56
+onnx                     1.23.2
+polygraphy               0.53.6
+rfdetr                   1.13.2
+rfdetr-plus              1.3.1
+tensorrt_cu12            10.13.3.9
+torch                    2.11.0+cu128
+torchvision              0.26.0+cu128
+== venv
+nvidia-cudnn-cu12                        9.20.0.48
+onnx                                     1.23.2
+tensorrt_cu12                            10.13.3.9
+torch                                    2.13.0+cu129
+torchvision                              0.28.0+cu129
+transformers                             5.17.0
+ultralytics                              8.4.244
+vllm                                     0.31.0+cu129
+== venv_ov
+libreyolo                1.8.0
+nvidia-cudnn-cu12        9.19.0.56
+torch                    2.11.0+cu128
+torchvision              0.26.0+cu128
+transformers             5.20.2
+ultralytics              8.4.244
+== frames: bundle/frames200 (200 PNG 800x600, selection.csv), sha256 verified against flash MANIFEST
