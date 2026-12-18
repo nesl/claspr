@@ -20,6 +20,8 @@ import queue
 import threading
 import time
 
+import numpy as np
+
 ENUMS = {
     "A1": {"phase": ["KEEP", "PREEMPT_*", "HOLD_WALK"]},
     "A2": {"warn": ["CLEAR", "WARN"]},
@@ -243,7 +245,8 @@ class VlmBackend:
             self.prompts[head] = {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
     def decide(self, frame, t_capture):
-        requests = [{"prompt": self.build_prompt(text), "multi_modal_data": {"image": frame}} for text, _, _ in self.heads]
+        image = np.ascontiguousarray(frame[..., ::-1]) if getattr(frame, "ndim", 0) == 3 else frame    # the arms get OpenCV BGR frames; the VLM wants RGB (red and blue were swapped before this)
+        requests = [{"prompt": self.build_prompt(text), "multi_modal_data": {"image": image}} for text, _, _ in self.heads]
         outputs = self.llm.generate(requests, [sampling for _, _, sampling in self.heads])
         return _join([by_id[o.outputs[0].token_ids[0]] for (_, by_id, _), o in zip(self.heads, outputs)])
 

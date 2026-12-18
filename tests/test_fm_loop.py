@@ -279,3 +279,13 @@ def test_a_failing_backend_is_reported_by_poll_instead_of_killing_the_worker_sil
     with pytest.raises(RuntimeError, match="frame 0: ValueError"):
         arm.poll(0.0)
     arm.close()
+
+
+def test_a_pure_red_bgr_frame_reaches_the_model_as_red():
+    import numpy as np
+    backend, llm = vlm("B2", ["A"])
+    bgr = np.zeros((4, 6, 3), np.uint8)
+    bgr[..., 2] = 255                                     # OpenCV order: the third channel is red
+    backend.decide(bgr, 0.0)
+    image = llm.calls[0][0][0]["multi_modal_data"]["image"]
+    assert image[..., 0].min() == 255 and image[..., 1].max() == 0 and image[..., 2].max() == 0   # RGB: red first
