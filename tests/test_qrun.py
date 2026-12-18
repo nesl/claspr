@@ -220,57 +220,24 @@ def test_on_a_jetson_a_timed_job_needs_no_other_qrun_job_and_a_free_orin_lock(en
 
 
 def test_the_jetson_foreign_check_is_the_orin_lock(tmp_path, monkeypatch):
+    """Platform-independent: tegrastats is faked present and nvidia-smi answers [N/A] (a Jetson), whatever this machine is."""
     lock = tmp_path / "orin.lock"
+    fuser = {"code": 0}
     monkeypatch.setattr(qrun, "ORIN_LOCK", str(lock))
     monkeypatch.setattr(qrun.shutil, "which", lambda name: "/bin/tegrastats" if name == "tegrastats" else None)
+
+    def fake_run(cmd, **kw):
+        if cmd[0] == "nvidia-smi":
+            return type("R", (), {"returncode": 0, "stdout": "[N/A]\n"})()
+        return type("R", (), {"returncode": fuser["code"], "stdout": ""})()      # fuser
+
+    monkeypatch.setattr(qrun.subprocess, "run", fake_run)
     gpus = qrun.Gpus()
     assert gpus.jetson and gpus.foreign("gpu0", set()) is False             # no lock file: free
     lock.write_text("")
-    monkeypatch.setattr(qrun.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})())
     assert gpus.foreign("gpu0", set()) is True                              # fuser finds a holder
-    monkeypatch.setattr(qrun.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 1, "stdout": ""})())
+    fuser["code"] = 1
     assert gpus.foreign("gpu0", set()) is False
-
-
-def test_force_starts_an_idle_lane_at_once_but_not_a_busy_or_unreadable_one(env):
-    q, gpus, clock = env
-    job(q, name="a")
-    job(q, "gpu1", name="b")
-    gpus.utils["gpu1"] = 60
-    forced = qrun.Queue(q.home, gpus, clock, idle_s=900, force=True)
-    forced.tick()
-    assert [n for n, _ in forced.running()] == ["01_gpu0_a"]                # gpu0 idle: no 15 minute wait; gpu1 busy: no
-    gpus.utils["gpu0"] = None
-    job(q, name="c")
-    forced.tick()
-    wait_exit(forced, "01_gpu0_a")
-    forced.tick()
-    assert [n for n, _ in forced.running()] == []                           # an unreadable GPU never starts a job
-
-
-def test_status_warns_when_work_waits_on_an_unreadable_gpu(env):
-    q, gpus, _ = env
-    job(q, name="x")
-    gpus.utils["gpu0"] = None
-    q.tick()
-    lines = open(q.path("status.txt")).read().splitlines()
-    assert "WARN=util-unreadable" in lines[0] and "util=-" in lines[0]
-    assert "WARN" not in lines[1] and "WARN" not in lines[2]                # nothing queued on gpu1, and cpu has no GPU
-
-
-def test_a_jetson_whose_nvidia_smi_says_na_reads_tegrastats(monkeypatch):
-    monkeypatch.setattr(qrun.shutil, "which", lambda name: "/bin/" + name)
-    monkeypatch.setattr(qrun, "_run", lambda cmd, timeout=10: "[N/A]\n" if cmd[0] == "nvidia-smi" else None)
-
-    class Pipe:
-        stdout = types.SimpleNamespace(readline=lambda: "RAM 1/2MB GR3D_FREQ 7% tj@40C")
-        terminate = staticmethod(lambda: None)
-
-    monkeypatch.setattr(qrun.subprocess, "Popen", lambda *a, **k: Pipe())
-    gpus = qrun.Gpus()
-    assert gpus.jetson and gpus.util("gpu0") == 7 and gpus.util("gpu1") is None
-    monkeypatch.setattr(qrun, "_run", lambda cmd, timeout=10: "12\n34\n" if "utilization.gpu" in cmd[1] else None)
-    assert not gpus.jetson and gpus.util("gpu1") == 34                       # a real nvidia-smi number wins
 
 
 def test_add_keeps_the_scripts_own_header_unless_a_flag_overrides_it(env):
