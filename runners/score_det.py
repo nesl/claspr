@@ -12,7 +12,6 @@ with no overlap with the GT box. No precision or false-alarm rate (no negative f
 """
 import csv
 import glob
-import hashlib
 import json
 import os
 import sys
@@ -20,7 +19,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-from runners.fm.backends import SB_CLASSES, make_backend
+from runners.fm.backends import SB_CLASSES, make_backend, sha256_file
 from runners.paths import MODELS, RESULTS, ROOT, SSD
 from runners.trt_parity import compare
 
@@ -63,18 +62,17 @@ _SHA = {}
 
 def sha256(path):
     if path not in _SHA:
-        h = hashlib.sha256()
-        with open(path, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 22), b""):
-                h.update(chunk)
-        _SHA[path] = h.hexdigest()
+        _SHA[path] = sha256_file(path)
     return _SHA[path]
 
 
-def provenance(name):
-    """Weights file that produced the detections (engine or checkpoint) and the PyTorch checkpoint it derives from."""
-    be = make_backend(name)
-    path = getattr(be, "engine", None) or (os.path.join(MODELS, be.stem + be.ext) if hasattr(be, "stem") else "")
+def provenance(name, be=None):
+    """Weights file that produced the detections (engine or checkpoint) and the PyTorch checkpoint it derives from.
+
+    A loaded backend ``be`` names the file it actually opened; without one the path is worked out from the name.
+    """
+    be = be or make_backend(name)
+    path = be.artifact or getattr(be, "engine", None) or (os.path.join(MODELS, be.stem + be.ext) if hasattr(be, "stem") else "")
     if os.path.isdir(path or ""):
         found = sorted(glob.glob(os.path.join(path, "*.trt")) + glob.glob(os.path.join(path, "*.engine")))
         path = found[0] if found else ""
@@ -84,7 +82,7 @@ def provenance(name):
             "hf_id": getattr(be, "hf", "")}
 
 
-def save(which, m, dets, floor):
+def save(which, m, dets, floor, be=None):
     """One compact .npz per (model, backend/precision, set): rows of image_id, x1, y1, x2, y2, conf, cls (readable with numpy >= 1.16, no pickle)."""
     rows = [(k, d) for k, ds in dets.items() for d in ds]
     np.savez_compressed(os.path.join(SCORE_DIR, which, m + ".npz"), floor=np.float32(floor),
@@ -97,7 +95,7 @@ def save(which, m, dets, floor):
         w = csv.DictWriter(fh, ["set", "model", "file", "n_rows", "n_images", "conf_floor", "weights_path", "weights_sha256", "pt_checkpoint", "pt_sha256", "hf_id", "colour_order"])
         if new:
             w.writeheader()
-        w.writerow({"set": which, "model": m, "file": "%s/%s.npz" % (which, m), "n_rows": len(rows), "n_images": len(dets), "conf_floor": floor, **provenance(m), "colour_order": COLOUR})
+        w.writerow({"set": which, "model": m, "file": "%s/%s.npz" % (which, m), "n_rows": len(rows), "n_images": len(dets), "conf_floor": floor, **provenance(m, be), "colour_order": COLOUR})
 
 
 def detect(which, models):
@@ -113,7 +111,7 @@ def detect(which, models):
         for key, path, _, _ in frames:
             out[key] = [[d["cls"], d["conf"], d["x1"], d["y1"], d["x2"], d["y2"]] for d in be.detect(np.array(Image.open(path).convert("RGB"))[..., ::-1].copy() if COLOUR == "true_bgr" else np.array(Image.open(path).convert("RGB")))[0]
                         if d["cls"] in SB_CLASSES]
-        save(which, m, out, 0.25 if fixed else 0.1)
+        save(which, m, out, 0.25 if fixed else 0.1, be)
         print(m, which, sum(len(v) for v in out.values()), "detections", flush=True)
 
 

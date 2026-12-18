@@ -80,6 +80,7 @@ if __name__ == "__main__":
     for be in bes:
         for f in (frames * a.warmup)[:a.warmup]:
             be.detect(f)
+    loaded = dict(zip(a.models, bes))
     res = {m: {"tot": [], "pre": [], "model": [], "post": [], "ttft": [], "sus": False, "clk": [], "temp": [], "pw": []} for m in a.models}
     for rep in range(a.reps):
         for m, be in zip(a.models, bes):
@@ -99,7 +100,8 @@ if __name__ == "__main__":
                    "ttft_ms_med": float(np.median(tt)) if tt else "", "ttft_ms_repmax": max(tt) if tt else "",
                    "sm_clock_mhz": float(np.median(r["clk"])), "temp_c": max(r["temp"]), "power_w": float(np.median(r["pw"])),
                    "device": "edge_a6000", "note": a.note, "commit": commit, "time": time.strftime("%Y-%m-%d %H:%M"),
-                   **aggregate("pre", r["pre"]), **aggregate("model", r["model"]), **aggregate("post", r["post"])}
+                   **aggregate("pre", r["pre"]), **aggregate("model", r["model"]), **aggregate("post", r["post"]),
+                   "artifact": loaded[m].artifact, "artifact_sha256": loaded[m].artifact_sha256}   # new columns, last
             if w is None:
                 w = csv.DictWriter(fh, list(row))
                 if fh.tell() == 0:

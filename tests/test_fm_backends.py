@@ -5,6 +5,7 @@ Skipped automatically when the detector libraries are not installed (claspr-core
 import numpy as np
 import pytest
 
+from runners.fm import backends as B
 from runners.fm.backends import parse_boxes, make_backend
 from runners.fm.server import is_hit
 
@@ -78,3 +79,37 @@ def test_r0_and_fp32_names():
     assert make_backend("yolo11n").stem == "yolo11n" and make_backend("yolov8s").stem == "yolov8s"
     b = make_backend("yolo26m_trt32")
     assert b.stem == "fp32/yolo26m" and b.ext == ".engine" and b.name == "yolo26m_trt32"
+
+
+def _fake_ultralytics(monkeypatch):
+    import sys
+    import types
+
+    class FakeYolo:
+        def __init__(self, path, task=None):
+            self.path, self.names = path, {0: "car"}
+
+    monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=FakeYolo))
+
+
+def test_a_missing_engine_is_an_error_not_a_pytorch_fallback(tmp_path, monkeypatch):
+    _fake_ultralytics(monkeypatch)
+    monkeypatch.setattr(B, "MODELS_DIR", str(tmp_path))
+    (tmp_path / "yoloe-26s-seg.pt").write_bytes(b"checkpoint")          # the checkpoint is there, the engine is not
+    with pytest.raises(FileNotFoundError, match="engine"):
+        make_backend("yoloe26s_trt").load()
+    pt = make_backend("yoloe26s_trt")
+    pt.ext = ".pt"
+    assert pt.load().model.path == str(tmp_path / "yoloe-26s-seg.pt")
+
+
+def test_the_loaded_artifact_and_its_sha256_are_recorded(tmp_path, monkeypatch):
+    import hashlib
+    _fake_ultralytics(monkeypatch)
+    monkeypatch.setattr(B, "MODELS_DIR", str(tmp_path))
+    (tmp_path / "rect").mkdir()
+    (tmp_path / "rect" / "yolo26m.engine").write_bytes(b"engine bytes")
+    be = make_backend("yolo26m_trtr").load()
+    assert be.artifact == str(tmp_path / "rect" / "yolo26m.engine") and be.model.path == be.artifact
+    assert be.artifact_sha256 == hashlib.sha256(b"engine bytes").hexdigest()
+    assert B.Backend.artifact == "" and B.sha256_file(be.artifact) == be.artifact_sha256

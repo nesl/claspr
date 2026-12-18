@@ -17,6 +17,8 @@ OLD_COLUMNS = ["model", "n_frames", "reps", "status", "total_ms_med", "total_ms_
 class FakeBackend:
     """Frame k of a pass takes pre 1, model 2 + k, post 3 ms (so the parts differ and the total is their sum)."""
 
+    artifact, artifact_sha256 = "fake.engine", "ab" * 32
+
     def __init__(self):
         self.calls = 0
 
@@ -63,6 +65,7 @@ def test_the_csv_keeps_its_columns_and_adds_the_split(tmp_path, monkeypatch):
     rows = list(csv.DictReader(open(out)))
     assert len(rows) == 1 and list(rows[0])[:len(OLD_COLUMNS)] == OLD_COLUMNS
     row = rows[0]
+    assert list(row)[-2:] == ["artifact", "artifact_sha256"] and row["artifact"] == "fake.engine"
     assert float(row["total_ms_med"]) == 7.5 and float(row["total_ms_p99"]) == 9.0
     assert float(row["pre_ms_med"]) == 1.0 and float(row["post_ms_med"]) == 3.0
     assert float(row["model_ms_med"]) == 3.5 and float(row["model_ms_repmin"]) == 3.5 and float(row["model_ms_p99"]) == 5.0

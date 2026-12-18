@@ -6,6 +6,7 @@ timing : {preprocess_ms, model_ms, postprocess_ms, ...extra keys}
 Frames are RGB-ordered uint8 ndarrays (H, W, 3) as sent by the SB client.
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -18,6 +19,15 @@ SB_CLASSES = ["car", "truck", "motorcycle", "bicycle", "person"]
 # classes that count for the SB brake rule (truck is requested from open-vocab models only)
 TARGET_CLASSES = ["car", "motorcycle", "bicycle", "person"]
 GDINO_PROMPT = "car. truck. person. bicycle. motorcycle."
+
+
+def sha256_file(path):
+    """The sha256 of a file, hex."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 22), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def strip_suffix(s, suffix):
@@ -35,6 +45,8 @@ class Backend:
     # extra target class names this backend may emit (e.g. "vehicle")
     target_classes = TARGET_CLASSES
     mode = "detector"
+    artifact = ""         # the weights or engine file load() opened, and its sha256, for the profile rows and manifests
+    artifact_sha256 = ""
 
     def load(self):
         raise NotImplementedError
@@ -59,10 +71,19 @@ class UltralyticsBackend(Backend):
         self.name = self.stem = name
         self.ext = ext
 
+    def _artifact(self, path):
+        """Remember the file a model was loaded from (and its sha256 when it is a local file)."""
+        self.artifact, self.artifact_sha256 = path, sha256_file(path) if os.path.isfile(path) else ""
+
     def load(self):
         from ultralytics import YOLO
         w = os.path.join(MODELS_DIR, self.stem + self.ext)
-        self.model = YOLO(w if os.path.exists(w) else self.stem + ".pt", task="segment" if "seg" in self.stem else "detect")
+        if not os.path.exists(w):
+            if self.ext != ".pt":   # an engine that is not there is an error, never a quiet switch to PyTorch timings
+                raise FileNotFoundError("{}: no {} engine at {}".format(self.name, self.ext, w))
+            w = self.stem + ".pt"   # a checkpoint name ultralytics may fetch
+        self._artifact(w)
+        self.model = YOLO(w, task="segment" if "seg" in self.stem else "detect")
         self.names = self.model.names
         return self
 
@@ -94,7 +115,9 @@ class YoloWorldBackend(UltralyticsBackend):
     def load(self):
         from ultralytics import YOLOWorld
         w = os.path.join(MODELS_DIR, self.name + ".pt")
-        self.model = YOLOWorld(w if os.path.exists(w) else self.name + ".pt")
+        w = w if os.path.exists(w) else self.name + ".pt"
+        self._artifact(w)
+        self.model = YOLOWorld(w)
         self.model.set_classes(SB_CLASSES)
         self.names = self.model.names
         return self
@@ -103,7 +126,8 @@ class YoloWorldBackend(UltralyticsBackend):
 class YoloeBackend(UltralyticsBackend):
     def load(self):
         from ultralytics import YOLOE
-        self.model = YOLOE(os.path.join(MODELS_DIR, self.name + ".pt"))
+        self._artifact(os.path.join(MODELS_DIR, self.name + ".pt"))
+        self.model = YOLOE(self.artifact)
         self.model.set_classes(SB_CLASSES, self.model.get_text_pe(SB_CLASSES))
         self.names = self.model.names
         return self
@@ -126,7 +150,11 @@ class RfdetrBackend(Backend):
         from rfdetr.assets.coco_classes import COCO_CLASSES
         self.names = COCO_CLASSES
         if self.use_engine:
-            self.model = rfdetr.RFDETRInference(glob.glob(os.path.join(self.engine_dir, "*_fp16.trt"))[0], device="cuda")
+            found = glob.glob(os.path.join(self.engine_dir, "*_fp16.trt"))
+            if not found:
+                raise FileNotFoundError("{}: no *_fp16.trt engine in {}".format(self.name, self.engine_dir))
+            self.artifact, self.artifact_sha256 = found[0], sha256_file(found[0])
+            self.model = rfdetr.RFDETRInference(found[0], device="cuda")
         else:
             if self.size in ("xl", "2xl"):
                 import rfdetr_plus as rfdetr
