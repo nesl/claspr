@@ -208,6 +208,7 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
         module.teardown()
         clean_world(ctx.world)
         arm.close()
+    flush_frames()
     write_csv(os.path.join(directory, "gt.csv"), gt)
     write_csv(os.path.join(directory, "decisions.csv"), decisions, DECISION_FIELDS)
     result = {"outcome": outcome, "metrics": metrics, "seed": seed, "variant": variant, "arm": arm_name,
@@ -216,81 +217,33 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
     return result
 
 
+_WRITER = {}
+
+
+def _writer():
+    """One background thread that writes the saved frames, so the simulation loop never waits for the encoder."""
+    if "q" not in _WRITER:
+        import threading
+        _WRITER["q"] = queue.Queue(maxsize=256)
+
+        def work():
+            import cv2
+            while True:
+                path, bgr = _WRITER["q"].get()
+                try:
+                    cv2.imwrite(path, bgr, [cv2.IMWRITE_WEBP_QUALITY, 101])
+                finally:
+                    _WRITER["q"].task_done()
+        threading.Thread(target=work, daemon=True).start()
+    return _WRITER["q"]
+
+
+def flush_frames():
+    """Wait until every queued frame is on disk."""
+    if "q" in _WRITER:
+        _WRITER["q"].join()
+
+
 def _save(directory, cam, tick, bgr):
-    import cv2
     os.makedirs(os.path.join(directory, "frames"), exist_ok=True)
-    cv2.imwrite(os.path.join(directory, "frames", "{}_{}.webp".format(cam, tick)), bgr, [cv2.IMWRITE_WEBP_QUALITY, 101])
-
-
-def seeds(text):
-    """``1-5`` or ``1,3,5`` or ``2``."""
-    out = []
-    for part in text.split(","):
-        lo, _, hi = part.partition("-")
-        out += list(range(int(lo), int(hi or lo) + 1))
-    return out
-
-
-def connect(host, port):
-    import carla
-    client = carla.Client(host, port)
-    client.set_timeout(60.0)
-    world = client.get_world()
-    if not world.get_map().name.endswith(MAP):
-        world = client.load_world(MAP)
-    return client, world
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--id", required=True, help="pilot id: a1 a2 b1 b2 b3 c1 c2")
-    ap.add_argument("--arm", required=True, help="comma-separated arm names")
-    ap.add_argument("--variant", required=True, help="comma-separated variants, or 'all'")
-    ap.add_argument("--seeds", default="1-5")
-    ap.add_argument("--out", default=OUT_ROOT)
-    ap.add_argument("--host", default="localhost")
-    ap.add_argument("--port", type=int, default=2600)
-    ap.add_argument("--arm-host", default="127.0.0.1", help="the arm server (runners/arm_server.py)")
-    ap.add_argument("--arm-port", type=int, default=5600)
-    ap.add_argument("--world", choices=("async", "sync"), default="async",
-                    help="async: the server runs freely (all live runs); sync: world.tick() per step (screening only, labelled so)")
-    ap.add_argument("--delta", type=float, default=0.0, help="async only: fixed_delta_seconds (0: variable, sim time follows wall time)")
-    ap.add_argument("--max-wall", type=float, default=300.0, help="a run is cut off (outcome timeout) after this many wall seconds")
-    ap.add_argument("--pace", choices=("realtime", "fast"), default="realtime", help="sync only: a tick takes at least dt of wall time")
-    ap.add_argument("--save-frames", action="store_true")
-    ap.add_argument("--force", action="store_true", help="redo runs that already have an outcome.json")
-    a = ap.parse_args(argv)
-    module = importlib.import_module("scenarios." + a.id)
-    client, world = connect(a.host, a.port)
-    import carla
-    settings = world.get_settings()
-    if a.world == "sync":
-        world.apply_settings(carla.WorldSettings(synchronous_mode=True, fixed_delta_seconds=DT))
-    else:
-        world.apply_settings(carla.WorldSettings(synchronous_mode=False, fixed_delta_seconds=a.delta))
-    failed = 0
-    try:
-        for seed in seeds(a.seeds):
-            for variant in (module.PILOT.VARIANTS if a.variant == "all" else a.variant.split(",")):
-                for arm_name in a.arm.split(","):
-                    directory = run_dir(a.out, a.id, arm_name, variant, seed)
-                    if os.path.exists(os.path.join(directory, "outcome.json")) and not a.force:
-                        continue
-                    ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(),
-                              spawn_points=world.get_map().get_spawn_points(), rng=np.random.default_rng(seed), out_dir=directory)
-                    try:
-                        res = run_one(ctx, module, make_arm(arm_name, a.arm_host, a.arm_port), arm_name, variant, seed, directory, a.pace, a.save_frames,
-                                      versions(client), sys.argv, a.world, a.max_wall)
-                        print("{} {} {} s{}: {}".format(a.id, arm_name, variant, seed, res["outcome"]), flush=True)
-                    except Exception as exc:   # one broken run must not stop the rest
-                        failed += 1
-                        os.makedirs(directory, exist_ok=True)
-                        open(os.path.join(directory, "error.txt"), "w").write(repr(exc) + "\n")
-                        print("{} {} {} s{}: FAILED {!r}".format(a.id, arm_name, variant, seed, exc), flush=True)
-    finally:
-        world.apply_settings(settings)
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    _writer().put((os.path.join(directory, "frames", "{}_{}.webp".format(cam, tick)), bgr.copy()))
