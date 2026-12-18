@@ -26,7 +26,7 @@ ENUMS = {
     "A1": {"phase": ["KEEP", "PREEMPT_*", "HOLD_WALK"]},
     "A2": {"warn": ["CLEAR", "WARN"]},
     "B1": {"drive": ["GO", "SLOW", "BRAKE"]}, "B2": {"drive": ["GO", "SLOW", "BRAKE"]}, "B3": {"drive": ["GO", "SLOW", "BRAKE"]},
-    "C1": {"region": ["LEFT", "CENTER", "RIGHT", "NONE"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
+    "C1": {"region": ["LEFT", "AHEAD_1", "AHEAD_2", "RIGHT", "NONE"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
     "C2": {"lane": ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
 }
 SCENE_KEYS = {   # key: (type, what; "(t)" = a value or a function of t_capture; "(box, t)" = a function of a pixel box and t_capture)
@@ -41,6 +41,7 @@ SCENE_KEYS = {   # key: (type, what; "(t)" = a value or a function of t_capture;
 }
 LARGE, PEOPLE, VEHICLES = {"truck", "bus"}, {"person"}, {"car", "truck", "bus", "motorcycle"}
 MIN_CONF = 0.25
+LOCK_IOU = 0.2
 SIDES = ("TOP", "BOTTOM", "LEFT", "RIGHT")
 
 # Appendix P, v1: the prompt of each head and the label of each option letter, in order
@@ -63,14 +64,16 @@ PROMPTS = {
                      "What should the car do now?\nA) Continue.\nB) Slow down.\nC) Stop; we are being signalled or required to stop.", DRIVE)},
     "B3": {"drive": ("You are driving this car at about 40 km/h. What should the car do now?\nA) Continue.\n"
                      "B) Slow down; something suggests a person may run into the road.\nC) Brake hard; a person is in or about to enter our path.", DRIVE)},
-    "C1": {"region": ("Instruction: %(I)s. Where in this image is the vehicle you must follow?\nA) Left third.\nB) Centre third.\nC) Right third.\nD) Not visible.",
-                      ["LEFT", "CENTER", "RIGHT", "NONE"]), "speed": (SPEED_PROMPT % "%(I)s", SPEED)},
+    "C1": {"region": ("Instruction: %(I)s. Where is the vehicle you must follow?\nA) The lane to our left.\nB) Our lane, the vehicle directly ahead of us.\n"
+                      "C) Our lane, further ahead, behind another vehicle.\nD) The lane to our right.\nE) Not visible.",
+                      ["LEFT", "AHEAD_1", "AHEAD_2", "RIGHT", "NONE"]), "speed": (SPEED_PROMPT % "%(I)s", SPEED)},
     "C2": {"lane": ("You are following the vehicle ahead. Where should our car steer in the next 2 seconds to stay on the drivable path?\n"
                     "A) Keep the current lane.\nB) Shift left.\nC) Shift right.", ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT"]),
            "speed": (SPEED_PROMPT % "Follow the vehicle ahead", SPEED)},
 }
 C2_INSTRUCTION = "Follow the vehicle ahead."
 LETTERS = "ABCDEF"
+PROMPT_VERSION = {"C1.region": "v2-lanes5 (Appendix P v2: five lane classes, replaces the v1 image thirds)"}     # recorded in arm.prompts / the manifest
 
 
 def prompt_texts(pilot, instruction=None, side_to_approach=None):
@@ -163,12 +166,39 @@ def _speed(lead, scene):
     return "SLOW_DOWN" if ratio < 0.8 else "SPEED_UP" if ratio > 1.2 else "HOLD"
 
 
+def iou(a, b):
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    inter = max(0.0, w) * max(0.0, h)
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def lane_class(box, scene, cars):
+    """C1 region of a box by lane: inside the ego lane polygon AHEAD_1 (no nearer car in it) or AHEAD_2, else LEFT / RIGHT of the lane."""
+    lane = scene["lane"]
+    if inside(foot(box), lane):
+        nearer = [c for c in cars if inside(foot(c["box"]), lane) and c["box"][3] > box[3]]
+        return "AHEAD_2" if nearer else "AHEAD_1"
+    return "LEFT" if foot(box)[0] < sum(p[0] for p in lane) / float(len(lane)) else "RIGHT"
+
+
 def rule_c1(dets, scene):
-    lead = _leader(dets, scene)
+    """The tracker locks the nearest same-lane vehicle and keeps it (the box with the best IoU to last tick's, at least ``LOCK_IOU``) even
+    after it leaves the lane; with no ``scene['_state']`` it is the stateless nearest in lane. No instruction is an input."""
+    state = scene.get("_state")
+    cars = _of(dets, VEHICLES)
+    lead = None
+    if state is not None and state.get("lock"):
+        best = max(cars, key=lambda d: iou(d["box"], state["lock"]), default=None)
+        lead = best if best is not None and iou(best["box"], state["lock"]) >= LOCK_IOU else None
+    if lead is None:
+        lead = _leader(dets, scene)
+    if state is not None:
+        state["lock"] = lead["box"] if lead else None
     if lead is None:
         return ("NONE", _speed(None, scene))
-    x = foot(lead["box"])[0] / scene["width"]
-    return ("LEFT" if x < 1 / 3.0 else "RIGHT" if x > 2 / 3.0 else "CENTER", _speed(lead, scene))
+    return (lane_class(lead["box"], scene, cars), _speed(lead, scene))
 
 
 def rule_c2(dets, scene):
@@ -242,7 +272,8 @@ class VlmBackend:
                 assert len(tok) == 1, "letter %r is not one token" % letter
                 ids.append(tok[0])
             self.heads.append((text, dict(zip(ids, labels)), sampling_cls(max_tokens=1, temperature=0.0, allowed_token_ids=ids)))
-            self.prompts[head] = {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+            self.prompts[head] = {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest(),
+                                  "prompt_version": PROMPT_VERSION.get("%s.%s" % (pilot, head), "v1")}
 
     def decide(self, frame, t_capture):
         image = np.ascontiguousarray(frame[..., ::-1]) if getattr(frame, "ndim", 0) == 3 else frame    # the arms get OpenCV BGR frames; the VLM wants RGB (red and blue were swapped before this)
@@ -256,9 +287,11 @@ class DetBackend:
 
     def __init__(self, detector, pilot, scene):
         self.detector, self.rule, self.scene, self.pilot, self.last_note = detector, RULES[pilot], scene, pilot, ""
+        self.state = {}                                  # what a rule remembers between ticks (C1: the tracker lock)
 
     def decide(self, frame, t_capture):
         scene = resolve(self.scene, t_capture)
+        scene["_state"] = self.state
         action = _join(self.rule(self.detector(frame), scene))
         self.last_note = scene.get("_note", "")
         return action
@@ -291,6 +324,7 @@ class DetHumanBackend:
         if self._since is None:
             dets = self.det.detector(frame)
             scene = resolve(self.det.scene, t_capture)
+            scene["_state"] = self.det.state
             if not TRIGGERS[self.det.pilot](dets, scene, self._state):
                 action = _join(self.det.rule(dets, scene))
                 self.last_note = scene.get("_note", "")
@@ -299,6 +333,53 @@ class DetHumanBackend:
             self.triggers.append(t_capture)
         self.last_note = "human wait" if t_capture - self._since < self.t_human else "oracle"
         return STOP[self.det.pilot] if t_capture - self._since < self.t_human else _join(self.oracle(t_capture))
+
+
+def colour_of(frame, box):
+    """White / grey / other from the mean colour of the central half of a box in a BGR frame: HSV saturation and value, thresholds UNTUNED
+    (white: S < 0.25 and V >= 0.65; grey: S < 0.25 and 0.15 <= V < 0.65)."""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    w, h = x1 - x0, y1 - y0
+    crop = frame[max(0, y0 + h // 4):max(1, y1 - h // 4), max(0, x0 + w // 4):max(1, x1 - w // 4)]
+    if crop.size == 0:
+        return "other"
+    b, g, r = [float(c) for c in crop.reshape(-1, 3).mean(axis=0)]
+    top, low = max(b, g, r) / 255.0, min(b, g, r) / 255.0
+    sat = (top - low) / top if top > 0 else 0.0
+    if sat < 0.25:
+        return "white" if top >= 0.65 else "grey" if top >= 0.15 else "other"
+    return "other"
+
+
+class DetAttrBackend:
+    """C1 only, a 3-PART STACK (labelled): the detector + an HSV colour classifier on the box crops + hand rules on the instruction text.
+
+    "white": the nearest white vehicle; "grey ... left": the leftmost grey vehicle (the nearest if the instruction has no side); anything
+    else: the nearest vehicle. The region is the lane class of the chosen box, the speed head the same ``_speed`` rule as DET. Unlike DET it
+    DOES get the instruction text (it is the point of the arm)."""
+    stack = "detector (YOLO26m) + HSV colour classifier on box crops + rules on the instruction text (3 parts)"
+
+    def __init__(self, detector, scene, instruction, classify=colour_of):
+        self.detector, self.scene, self.instruction, self.classify, self.last_note = detector, scene, (instruction or "").lower(), classify, ""
+
+    def decide(self, frame, t_capture):
+        scene = resolve(self.scene, t_capture)
+        cars = _of(self.detector(frame), VEHICLES)
+        colours = [self.classify(frame, d["box"]) for d in cars]
+        pick = None
+        if "white" in self.instruction:
+            pool = [d for d, c in zip(cars, colours) if c == "white"]
+            pick = max(pool, key=lambda d: d["box"][3], default=None)
+        elif "grey" in self.instruction or "gray" in self.instruction:
+            pool = [d for d, c in zip(cars, colours) if c == "grey"]
+            key = (lambda d: -d["box"][0]) if "left" in self.instruction else (lambda d: d["box"][3])
+            pick = max(pool, key=key, default=None)
+        else:
+            pick = _leader(cars, scene)
+        self.last_note = "colours " + ",".join(colours)
+        if pick is None:
+            return _join(("NONE", _speed(None, scene)))
+        return _join((lane_class(pick["box"], scene, cars), _speed(pick, scene)))
 
 
 class SimLingoBackend:
@@ -399,12 +480,16 @@ class Arm:
 
 
 def make_arm(name, detector=None, vlm=None, simlingo=None):
-    """``name``: det, det_human0, det_human30, fm4b, fm9b or simlingo. ``detector`` = yolo26m_fp16(...); ``vlm`` = ``{"fm4b": (llm, tokenizer,
+    """``name``: det, det_human0, det_human30, det_attr (C1 only), fm4b, fm9b or simlingo. ``detector`` = yolo26m_fp16(...); ``vlm`` = ``{"fm4b": (llm, tokenizer,
     sampling_cls, build_prompt), "fm9b": (...)}``; ``simlingo`` = ``call(frame, text)``."""
     def make(pilot, built):
         if name in ("det", "det_human0", "det_human30"):
             det = DetBackend(detector, pilot, built["scene"])
             return det if name == "det" else DetHumanBackend(det, built["oracle"], float(name[len("det_human"):]))
+        if name == "det_attr":
+            if pilot != "C1":
+                raise ValueError("det_attr is the C1 arm (instruction by colour and side); got %s" % pilot)
+            return DetAttrBackend(detector, built["scene"], built["instruction"])
         if name in ("fm4b", "fm9b"):
             return VlmBackend(*vlm[name], pilot, built.get("instruction"), (built.get("scene") or {}).get("side_to_approach"))
         if name == "simlingo":

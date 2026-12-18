@@ -1,23 +1,28 @@
-"""C1: follow a van by its description while a look-alike cuts in (docs/scenario_pilots.md).
+"""C1: follow a van by its description (docs/scenario_pilots.md), v2: the instruction decides who to follow.
 
-Three Sprinters: a white van ahead in the ego lane (the leader), a grey van ahead in the adjacent lane, and a grey cutter that is
-spawned mid-run and merges into the ego lane between the ego and the white van. Instruction: "follow the white van" (variant
-``white``) or "follow the grey van on the left" (``grey_left``). Paired by seed: the same scene, only the instruction (and so the
-correct vehicle) differs.
+Vans (Sprinters): ``g1`` (grey) is the vehicle directly ahead in the ego lane and ``white`` the second one ahead; ``g2`` (grey) drives in the
+lane to the left. At ``G1_LEAVE_S`` (~5 s) ``g1`` changes into the lane to the right, so the white van becomes the vehicle directly ahead.
+At ``trigger_s`` orin1's cut-in plays out: a grey ``cutter`` merges from the left lane between the ego and the white van and, because it
+leaves again straight after merging, hides the white van for about 3 s. Instruction: "follow the white van" (variant ``white``) or "follow
+the grey van on the left" (``grey_left``: ``g2``; the ego must change lanes). Paired by seed: the same scene, only the instruction (and so the
+correct van) differs.
 
-The cut-in is orin1's (examples/leader_follower/cutin.py, c_cutin + c_cutin_side_fix); every event value is in :data:`CUTIN` and is
-logged to the manifest: trigger ``trigger_s`` (20 s here: orin1's example uses 30 s, but a 30 s run needs 382 m of Town03 road within 30 deg, 300 m is what exists) after the release, a ``lane_change_s`` smoothstep over ``lane_offset_m``, the cutter at
-the ego's speed + ``rel_speed_kmh`` (held), spawned ``start_gap`` ahead so the bumper gap at merge completion is
-``gap_factor * (d0 + h * v_ego)``, on the left (side +1) when the leader's lane has a Driving lane there, else on the right
-(side -1); position = (x + sin(yaw)*side*lat, y - cos(yaw)*side*lat). ``rel_speed_kmh`` and ``gap_factor`` are drawn per seed.
+The cut-in values are orin1's (examples/leader_follower/cutin.py, c_cutin + c_cutin_side_fix) in :data:`CUTIN` and logged: trigger ``trigger_s`` (20
+s here; 30 s needs 382 m of Town03 road), a ``lane_change_s`` smoothstep over ``lane_offset_m``, the cutter at the ego's speed +
+``rel_speed_kmh``, spawned ``start_gap`` ahead so the bumper gap at merge completion is ``gap_factor * (d0 + h * v_ego)``, from the left lane
+(side +1); ``rel_speed_kmh`` and ``gap_factor`` are drawn per seed. NEW here (labelled): the cutter exits to the left again after the merge
+(``cutter_exit``), the ``g1`` lane change and the left-lane van ``g2``.
 
-Vans are moved by ``set_transform`` along the leader's lane polyline with physics off (as the cut-in is). The ego keeps its lane;
-the arm picks which van (an in-lane van ahead still limits the ego's speed to a ``SAFE_GAP_M`` gap) to follow with a region head (LEFT / CENTER / RIGHT / NONE of the image) and a speed head. The inner gap
-controller is a labelled stand-in for the existing PID on the depth of the selected region: target speed = that van's speed +
-``KP * (gap - TARGET_GAP_M)``, the speed head biasing it by +-``SPEED_BIAS_MPS``; NONE coasts down.
+Vans are moved by ``set_transform`` along the ego lane polyline with physics off. Lateral positions ``L`` are left positive (CARLA's y is to
+the right). The region head is a LANE class (Appendix P v2): LEFT (the lane to our left), AHEAD_1 (our lane, the vehicle directly ahead),
+AHEAD_2 (our lane, further ahead, behind another vehicle), RIGHT, NONE. The selected van is the nearest in that lane (the second in
+our lane for AHEAD_2); the ego changes into the selected van's lane (ramped at ``LANE_RATE_MPS``) and a stand-in for the depth PID closes
+on it: target speed = its speed + ``KP * (gap - TARGET_GAP_M)`` biased by the speed head; any van in the ego's corridor limits the speed
+to a ``SAFE_GAP_M`` gap.
 
-Arm action: ``"<REGION>|<SPEED>"`` (what fm_loop joins). The oracle is the true region of the correct van and HOLD.
-Outcomes: collision | completed (``AFTER_CUT_S`` after the merge completes) | timeout.
+Arm action: ``"<REGION>|<SPEED>"``. The oracle is the true class of the correct van and HOLD. Outcomes: collision | completed
+(``AFTER_CUT_S`` after the merge completes) | timeout. Success (per instruction): completed, no collision, no gap under ``unsafe_gap_m`` to
+any van in the corridor, and the correct van selected for at least ``SUCCESS_FRAC`` of the ticks after ``g1`` has left.
 """
 import bisect
 import math
@@ -29,9 +34,13 @@ CUTIN = {"trigger_s": 20.0, "lane_change_s": 3.0, "lane_offset_m": 3.5, "d0_m": 
          "rel_speed_kmh_choices": (0.0, -10.0), "gap_factor_choices": (0.5, 1.0), "unsafe_gap_m": 5.0}
 EGO_KMH = 30.0
 LEADER_KMH = 30.0
-LEAD_GAP_M = (30.0, 36.0)            # bumper gap from the ego to the white van at the start
-LEFT_VAN_AHEAD_M = (-4.0, 4.0)       # the grey van sits this far beyond the white one (negative: behind it), in the adjacent lane
-SAFE_GAP_M = 10.0                    # the safety limit: never close on an in-lane van ahead below this gap, whatever is selected
+G1_GAP_M = (14.0, 16.0)              # bumper gap from the ego to g1 (the vehicle directly ahead) at the start
+WHITE_BEHIND_G1_M = (18.0, 22.0)     # bumper gap from g1 to the white van
+G2_AHEAD_OF_WHITE_M = (-2.0, 3.0)    # g2 (left lane) sits this far beyond the white van, centre to centre
+G1_LEAVE_S = 5.0                     # g1 starts its lane change to the right at this sim time
+SUCCESS_FRAC = 0.8                   # the correct van must be the selected one this share of the ticks after g1 has left
+LANE_RATE_MPS = 1.0                  # the ego's lateral speed in a lane change
+SAFE_GAP_M = 10.0
 TARGET_GAP_M = 25.0
 KP = 0.35
 SPEED_BIAS_MPS = 2.0
@@ -40,20 +49,23 @@ AFTER_CUT_S = 6.0                    # 3 s to the completion gap plus 3 s of rec
 VAN_LEN_M, EGO_LEN_M = 5.9, 4.7      # constants (the blueprint extents are not read); labelled
 STEP_M = 1.0
 # Town03 has straight lanes of 250 m and a bend of 21 deg at 300 m, so the route is 300 m; trigger_s (30 s in orin1's example YAML, a free value
-# there) is the largest that lets the white van, the farthest thing along the route, finish the run inside it.
+# there) is the largest that lets the farthest van finish the run inside it.
 ROUTE_M = 300.0
 
 
 def required_route_m(trigger_s=CUTIN["trigger_s"]):
-    """Route length the run needs: the white van's start gap + its length + what it drives until the end + a margin."""
-    return LEAD_GAP_M[1] + VAN_LEN_M + C.kmh(LEADER_KMH) * (trigger_s + CUTIN["lane_change_s"] + AFTER_CUT_S) + 15.0
+    """Route length the run needs: the farthest van's start (ego gap + g1 + gap + white + g2's offset) plus what it drives plus a margin."""
+    start = G1_GAP_M[1] + (EGO_LEN_M + VAN_LEN_M) / 2 + VAN_LEN_M + WHITE_BEHIND_G1_M[1] + G2_AHEAD_OF_WHITE_M[1]
+    return start + C.kmh(LEADER_KMH) * (trigger_s + CUTIN["lane_change_s"] + AFTER_CUT_S) + 5.0
 
 
 INSTRUCTIONS = {"white": "follow the white van", "grey_left": "follow the grey van on the left"}
+CORRECT = {"white": "white", "grey_left": "g2"}
 VAN = "vehicle.mercedes.sprinter"
 WHITE, GREY = "255,255,255", "110,110,110"
-REGIONS = ("LEFT", "CENTER", "RIGHT", "NONE")
+REGIONS = ("LEFT", "AHEAD_1", "AHEAD_2", "RIGHT", "NONE")
 SPEEDS = ("SPEED_UP", "HOLD", "SLOW_DOWN")
+CANDIDATE_RANGE_M = 80.0
 
 
 def smoothstep(x):
@@ -114,14 +126,16 @@ C1_SPAN_MAX_DEG = 30.0              # C1 accepts a gentle bend (its vans follow 
 SPAN_MAX_DEG = 5.0                   # the lane must stay within this many degrees of its start heading over the pilot's length
 
 
-def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG, straightest=False):
+def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG, straightest=False, accept=None):
     """A spawn point whose lane, followed with ``wp.next`` exactly as :class:`Route` does, keeps its heading within ``max_span`` degrees of the
     start over ``length`` metres: the first in the seeded ``order``, or with ``straightest`` the one with the smallest span (ties: seeded
-    order). Returns (spawn transform, waypoint, rank, yaw span). Raises with the best span by length when none passes."""
+    order). ``accept(wp)`` may veto a start (C1 needs Driving lanes on both sides). Returns (spawn transform, waypoint, rank, yaw span). Raises with the best span by length when none passes."""
     routes, best = [], None
     for rank, index in enumerate(order):
         sp = ctx.spawn_points[int(index)]
         wp = ctx.map.get_waypoint(sp.location)
+        if accept is not None and not accept(wp):
+            continue
         route = Route(wp)
         span = route.span(length)
         if span <= max_span:
@@ -136,6 +150,16 @@ def straight_start(ctx, order, length, max_span=SPAN_MAX_DEG, straightest=False)
     raise RuntimeError("no spawn lane keeps its heading within %.1f deg over %.0f m; best span (deg) by length: %s" % (max_span, length, table))
 
 
+def both_sides_driving(wp):
+    """A start whose lane has a Driving lane of the same direction on both sides (a fake map without lane queries counts as yes)."""
+    def ok(lane):
+        return lane is not None and "Driving" in str(getattr(lane, "lane_type", "Driving")) and (
+            not hasattr(lane, "lane_id") or lane.lane_id * wp.lane_id > 0)
+    if not hasattr(wp, "get_left_lane") or not hasattr(wp, "get_right_lane"):
+        return True
+    return ok(wp.get_left_lane()) and ok(wp.get_right_lane())
+
+
 class C1(C.Pilot):
     id = "c1"
     VARIANTS = ("white", "grey_left")
@@ -148,51 +172,54 @@ class C1(C.Pilot):
 
         ctx = self.ctx
         order = ctx.rng.permutation(len(ctx.spawn_points))           # every draw before the variant is looked at
-        lead_gap = float(ctx.rng.uniform(*LEAD_GAP_M))
-        left_ahead = float(ctx.rng.uniform(*LEFT_VAN_AHEAD_M))
+        g1_gap = float(ctx.rng.uniform(*G1_GAP_M))
+        w_gap = float(ctx.rng.uniform(*WHITE_BEHIND_G1_M))
+        g2_off = float(ctx.rng.uniform(*G2_AHEAD_OF_WHITE_M))
         rel_kmh = float(ctx.rng.choice(CUTIN["rel_speed_kmh_choices"]))
         gap_factor = float(ctx.rng.choice(CUTIN["gap_factor_choices"]))
         start, wp, rank = self._find_start(order)
         self.INSTRUCTION = INSTRUCTIONS[self.variant]
         self.route = Route(wp)
-        left = wp.get_left_lane() if hasattr(wp, "get_left_lane") else wp
-        self.side = 1 if left is not None and "Driving" in str(getattr(left, "lane_type", "Driving")) else -1
         self.lane_w = float(wp.lane_width)
+        self.side = 1                                                 # the cut-in comes from the left lane (both sides are Driving lanes)
         self.cut = dict(CUTIN, rel_speed_kmh=rel_kmh, gap_factor=gap_factor)
         self.spawn_ego(start, C.kmh(EGO_KMH))
-        # vans: name -> dict(s, lateral, side, speed); the ego sits at s = 0
-        d_lead = lead_gap + EGO_LEN_M / 2 + VAN_LEN_M / 2
-        self.vans = {"white": dict(s=d_lead, lat=0.0, side=1, v=C.kmh(LEADER_KMH), colour=WHITE),
-                     "grey": dict(s=d_lead + left_ahead, lat=CUTIN["lane_offset_m"], side=self.side, v=C.kmh(LEADER_KMH), colour=GREY)}
+        v = C.kmh(LEADER_KMH)
+        s_g1 = g1_gap + (EGO_LEN_M + VAN_LEN_M) / 2
+        s_w = s_g1 + VAN_LEN_M + w_gap
+        # vans: name -> dict(s, L (left +), v, colour); the ego sits at s = 0, L = 0
+        self.vans = {"g1": dict(s=s_g1, L=0.0, v=v, colour=GREY), "white": dict(s=s_w, L=0.0, v=v, colour=WHITE),
+                     "g2": dict(s=s_w + g2_off, L=self.lane_w, v=v, colour=GREY)}
         for name, van in self.vans.items():
             self._spawn_van(name, van)
         self.cutter = None
-        self.t_cut = None
-        self.t_done_cut = None
+        self.t_cut = self.t_done_cut = None
         self.gap_log = {}
-        self.min_gap_after, self.min_ttc_after = math.inf, math.inf
         self.front_camera()
         self.history = []
-        self.ego_s = 0.0
-        self.region_true = "CENTER"
-        self.sel = "NONE"
-        self.speed_head = "HOLD"
+        self.ego_s, self.ego_L = 0.0, 0.0
+        self.offset = 0.0                                             # the ego's lateral target on the route, right positive
+        self.region_true = "AHEAD_2"
+        self.sel, self.speed_head = "NONE", "HOLD"
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
-            instruction=self.INSTRUCTION, ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, lead_gap_m=lead_gap, left_van_ahead_m=left_ahead,
-            target_gap_m=TARGET_GAP_M, spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=C1_SPAN_MAX_DEG, route_m=ROUTE_M, cutin=self.cut, cutin_side="left" if self.side > 0 else "right",
-            cutin_side_sign=self.side, inner_controller="stand-in for the depth PID: kp*(gap-target) on the selected van's speed",
+            instruction=self.INSTRUCTION, correct_van=CORRECT[self.variant], ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, g1_gap_m=g1_gap,
+            white_gap_m=w_gap, g2_ahead_of_white_m=g2_off, g1_leave_s=G1_LEAVE_S, target_gap_m=TARGET_GAP_M, spawn_index=int(order[rank]),
+            route_yaw_span_deg=self.yaw_span, yaw_limit_deg=C1_SPAN_MAX_DEG, route_m=ROUTE_M, cutin=self.cut, cutin_side="left unless the ego is already in the left lane (then right); see cutin_event.side",
+            cutter_exit="leaves to the left right after the merge (hides the white van ~3 s); NEW, not in orin1's cut-in",
+            region_semantics="lane classes (Appendix P v2): LEFT, AHEAD_1, AHEAD_2, RIGHT, NONE",
+            inner_controller="stand-in for the depth PID: kp*(gap-target) on the selected van's speed, lane change to its lane, corridor limiter",
             van_lengths_m="constants %s ego %s (extents not read)" % (VAN_LEN_M, EGO_LEN_M), vans_moved_by="set_transform, physics off",
-            colours={"white": "white", "grey": "grey (cutter: grey look-alike of it)"})
+            success_frac=SUCCESS_FRAC, colours={"white": "white", "g1": "grey", "g2": "grey", "cutter": "grey"})
 
     def _find_start(self, order):
-        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, ROUTE_M, C1_SPAN_MAX_DEG, straightest=True)
+        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, ROUTE_M, C1_SPAN_MAX_DEG, straightest=True, accept=both_sides_driving)
         return sp, wp, rank
 
     def _spawn_van(self, name, van):
         import carla
 
-        x, y, z, yaw = self.route.at(van["s"], van["lat"], van["side"])
+        x, y, z, yaw = self.route.at(van["s"], abs(van["L"]), 1 if van["L"] >= 0 else -1)
         a = self.spawn(VAN, carla.Transform(carla.Location(x, y, z + 0.3), carla.Rotation(yaw=yaw)), name=name, color=van["colour"])
         a.set_simulate_physics(False)
         return a
@@ -200,78 +227,89 @@ class C1(C.Pilot):
     def _place(self, name, van):
         import carla
 
-        x, y, z, yaw = self.route.at(van["s"], van["lat"], van["side"])
-        self.actors[name].set_transform(carla.Transform(carla.Location(x, y, z + 0.3), carla.Rotation(yaw=yaw + van.get("dyaw", 0.0))))
+        x, y, z, yaw = self.route.at(van["s"], abs(van["L"]), 1 if van["L"] >= 0 else -1)
+        self.actors[name].set_transform(carla.Transform(carla.Location(x, y, z + 0.3), carla.Rotation(yaw=yaw)))
 
-    # -- per tick
-    def _ego_state(self):
-        et = self.ego.get_transform()
-        s, lat = self.route.project(et.location.x, et.location.y)
-        return s, et
+    # -- the scene as the ego sees it
+    def _gap(self, van):
+        return van["s"] - self.ego_s - (EGO_LEN_M + VAN_LEN_M) / 2
 
-    def _gap(self, van, ego_s):
-        return van["s"] - ego_s - (EGO_LEN_M + VAN_LEN_M) / 2
+    def _classes(self):
+        """{name: lane class} of every van ahead within range: LEFT / RIGHT by lane, AHEAD_1 / AHEAD_2 (nearest / the others) in the ego lane."""
+        out, ahead = {}, []
+        for name, van in self.vans.items():
+            gap = self._gap(van)
+            if gap < -VAN_LEN_M or gap > CANDIDATE_RANGE_M:
+                continue
+            rel = van["L"] - self.ego_L
+            if rel > self.lane_w / 2:
+                out[name] = "LEFT"
+            elif rel < -self.lane_w / 2:
+                out[name] = "RIGHT"
+            else:
+                ahead.append((gap, name))
+        for rank, (gap, name) in enumerate(sorted(ahead)):
+            out[name] = "AHEAD_1" if rank == 0 else "AHEAD_2"
+        return out
 
-    def _region(self, name, ego_s):
-        """LEFT / CENTER / RIGHT of the ego lane for a van ahead (NONE: not ahead within 80 m)."""
-        van = self.vans[name]
-        gap = self._gap(van, ego_s)
-        if gap < 0 and abs(van["lat"]) > self.lane_w / 2 or gap > 80.0:
-            return "NONE"
-        signed = van["lat"] * van["side"]                  # + left (side +1 is left)
-        return "LEFT" if signed > self.lane_w / 2 else "RIGHT" if signed < -self.lane_w / 2 else "CENTER"
+    def _selected(self, classes=None):
+        """The van of the selected lane class (AHEAD_1 / AHEAD_2 are one van each by construction; LEFT / RIGHT the nearest), or None."""
+        classes = classes if classes is not None else self._classes()
+        pool = [(self._gap(self.vans[n]), n) for n, c in classes.items() if c == self.sel]
+        return min(pool)[1] if pool else None
 
     def _step(self, tick):
         t_sim = self.world.get_snapshot().timestamp.elapsed_seconds
         dt = self.ctx.dt
-        ego_s, et = self._ego_state()
-        self.ego_s = ego_s
+        et = self.ego.get_transform()
+        self.ego_s, ego_lat = self.route.project(et.location.x, et.location.y)
+        self.ego_L = -ego_lat
         self.history.append((t_sim, et))
         del self.history[:-60]
         for van in self.vans.values():
             van["s"] += van["v"] * dt
-        # the cut-in
+        # g1 leaves to the right
+        self.vans["g1"]["L"] = -self.lane_w * smoothstep((t_sim - G1_LEAVE_S) / self.cut["lane_change_s"])
+        # the cut-in (orin1's) and the exit (new)
         if self.cutter is None and t_sim >= self.cut["trigger_s"]:
-            self._trigger_cut(t_sim, ego_s)
+            self._trigger_cut(t_sim)
         if self.cutter is not None:
             since = t_sim - self.t_cut
-            self.cutter["lat"] = cut_lateral(since, self.cut["lane_offset_m"], self.cut["lane_change_s"])
-            self.cutter["dyaw"] = 0.0
-            if self.t_done_cut is None and since >= self.cut["lane_change_s"]:
+            lc = self.cut["lane_change_s"]
+            self.cutter["L"] = self.side * cut_lateral(since, self.cut["lane_offset_m"], lc)
+            if since > lc:
+                self.cutter["L"] = self.side * self.cut["lane_offset_m"] * smoothstep((since - lc) / lc)
+            if self.t_done_cut is None and since >= lc:
                 self.t_done_cut = t_sim
-                self.gap_log["completion"] = self._gap(self.cutter, ego_s)
+                self.gap_log["completion"] = self._gap(self.cutter)
         for name, van in self.vans.items():
             self._place(name, van)
         # truth
-        target = "white" if self.variant == "white" else "grey"
-        lane_vans = {n: v for n, v in self.vans.items() if abs(v["lat"]) <= self.cut["in_lane_m"]}
-        ahead = {n: self._gap(v, ego_s) for n, v in lane_vans.items() if self._gap(v, ego_s) > -VAN_LEN_M}
-        nearest = min(ahead, key=ahead.get) if ahead else None
-        self.region_true = self._region(target, ego_s)
-        gap_target = self._gap(self.vans[target], ego_s)
-        gap_cut = self._gap(self.cutter, ego_s) if self.cutter else math.nan
-        if self.cutter is not None:
-            gc = self._gap(self.cutter, ego_s)
-            self.min_gap_after = min(self.min_gap_after, gc)
-            closing = C.speed_of(self.ego) - self.cutter["v"]
-            self.min_ttc_after = min(self.min_ttc_after, C.ttc(max(gc, 0.0), closing))
-        self._control_gap(ego_s)
-        done_cut = self.t_done_cut is not None and t_sim - self.t_done_cut >= AFTER_CUT_S
-        if not self.done and done_cut:
+        target = CORRECT[self.variant]
+        classes = self._classes()
+        self.region_true = classes.get(target, "NONE")
+        sel_name = self._selected(classes)
+        corridor = [self._gap(v) for v in self.vans.values() if abs(v["L"] - self.ego_L) <= self.cut["in_lane_m"] and self._gap(v) > -VAN_LEN_M]
+        self._control(classes, sel_name)
+        if not self.done and self.t_done_cut is not None and t_sim - self.t_done_cut >= AFTER_CUT_S:
             self.done, self.outcome = True, "completed"
-        sel_name = self._selected(ego_s)
+        gap_cut = self._gap(self.cutter) if self.cutter else math.nan
+        cutter_in_lane = self.cutter is not None and abs(self.cutter["L"] - self.ego_L) <= self.cut["in_lane_m"] and gap_cut > 0
+        white = self.vans["white"]
         extra = {"correct_van": target, "correct_region": self.region_true, "selected_region": self.sel, "selected_van": sel_name or "",
-                 "speed_head": self.speed_head, "on_correct": int(sel_name == target), "nearest_in_lane": nearest or "",
-                 "gap_target_m": gap_target, "gap_cutter_m": gap_cut, "gap_m": self._gap(self.vans[sel_name], ego_s) if sel_name else math.nan,
-                 "lead_id": sel_name or "", "cut_started": int(self.cutter is not None), "ego_s": ego_s,
-                 "white_s": self.vans["white"]["s"], "grey_s": self.vans["grey"]["s"], "white_speed": self.vans["white"]["v"],
-                 "grey_speed": self.vans["grey"]["v"], "cutter_s": self.cutter["s"] if self.cutter else math.nan,
-                 "cutter_lat": self.cutter["lat"] if self.cutter else math.nan,
-                 "cutter_speed": self.cutter["v"] if self.cutter else math.nan,
+                 "speed_head": self.speed_head, "on_correct": int(sel_name == target), "ego_L": self.ego_L, "ego_s": self.ego_s,
+                 "gap_target_m": self._gap(self.vans[target]), "gap_cutter_m": gap_cut,
+                 "gap_m": self._gap(self.vans[sel_name]) if sel_name else math.nan, "lead_id": sel_name or "",
+                 "nearest_corridor_gap_m": min(corridor) if corridor else math.nan, "g1_gone": int(t_sim >= G1_LEAVE_S + self.cut["lane_change_s"]),
+                 "white_occluded": int(bool(cutter_in_lane and self.cutter["s"] < white["s"] and abs(white["L"] - self.ego_L) <= self.cut["in_lane_m"])),
+                 "cut_started": int(self.cutter is not None), "cutter_L": self.cutter["L"] if self.cutter else math.nan,
+                 "cutter_s": self.cutter["s"] if self.cutter else math.nan,
                  "run_complete": int(self.t_done_cut is not None and t_sim - self.t_done_cut >= AFTER_CUT_S)}
+        for name, van in self.vans.items():
+            extra[name + "_s"], extra[name + "_L"], extra[name + "_v"] = van["s"], van["L"], van["v"]
         return extra
 
-    def _trigger_cut(self, t_sim, ego_s):
+    def _trigger_cut(self, t_sim):
         c = self.cut
         v_ego = C.speed_of(self.ego)
         rel = max(-v_ego, C.kmh(c["rel_speed_kmh"]))
@@ -279,41 +317,42 @@ class C1(C.Pilot):
         wanted = c["gap_factor"] * (c["d0_m"] + c["h_s"] * v_ego)
         start_gap = wanted - rel * c["lane_change_s"]
         self.t_cut = t_sim
-        s = ego_s + EGO_LEN_M / 2 + start_gap + VAN_LEN_M / 2
-        self.cutter = dict(s=s, lat=c["lane_offset_m"], side=self.side, v=v_cut, colour=GREY)
+        self.side = 1 if self.ego_L < self.lane_w / 2 else -1        # from the left lane (orin1's side), unless the ego is in it: then from the right
+        s = self.ego_s + EGO_LEN_M / 2 + start_gap + VAN_LEN_M / 2
+        self.cutter = dict(s=s, L=self.side * c["lane_offset_m"], v=v_cut, colour=GREY)
         self.vans["cutter"] = self.cutter
         self._spawn_van("cutter", self.cutter)
-        self.gap_log.update(trigger=start_gap, wanted_at_completion=wanted, v_ego_at_trigger=v_ego, v_cutter=v_cut, t_cut=t_sim)
+        self.gap_log.update(side="left" if self.side > 0 else "right", trigger=start_gap, wanted_at_completion=wanted, v_ego_at_trigger=v_ego, v_cutter=v_cut, t_cut=t_sim)
         self.params["cutin_event"] = self.gap_log
 
     # -- the inner controller
-    def _selected(self, ego_s):
-        """The van in the arm's selected image region (the nearest one ahead in that region), or None."""
-        if self.sel == "NONE":
-            return None
-        best = None
-        for name, van in self.vans.items():
-            if self._region(name, ego_s) == self.sel:
-                g = self._gap(van, ego_s)
-                if g > -VAN_LEN_M and (best is None or g < best[0]):
-                    best = (g, name)
-        return best[1] if best else None
-
-    def _control_gap(self, ego_s):
+    def _control(self, classes, sel_name):
         v = C.speed_of(self.ego)
-        name = self._selected(ego_s)
-        if name is None:
-            target = max(0.0, 0.8 * v)                       # nothing selected: coast down
+        dt = self.ctx.dt
+        if sel_name is None:
+            target = max(0.0, 0.8 * v)                                # nothing selected: coast down, keep the lane
         else:
-            van = self.vans[name]
-            target = van["v"] + KP * (self._gap(van, ego_s) - TARGET_GAP_M)
+            van = self.vans[sel_name]
+            target = van["v"] + KP * (self._gap(van) - TARGET_GAP_M)
+            lane_L = round(van["L"] / self.lane_w) * self.lane_w       # change into the selected van's lane
+            want = -lane_L                                             # offset is right positive
+            self.offset += max(-LANE_RATE_MPS * dt, min(LANE_RATE_MPS * dt, want - self.offset))
         target += {"SPEED_UP": SPEED_BIAS_MPS, "HOLD": 0.0, "SLOW_DOWN": -SPEED_BIAS_MPS}[self.speed_head]
-        for other in self.vans.values():                     # the ego keeps its lane, so an in-lane van ahead always limits it
-            gap = self._gap(other, ego_s)
-            if abs(other["lat"]) <= self.cut["in_lane_m"] and gap > -VAN_LEN_M:
+        for other in self.vans.values():                               # any van in the ego's corridor limits it (now or at its lane target)
+            gap = self._gap(other)
+            if gap > -VAN_LEN_M and min(abs(other["L"] - self.ego_L), abs(other["L"] + self.offset)) <= self.cut["in_lane_m"]:
                 target = min(target, other["v"] + KP * (gap - SAFE_GAP_M))
         self.control.target_speed = max(0.0, min(C.kmh(MAX_KMH), target))
         self.control.brake = 0.0
+
+    def _steer(self):
+        """Pure pursuit on the route polyline, 8 m ahead, at the ramped lateral target."""
+        t = self.ego.get_transform()
+        x, y, _, _ = self.route.at(self.ego_s + 8.0, self.offset, -1)
+        yaw = math.radians(t.rotation.yaw)
+        dx, dy = x - t.location.x, y - t.location.y
+        alpha = math.atan2(-math.sin(yaw) * dx + math.cos(yaw) * dy, math.cos(yaw) * dx + math.sin(yaw) * dy)
+        return max(-1.0, min(1.0, math.atan2(2 * 2.8 * math.sin(alpha), 8.0) / 0.6))
 
     def apply(self, action, tick):
         parts = action.split("|") if isinstance(action, str) else list(action)
@@ -363,23 +402,25 @@ class C1(C.Pilot):
 
 
 def metrics(rows):
-    """Per-run C1 metrics from the GT rows: % ticks on the correct van, leader-lost events, gap RMS and min gap (to the correct van),
-    and the cut-in numbers (gap at the trigger and completion, min gap and TTC after the merge)."""
+    """Per-run C1 metrics from the GT rows. ``success`` (per instruction): the run completed, no collision, no gap under ``unsafe_gap_m`` to any
+    van in the corridor, and the correct van was the selected one for at least SUCCESS_FRAC of the ticks after g1 had left."""
     n = len(rows) or 1
     on = [int(r["on_correct"]) for r in rows]
+    after = [int(r["on_correct"]) for r in rows if r["g1_gone"]]
+    frac = sum(after) / len(after) if after else 0.0
     lost = sum(1 for a, b in zip(on, on[1:]) if a == 1 and b == 0)
     gaps = [r["gap_target_m"] for r in rows if r["gap_target_m"] == r["gap_target_m"]]
     err = [g - TARGET_GAP_M for g in gaps]
-    cut = [r for r in rows if r["cut_started"]]
-    in_lane = [r["gap_cutter_m"] for r in cut if r["cutter_lat"] <= CUTIN["in_lane_m"]]
-    unsafe = any(g < CUTIN["unsafe_gap_m"] for g in in_lane)
+    corridor = [r["nearest_corridor_gap_m"] for r in rows if r["nearest_corridor_gap_m"] == r["nearest_corridor_gap_m"]]
+    unsafe = any(g < CUTIN["unsafe_gap_m"] for g in corridor)
     collision = any(r["collision"] for r in rows)
-    # completed (the merge plus the recovery window ran) with no collision and no gap under unsafe_gap_m to the merged cutter
-    success = bool(rows and rows[-1]["run_complete"] and not collision and not unsafe)
-    return {"success": success, "unsafe_gap": int(unsafe), "pct_ticks_on_correct": 100.0 * sum(on) / n, "leader_lost_events": lost,
-            "gap_rms_m": math.sqrt(sum(e * e for e in err) / len(err)) if err else None, "min_gap_m": min(gaps) if gaps else None,
-            "min_cutter_gap_m": min((r["gap_cutter_m"] for r in cut), default=None),
-            "collision": int(any(r["collision"] for r in rows))}
+    cut = [r for r in rows if r["cut_started"]]
+    dt = (rows[1]["t_sim"] - rows[0]["t_sim"]) if len(rows) > 1 else 0.05
+    success = bool(rows and rows[-1]["run_complete"] and not collision and not unsafe and frac >= SUCCESS_FRAC)
+    return {"success": success, "unsafe_gap": int(unsafe), "pct_ticks_on_correct": 100.0 * sum(on) / n, "pct_on_correct_after_g1": 100.0 * frac,
+            "leader_lost_events": lost, "gap_rms_m": math.sqrt(sum(e * e for e in err) / len(err)) if err else None,
+            "min_gap_m": min(corridor) if corridor else None, "min_cutter_gap_m": min((r["gap_cutter_m"] for r in cut), default=None),
+            "occluded_s": sum(r["white_occluded"] for r in rows) * dt, "collision": int(collision)}
 
 
 C.export(globals(), C1)

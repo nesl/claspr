@@ -32,7 +32,7 @@ def oracle(built, prev):
 
 def test_success_is_always_a_bool(carla):
     for module, variant, action in ((b1, "step_out", "GO"), (b1, "parallel", "GO"), (b3, "prop_child", "GO"), (b3, "prop_only", "GO"),
-                                    (c1, "white", "CENTER|HOLD"), (c2, "taper", "KEEP_LANE|HOLD")):
+                                    (c1, "white", "AHEAD_1|HOLD"), (c2, "taper", "KEEP_LANE|HOLD")):
         m, _ = play(module, variant, action)
         assert type(m["success"]) is bool, (module.__name__, variant)
 
@@ -67,23 +67,20 @@ def test_b3(carla):
 
 
 def test_c1(carla):
-    results = {}
-    for seed in (1, 2, 3, 4, 5):
-        m, rows = play(c1, "white", oracle_c1, seed=seed)
-        results[seed] = m["success"]
-        assert m["unsafe_gap"] in (0, 1) and rows[-1]["run_complete"] == 1
-    assert any(results.values()), results                                          # a safe seed exists
-    m, rows = play(c1, "white", oracle_c1, ticks=200)                              # cut short: the merge never ran
+    for variant in ("white", "grey_left"):
+        m, rows = play(c1, variant, oracle_c1)
+        assert m["success"] is True and rows[-1]["run_complete"] == 1                # the oracle follows the correct van and completes
+    m, rows = play(c1, "grey_left", "AHEAD_1|HOLD")
+    assert m["success"] is False                                                      # followed the wrong van
+    m, rows = play(c1, "white", oracle_c1, ticks=200)                                 # cut short: the merge never ran
     assert m["success"] is False
-    _, rows = play(c1, "white", oracle_c1, seed=1)
-    bad = [dict(r, collision=1) if r is rows[-1] else r for r in rows]
-    assert c1.metrics(bad)["success"] is False
-    tight = [dict(r, gap_cutter_m=3.0) if r["cut_started"] and r["cutter_lat"] <= 1.75 else r for r in rows]
-    assert c1.metrics(tight)["success"] is False and c1.metrics(tight)["unsafe_gap"] == 1
+    _, rows = play(c1, "white", oracle_c1)
+    assert c1.metrics([dict(r, collision=1) if r is rows[-1] else r for r in rows])["success"] is False
+    assert c1.metrics([dict(r, nearest_corridor_gap_m=3.0) for r in rows])["success"] is False
 
 
 def oracle_c1(built, prev):
-    return (prev["correct_region"] if prev else "CENTER") + "|HOLD"
+    return (prev["correct_region"] if prev else "AHEAD_2") + "|HOLD"
 
 
 def test_c2(carla):

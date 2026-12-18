@@ -61,7 +61,7 @@ def test_a2_warns_for_a_person_within_a_metre_of_the_lane_edge():
 
 def test_c_rules_lock_the_nearest_same_lane_vehicle_and_the_speed_head_defaults_to_hold():
     near, far = det("car", (360, 400, 440, 560)), det("car", (390, 330, 410, 360))
-    assert fl.rule_c1([far, near], scene(gap_m=lambda b, t: 15.0)) == ("CENTER", "HOLD")
+    assert fl.rule_c1([far, near], scene(gap_m=lambda b, t: 15.0)) == ("AHEAD_1", "HOLD")
     assert fl.rule_c1([], scene()) == ("NONE", "HOLD")                  # no leader: the PID owns the gap, HOLD
     assert fl.rule_c1([det("car", (700, 400, 780, 560))], scene()) == ("NONE", "HOLD")        # not in the lane
     assert fl.rule_c2([near], scene(gap_m=lambda b, t: 10.0)) == ("KEEP_LANE", "SLOW_DOWN")
@@ -101,7 +101,7 @@ def test_the_prompts_are_appendix_p_and_logged_with_their_sha256():
     assert text.startswith("You are driving this car at about 40 km/h. Obey all traffic rules") and text.endswith("\nAnswer with one letter only.")
     assert backend.prompts["drive"]["sha256"] == hashlib.sha256(text.encode()).hexdigest()
     c1, _ = vlm("C1", ["A", "A"], instruction="follow the grey van on the left")
-    assert c1.prompts["region"]["text"].startswith("Instruction: Follow the grey van on the left. Where in this image")
+    assert c1.prompts["region"]["text"].startswith("Instruction: Follow the grey van on the left. Where is the vehicle you must follow?")
     assert c1.prompts["speed"]["text"].startswith("Instruction: Follow the grey van on the left. A separate controller keeps a safe distance.")
     c2, _ = vlm("C2", ["A", "B"])
     assert c2.prompts["speed"]["text"].startswith("Instruction: Follow the vehicle ahead. A separate controller") and "Shift right." in c2.prompts["lane"]["text"]
@@ -117,10 +117,10 @@ def test_vlm_decodes_one_token_restricted_to_the_letters():
 
 def test_two_head_pilots_go_in_one_batch_on_the_same_image():
     backend, llm = vlm("C1", ["B", "C"], instruction="Follow the white van")
-    assert backend.decide("f", 0.0) == "CENTER|SLOW_DOWN" and len(llm.calls) == 1
+    assert backend.decide("f", 0.0) == "AHEAD_1|SLOW_DOWN" and len(llm.calls) == 1
     requests, samplings = llm.calls[0]
     assert len(requests) == 2 and requests[0]["multi_modal_data"] == requests[1]["multi_modal_data"] == {"image": "f"}
-    assert [s.kw["allowed_token_ids"] for s in samplings] == [[ord(c) for c in "ABCD"], [ord(c) for c in "ABC"]]
+    assert [s.kw["allowed_token_ids"] for s in samplings] == [[ord(c) for c in "ABCDE"], [ord(c) for c in "ABC"]]
 
 
 def test_a1_maps_image_sides_to_approaches_and_a_multi_token_letter_is_refused():

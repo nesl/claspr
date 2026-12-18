@@ -2,7 +2,7 @@
 
     python -m runners.arm_server --port 5600 --weights yolo26m.pt [--vlm fm4b=<path> --vlm fm9b=<path>]
 
-One connection is one arm: the client's ``reset`` names it (det, det_human0, det_human30, fm4b, fm9b) and the server builds it with ``factory(name)``.
+One connection is one arm: the client's ``reset`` names it (det, det_human0, det_human30, det_attr (C1 only), fm4b, fm9b) and the server builds it with ``factory(name)``.
 The scenario's ``scene`` and ``oracle`` stay on the client: static values arrive with the reset, the values that are functions of ``t_capture`` with
 each frame (kept by capture time while a decision may still ask for them), and the box functions and the oracle are called back over the socket.
 Each decision is sent back with ``bridge = {in_ms, callback_ms, n_callbacks}`` (see arm_proxy.py); the client adds ``out_ms``.
