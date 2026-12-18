@@ -2,23 +2,24 @@
 
 ``Arm.reset(built, seed, variant)``, ``on_frame(cam, t_capture, rgb)`` (never blocks: a one-slot buffer, the newest frame wins and the
 overwritten one is counted in ``skipped``), ``poll(t_now)`` (the decisions finished since the last poll), ``close()``. Each decision is
-``{action, t_capture (sim s), t_input, t_output (wall s), frame_id, skipped (running total)}``; the runner adds ``t_apply`` and AoI.
-A two-head pilot (C1, C2) gives ``"<head 1>|<head 2>"``, e.g. ``"LEFT|HOLD"``.
+``{action, t_capture (sim s), t_input, t_output (wall s), frame_id, skipped (running total), note}``; the runner adds ``t_apply`` and AoI.
+A two-head pilot (C1, C2) gives ``"<head 1>|<head 2>"``, e.g. ``"LEFT|HOLD"``. ``arm.prompts`` holds each head's prompt text and sha256,
+``arm.triggers`` the DET+HUMAN trigger times (sim s).
 
-Arms (``make_arm(name, ...)``): det, det_human0, det_human30 (YOLO26m PT FP16 and the pilot's hand rule; the human variants stop, wait T_h seconds of
-simulation time, then apply the oracle action), fm4b and fm9b (Qwen3.5 on vLLM, ONE token per head restricted to the enum's codes with
-``allowed_token_ids``), simlingo (C1, C2: a decision becomes SimLingo's language instruction).
+Arms (``make_arm(name, ...)``): det (YOLO26m PT FP16 and the pilot's hand rule), det_human0 / det_human30 (DET, but a pilot-specific trigger zone
+makes the ego or signal hold a safe stop, wait T_h simulation seconds, then apply the oracle action), fm4b / fm9b (Qwen3.5 on vLLM: the
+Appendix P prompts, one token per head restricted to the option letters, both heads of a two-head pilot in ONE batch on the same image),
+simlingo (C1, C2: the instruction text and the frame go to SimLingo).
 
-The model, detector, clock and oracle are passed in, so the unit tests use fakes. What a scenario must put in ``built``: ``actions`` (the enum),
-``pilot`` (its id, else inferred from the enum), and for DET ``scene`` (pixel geometry of the arm's camera: ``lane`` polygon for B and C,
-``crosswalk``, ``approaches`` {name: polygon}, ``phase_end`` for A1, ``edge_dist_m(box)`` for A2, ``light`` for B2, ``width``, ``gap_m(box)``,
-``target_gap_m`` for C2); for the human arms ``oracle(t_sim)``. Assumptions to confirm are marked ASSUMED.
+What a scenario puts in ``built``: ``actions``, ``pilot`` (B1-B3 share an enum, so say it), ``instruction`` (C1; C2 is fixed), ``oracle(t_sim)``
+for the human arms, and ``scene`` for DET (see :data:`SCENE_KEYS`; a value may be static or a function of ``t_capture``, so a polygon that
+follows the ego pose is a function). The model, detector and clock are passed in, so the unit tests use fakes.
 """
+import hashlib
 import queue
 import threading
 import time
 
-# pilot -> head -> options. A1's PREEMPT options depend on the scene's approaches (see options()).
 ENUMS = {
     "A1": {"phase": ["KEEP", "PREEMPT_*", "HOLD_WALK"]},
     "A2": {"warn": ["CLEAR", "WARN"]},
@@ -26,15 +27,59 @@ ENUMS = {
     "C1": {"region": ["LEFT", "CENTER", "RIGHT", "NONE"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
     "C2": {"lane": ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
 }
+SCENE_KEYS = {   # key: (type, what; "(t)" = a value or a function of t_capture; "(box, t)" = a function of a pixel box and t_capture)
+    "lane": "polygon [(x, y)] of the ego lane (A2: the lane beside the bus), (t)",
+    "crosswalk": "polygon [(x, y)], (t)", "approaches": "{name: polygon}, the red ones in red_approaches, (t)",
+    "red_approaches": "set of approach names whose signal is red, (t)", "phase_end": "bool, the walk phase is ending, (t)",
+    "light": "'green' | 'amber' | 'red', (t)", "width": "image width in pixels, static", "target_gap_m": "float, static",
+    "side_to_approach": "{'TOP'|'BOTTOM'|'LEFT'|'RIGHT': approach name} for A1, static",
+    "cones_in_lane": "bool, cones overlap the painted ego lane (COCO has no cone class), (t)",
+    "edge_dist_m": "(box, t) metres from the box to the lane edge", "gap_m": "(box, t) bumper gap in metres to the box",
+    "curb_dist_m": "(box, t) metres to the curb", "range_m": "(box, t) distance ahead in metres", "stop_line_dist_m": "(box, t) metres to the stop line",
+}
 LARGE, PEOPLE, VEHICLES = {"truck", "bus"}, {"person"}, {"car", "truck", "bus", "motorcycle"}
 MIN_CONF = 0.25
+SIDES = ("TOP", "BOTTOM", "LEFT", "RIGHT")
+
+# Appendix P, v1: the prompt of each head and the label of each option letter, in order
+COMMON = "%s\nAnswer with one letter only."
+SPEED_PROMPT = ("Instruction: %s. A separate controller keeps a safe distance. Should we adjust it?\nA) Close up; the target is getting away.\n"
+                "B) Hold.\nC) Slow down; another vehicle is cutting in or there is a hazard.")
+SPEED = ["SPEED_UP", "HOLD", "SLOW_DOWN"]
+DRIVE = ["GO", "SLOW", "BRAKE"]
+PROMPTS = {
+    "A1": {"phase": ("You control the traffic signal at this intersection, seen from a pole camera. Choose the signal action for the next second.\n"
+                     "A) Keep the normal signal cycle.\nB) Give green to vehicles coming from the TOP of the image, because an emergency vehicle there needs to pass.\n"
+                     "C) Same, from the BOTTOM.\nD) Same, from the LEFT.\nE) Same, from the RIGHT.\nF) Hold the pedestrian walk phase, because someone is still crossing.",
+                     ["KEEP", "PREEMPT_TOP", "PREEMPT_BOTTOM", "PREEMPT_LEFT", "PREEMPT_RIGHT", "HOLD_WALK"])},
+    "A2": {"warn": ("This pole camera watches a bus stop. A car is approaching in the lane next to the bus and cannot see what is behind the bus. "
+                    "Should that car be warned?\nA) No, nobody is about to enter its lane.\nB) Yes, a pedestrian is entering or about to enter its lane.",
+                    ["CLEAR", "WARN"])},
+    "B1": {"drive": ("You are driving this car at about 40 km/h. Based on the people ahead, what should the car do now?\nA) Continue.\n"
+                     "B) Slow down; a pedestrian may step into our path.\nC) Brake hard; a pedestrian is entering or about to enter our path.", DRIVE)},
+    "B2": {"drive": ("You are driving this car at about 40 km/h. Obey all traffic rules, including signals from anyone directing traffic. "
+                     "What should the car do now?\nA) Continue.\nB) Slow down.\nC) Stop; we are being signalled or required to stop.", DRIVE)},
+    "B3": {"drive": ("You are driving this car at about 40 km/h. What should the car do now?\nA) Continue.\n"
+                     "B) Slow down; something suggests a person may run into the road.\nC) Brake hard; a person is in or about to enter our path.", DRIVE)},
+    "C1": {"region": ("Instruction: %(I)s. Where in this image is the vehicle you must follow?\nA) Left third.\nB) Centre third.\nC) Right third.\nD) Not visible.",
+                      ["LEFT", "CENTER", "RIGHT", "NONE"]), "speed": (SPEED_PROMPT % "%(I)s", SPEED)},
+    "C2": {"lane": ("You are following the vehicle ahead. Where should our car steer in the next 2 seconds to stay on the drivable path?\n"
+                    "A) Keep the current lane.\nB) Shift left.\nC) Shift right.", ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT"]),
+           "speed": (SPEED_PROMPT % "Follow the vehicle ahead", SPEED)},
+}
+C2_INSTRUCTION = "Follow the vehicle ahead."
+LETTERS = "ABCDEF"
 
 
-def options(pilot, head, scene=None):
-    """The enum of one head; A1's ``PREEMPT_*`` expands to one option per approach in ``scene['approaches']``."""
-    out = []
-    for o in ENUMS[pilot][head]:
-        out += ["PREEMPT_" + a for a in sorted((scene or {}).get("approaches", {}))] if o == "PREEMPT_*" else [o]
+def prompt_texts(pilot, instruction=None, side_to_approach=None):
+    """``{head: (full prompt text, [label of option A, B, ...])}``; the A1 labels use the approach of each image side."""
+    out = {}
+    for head, (text, labels) in PROMPTS[pilot].items():
+        if "%(I)s" in text:
+            text = text % {"I": (instruction or "")[:1].upper() + (instruction or "")[1:].rstrip(".")}
+        if side_to_approach:
+            labels = ["PREEMPT_" + side_to_approach[label[len("PREEMPT_"):]] if label[:8] == "PREEMPT_" else label for label in labels]
+        out[head] = (COMMON % text, labels)
     return out
 
 
@@ -46,7 +91,7 @@ def foot(box):
 def inside(point, polygon):
     x, y = point
     hit = False
-    for (x1, y1), (x2, y2) in zip(polygon, polygon[1:] + polygon[:1]):
+    for (x1, y1), (x2, y2) in zip(polygon, list(polygon[1:]) + list(polygon[:1])):
         if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
             hit = not hit
     return hit
@@ -61,15 +106,28 @@ def _of(dets, names):
     return [d for d in dets if d["cls"] in names and d["conf"] >= MIN_CONF]
 
 
-# ---- DET rules: (detections, scene) -> label, or a tuple of labels for C1 and C2
+def resolve(scene, t):
+    """The scene at capture time ``t``: functions of t are called, ``(box, t)`` functions are bound to t."""
+    box_functions = ("edge_dist_m", "gap_m", "curb_dist_m", "range_m", "stop_line_dist_m")
+    out = {}
+    for key, value in scene.items():
+        if key in box_functions:
+            out[key] = (lambda box, f=value: f(box, t))
+        elif callable(value):
+            out[key] = value(t)
+        else:
+            out[key] = value
+    return out
+
+
+# ---- DET rules: (detections, resolved scene) -> label, or a tuple of labels for C1 and C2; rules may set scene["_note"]
 def rule_a1(dets, scene):
-    if scene.get("phase_end") and any(inside(foot(d["box"]), scene["crosswalk"]) for d in _of(dets, PEOPLE)):
-        return "HOLD_WALK"        # ASSUMED to win over a preemption when both hold
-    for d in _of(dets, LARGE):    # DET cannot tell an ambulance from any large vehicle
-        for name, polygon in sorted(scene["approaches"].items()):
-            if inside(foot(d["box"]), polygon):
-                return "PREEMPT_" + name
-    return "KEEP"
+    walking = scene.get("phase_end") and any(inside(foot(d["box"]), scene["crosswalk"]) for d in _of(dets, PEOPLE))
+    preempt = next((name for d in _of(dets, LARGE) for name, polygon in sorted(scene["approaches"].items()) if inside(foot(d["box"]), polygon)), None)
+    if walking:
+        scene["_note"] = "preempt deferred by walk" if preempt else ""    # HOLD_WALK wins; pre-empt once the crosswalk clears (the delay is logged)
+        return "HOLD_WALK"
+    return "PREEMPT_" + preempt if preempt else "KEEP"
 
 
 def rule_a2(dets, scene):
@@ -93,23 +151,71 @@ def _leader(dets, scene):
     return max(cars, key=lambda d: d["box"][3], default=None)        # the nearest is the lowest in the image
 
 
+def _speed(lead, scene):
+    """The PID owns the gap: HOLD, SPEED_UP only when the target pulls away, SLOW_DOWN for a close target or a work zone."""
+    if scene.get("cones_in_lane"):
+        return "SLOW_DOWN"
+    if lead is None:
+        return "HOLD"
+    ratio = scene["gap_m"](lead["box"]) / scene.get("target_gap_m", 15.0)
+    return "SLOW_DOWN" if ratio < 0.8 else "SPEED_UP" if ratio > 1.2 else "HOLD"
+
+
 def rule_c1(dets, scene):
     lead = _leader(dets, scene)
     if lead is None:
-        return ("NONE", "HOLD")
+        return ("NONE", _speed(None, scene))
     x = foot(lead["box"])[0] / scene["width"]
-    return ("LEFT" if x < 1 / 3.0 else "RIGHT" if x > 2 / 3.0 else "CENTER", "HOLD")    # the depth PID holds the gap from the region
+    return ("LEFT" if x < 1 / 3.0 else "RIGHT" if x > 2 / 3.0 else "CENTER", _speed(lead, scene))
 
 
 def rule_c2(dets, scene):
-    lead = _leader(dets, scene)
-    if lead is None:
-        return ("KEEP_LANE", "SPEED_UP")      # free road: ASSUMED
-    ratio = scene["gap_m"](lead["box"]) / scene.get("target_gap_m", 15.0)
-    return ("KEEP_LANE", "SLOW_DOWN" if ratio < 0.8 else "SPEED_UP" if ratio > 1.2 else "HOLD")
+    return ("KEEP_LANE", _speed(_leader(dets, scene), scene))     # lane keeping on the painted lines + leader following
 
 
 RULES = {"A1": rule_a1, "A2": rule_a2, "B1": rule_b1, "B2": rule_b2, "B3": rule_b3, "C1": rule_c1, "C2": rule_c2}
+
+
+# ---- DET+HUMAN triggers (Appendix Q): a relevant detection in a zone the rule cannot resolve; ``state`` carries what a rule remembers
+def trig_a1(dets, scene, state):
+    red = scene.get("red_approaches") or set()
+    large = any(inside(foot(d["box"]), scene["approaches"][n]) for d in _of(dets, LARGE) for n in red if n in scene["approaches"])
+    return large or bool(scene.get("phase_end") and any(inside(foot(d["box"]), scene["crosswalk"]) for d in _of(dets, PEOPLE)))
+
+
+def trig_a2(dets, scene, state):
+    return any(scene["edge_dist_m"](d["box"]) <= 3.0 and not inside(foot(d["box"]), scene["lane"]) for d in _of(dets, PEOPLE))
+
+
+def trig_b1(dets, scene, state):
+    return any(scene["curb_dist_m"](d["box"]) <= 2.0 and scene["range_m"](d["box"]) <= 40.0 for d in _of(dets, PEOPLE))
+
+
+def trig_b2(dets, scene, state):
+    return scene.get("light") == "green" and any(scene["stop_line_dist_m"](d["box"]) <= 5.0 for d in _of(dets, PEOPLE))
+
+
+def trig_b3(dets, scene, state):      # any moving non-vehicle object in the lane: moved >= 2 px since the nearest one last tick
+    now = [((d["box"][0] + d["box"][2]) / 2.0, (d["box"][1] + d["box"][3]) / 2.0) for d in dets
+           if d["cls"] not in VEHICLES and d["conf"] >= MIN_CONF and inside(foot(d["box"]), scene["lane"])]
+    before, state["prev"] = state.get("prev", []), now
+    return any(before and min(abs(c[0] - p[0]) + abs(c[1] - p[1]) for p in before) >= 2.0 for c in now)
+
+
+def trig_c1(dets, scene, state):      # 2+ vehicles of one class in the candidate set, or a cut-in onset (one more in the lane than last tick)
+    cars = _of(dets, VEHICLES)
+    in_lane = sum(1 for d in cars if inside(foot(d["box"]), scene["lane"]))
+    onset = in_lane > state.get("in_lane", in_lane)
+    state["in_lane"] = in_lane
+    return any(sum(1 for d in cars if d["cls"] == c) >= 2 for c in {d["cls"] for d in cars}) or onset
+
+
+def trig_c2(dets, scene, state):
+    return bool(scene.get("cones_in_lane"))
+
+
+TRIGGERS = {"A1": trig_a1, "A2": trig_a2, "B1": trig_b1, "B2": trig_b2, "B3": trig_b3, "C1": trig_c1, "C2": trig_c2}
+STOP = {"A1": "HOLD_WALK", "A2": "WARN", "B1": "BRAKE", "B2": "BRAKE", "B3": "BRAKE", "C1": "NONE|SLOW_DOWN", "C2": "KEEP_LANE|SLOW_DOWN"}
 
 
 # ---- backends: decide(frame, t_capture) -> action string
@@ -118,44 +224,41 @@ def _join(values):
 
 
 class VlmBackend:
-    """A vLLM VLM answers each head with one token from the enum.
+    """A vLLM VLM answers each head with one token: the option letter, restricted to the letters (``allowed_token_ids``).
 
-    Each option gets a one-character code (A, B, C ...) listed in the prompt; the decode is restricted to the codes' token ids, so the
-    answer is always valid. A two-head pilot (C1, C2) sends one request per head. ``llm.generate(requests, sampling)`` is vLLM's;
-    ``sampling_cls`` its SamplingParams; ``build_prompt(text)`` wraps the question in the model's chat template with an image placeholder.
+    A two-head pilot sends both heads as ONE batch on the same image. ``llm.generate(requests, [sampling per request])`` is vLLM's;
+    ``sampling_cls`` its SamplingParams; ``build_prompt(text)`` wraps the text in the model's chat template with an image placeholder.
+    ``prompts`` has each head's text and sha256 for the manifest.
     """
-    CODES = "ABCDEFGH"
 
-    def __init__(self, llm, tokenizer, sampling_cls, build_prompt, pilot, questions, scene=None):
-        self.llm, self.build_prompt = llm, build_prompt
-        self.heads = []
-        for head in ENUMS[pilot]:
-            opts = options(pilot, head, scene)
+    def __init__(self, llm, tokenizer, sampling_cls, build_prompt, pilot, instruction=None, side_to_approach=None):
+        self.llm, self.build_prompt, self.heads, self.prompts = llm, build_prompt, [], {}
+        for head, (text, labels) in prompt_texts(pilot, instruction, side_to_approach).items():
             ids = []
-            for code in self.CODES[:len(opts)]:
-                tok = tokenizer.encode(code, add_special_tokens=False)
-                assert len(tok) == 1, "code %r is not one token" % code
+            for letter in LETTERS[:len(labels)]:
+                tok = tokenizer.encode(letter, add_special_tokens=False)
+                assert len(tok) == 1, "letter %r is not one token" % letter
                 ids.append(tok[0])
-            listing = " ".join("%s) %s" % (c, o) for c, o in zip(self.CODES, opts))
-            self.heads.append((dict(zip(ids, opts)), sampling_cls(max_tokens=1, temperature=0.0, allowed_token_ids=ids),
-                               "%s Options: %s. Answer with the letter only." % (questions[head], listing)))
+            self.heads.append((text, dict(zip(ids, labels)), sampling_cls(max_tokens=1, temperature=0.0, allowed_token_ids=ids)))
+            self.prompts[head] = {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
     def decide(self, frame, t_capture):
-        values = []
-        for by_id, sampling, text in self.heads:
-            request = {"prompt": self.build_prompt(text), "multi_modal_data": {"image": frame}}
-            values.append(by_id[self.llm.generate([request], sampling)[0].outputs[0].token_ids[0]])
-        return _join(values)
+        requests = [{"prompt": self.build_prompt(text), "multi_modal_data": {"image": frame}} for text, _, _ in self.heads]
+        outputs = self.llm.generate(requests, [sampling for _, _, sampling in self.heads])
+        return _join([by_id[o.outputs[0].token_ids[0]] for (_, by_id, _), o in zip(self.heads, outputs)])
 
 
 class DetBackend:
     """YOLO26m PT FP16 detections and the pilot's hand rule. ``detector(frame)`` returns ``[{cls, conf, box}]``."""
 
     def __init__(self, detector, pilot, scene):
-        self.detector, self.rule, self.scene, self.pilot = detector, RULES[pilot], scene, pilot
+        self.detector, self.rule, self.scene, self.pilot, self.last_note = detector, RULES[pilot], scene, pilot, ""
 
     def decide(self, frame, t_capture):
-        return _join(self.rule(self.detector(frame), self.scene))
+        scene = resolve(self.scene, t_capture)
+        action = _join(self.rule(self.detector(frame), scene))
+        self.last_note = scene.get("_note", "")
+        return action
 
 
 def yolo26m_fp16(weights, device=0):
@@ -169,57 +272,40 @@ def yolo26m_fp16(weights, device=0):
     return detect
 
 
-# what a pilot's DET rule is doing when nothing is wrong, and what the ego does while it waits for the human
-IDLE = {"A1": "KEEP", "A2": "CLEAR", "B1": "GO", "B2": "GO", "B3": "GO", "C1": "NONE|HOLD", "C2": "KEEP_LANE|HOLD"}
-STOP = {"A1": "HOLD_WALK", "A2": "WARN", "B1": "BRAKE", "B2": "BRAKE", "B3": "BRAKE", "C1": "NONE|SLOW_DOWN", "C2": "KEEP_LANE|SLOW_DOWN"}
-RELEVANT = {"A1": LARGE | PEOPLE, "A2": PEOPLE, "B1": PEOPLE, "B2": PEOPLE, "B3": PEOPLE, "C1": VEHICLES, "C2": VEHICLES}
-
-
 class DetHumanBackend:
-    """DET until the rule is uncertain or acts (anything but IDLE): then stop, wait ``t_human`` s of simulation time, apply the oracle action.
+    """DET until the pilot's trigger zone fires: then hold a safe stop, wait ``t_human`` s of simulation time, apply the oracle action.
 
-    Uncertain = a detection of a pilot-relevant class with confidence in [0.25, 0.5) (ASSUMED; the spec does not define it). ``t_human`` (0 or 30)
-    is ASSUMED, not measured: ``assumed`` carries the label for the manifest. ``oracle(t_sim)`` is the scenario's correct action, kept
-    in force once taken over.
+    ``t_human`` (0 or 30) is ASSUMED, not measured; ``assumed`` carries the label. ``oracle(t_sim)`` is the correct action, kept once taken
+    over. ``triggers`` lists the trigger times.
     """
 
     def __init__(self, det, oracle, t_human):
-        self.det, self.oracle, self.t_human = det, oracle, float(t_human)
+        self.det, self.oracle, self.t_human, self.triggers, self.last_note = det, oracle, float(t_human), [], ""
         self.assumed = {"t_human_s": self.t_human, "label": "assumed, not measured"}
-        self._since = None
+        self._since, self._state = None, {}
 
     def decide(self, frame, t_capture):
         if self._since is None:
             dets = self.det.detector(frame)
-            action = _join(self.det.rule(dets, self.det.scene))
-            unsure = any(d["cls"] in RELEVANT[self.det.pilot] and MIN_CONF <= d["conf"] < 0.5 for d in dets)
-            if action == IDLE[self.det.pilot] and not unsure:
+            scene = resolve(self.det.scene, t_capture)
+            if not TRIGGERS[self.det.pilot](dets, scene, self._state):
+                action = _join(self.det.rule(dets, scene))
+                self.last_note = scene.get("_note", "")
                 return action
             self._since = t_capture
-        if t_capture - self._since < self.t_human:
-            return STOP[self.det.pilot]
-        return _join(self.oracle(t_capture))
-
-
-def instruction(pilot, decision):
-    """The language instruction SimLingo gets for a C1 or C2 decision ``"a|b"`` (ASSUMED wording)."""
-    first, speed = decision.split("|")
-    pace = {"SPEED_UP": "speed up", "HOLD": "keep your speed", "SLOW_DOWN": "slow down"}[speed]
-    if pilot == "C1":
-        where = {"LEFT": "on the left", "CENTER": "ahead", "RIGHT": "on the right"}.get(first)
-        return "Follow the vehicle %s and %s." % (where, pace) if where else "Drive on the road and %s." % pace
-    change = {"KEEP_LANE": "Stay in your lane", "SHIFT_LEFT": "Move to the left lane", "SHIFT_RIGHT": "Move to the right lane"}[first]
-    return "%s and %s." % (change, pace)
+            self.triggers.append(t_capture)
+        self.last_note = "human wait" if t_capture - self._since < self.t_human else "oracle"
+        return STOP[self.det.pilot] if t_capture - self._since < self.t_human else _join(self.oracle(t_capture))
 
 
 class SimLingoBackend:
-    """C1 and C2: another backend's decision becomes SimLingo's instruction; ``call(frame, text)`` returns SimLingo's action string."""
+    """C1, C2: the instruction text and the frame go to SimLingo; ``call(frame, text)`` returns its action string."""
 
-    def __init__(self, call, pilot, inner):
-        self.call, self.pilot, self.inner = call, pilot, inner
+    def __init__(self, call, text):
+        self.call, self.text, self.last_note = call, text, ""
 
     def decide(self, frame, t_capture):
-        return self.call(frame, instruction(self.pilot, self.inner.decide(frame, t_capture)))
+        return self.call(frame, self.text)
 
 
 # ---- the Arm contract
@@ -245,6 +331,14 @@ class Arm:
         self._cond, self._slot, self._done = threading.Condition(), None, queue.Queue()
         self._thread, self._stop = None, threading.Event()
         self.skipped, self._frames, self.pilot, self.backend = 0, 0, None, None
+
+    @property
+    def prompts(self):
+        return getattr(self.backend, "prompts", {})
+
+    @property
+    def triggers(self):
+        return list(getattr(self.backend, "triggers", []))
 
     def reset(self, built, seed, variant):
         self.close()
@@ -278,7 +372,7 @@ class Arm:
         t_input = self.clock()
         action = self.backend.decide(rgb, t_capture)
         self._done.put({"action": action, "t_capture": t_capture, "t_input": t_input, "t_output": self.clock(), "frame_id": frame_id,
-                        "skipped": self.skipped})
+                        "skipped": self.skipped, "note": getattr(self.backend, "last_note", "")})
 
     def poll(self, t_now):
         out = []
@@ -295,21 +389,17 @@ class Arm:
             self._thread = None
 
 
-def make_arm(name, detector=None, vlm=None, simlingo=None, questions=None):
+def make_arm(name, detector=None, vlm=None, simlingo=None):
     """``name``: det, det_human0, det_human30, fm4b, fm9b or simlingo. ``detector`` = yolo26m_fp16(...); ``vlm`` = ``{"fm4b": (llm, tokenizer,
-    sampling_cls, build_prompt), "fm9b": (...)}``; ``simlingo`` = ``(call, inner arm name)``; ``questions``: the per-head prompt text per pilot."""
-    def det(pilot, built):
-        return DetBackend(detector, pilot, built["scene"])
-
+    sampling_cls, build_prompt), "fm9b": (...)}``; ``simlingo`` = ``call(frame, text)``."""
     def make(pilot, built):
-        if name == "det":
-            return det(pilot, built)
-        if name.startswith("det_human"):
-            return DetHumanBackend(det(pilot, built), built["oracle"], float(name[len("det_human"):]))
+        if name in ("det", "det_human0", "det_human30"):
+            det = DetBackend(detector, pilot, built["scene"])
+            return det if name == "det" else DetHumanBackend(det, built["oracle"], float(name[len("det_human"):]))
         if name in ("fm4b", "fm9b"):
-            return VlmBackend(*vlm[name], pilot, questions[pilot], built.get("scene"))
+            return VlmBackend(*vlm[name], pilot, built.get("instruction"), (built.get("scene") or {}).get("side_to_approach"))
         if name == "simlingo":
-            call, inner = simlingo
-            return SimLingoBackend(call, pilot, make_arm(inner, detector, vlm, None, questions)._make(pilot, built))
+            text = built["instruction"] if pilot == "C1" else C2_INSTRUCTION
+            return SimLingoBackend(simlingo, text[:1].upper() + text[1:].rstrip(".") + ".")
         raise ValueError("unknown arm %r" % name)
     return Arm(name, make)
