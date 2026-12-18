@@ -268,3 +268,14 @@ def test_pilot_must_be_given_when_the_enum_is_shared_and_unknown_arms_are_refuse
     assert fl.pilot_of({"actions": ["GO", "SLOW", "BRAKE"], "pilot": "B3"}) == "B3" and fl.pilot_of({"actions": ["CLEAR", "WARN"]}) == "A2"
     with pytest.raises(ValueError):
         fl.make_arm("nope").reset({"pilot": "B2", "actions": []}, 1, "x")
+
+
+def test_a_failing_backend_is_reported_by_poll_instead_of_killing_the_worker_silently():
+    class Broken:
+        def decide(self, frame, t_capture):
+            raise ValueError("boom")
+    arm = arm_with(Broken())
+    arm.on_frame("front", 0.0, "f"); time.sleep(0.2)
+    with pytest.raises(RuntimeError, match="frame 0: ValueError"):
+        arm.poll(0.0)
+    arm.close()

@@ -330,7 +330,7 @@ class Arm:
         self.name, self._make, self.clock = name, make_backend, clock
         self._cond, self._slot, self._done = threading.Condition(), None, queue.Queue()
         self._thread, self._stop = None, threading.Event()
-        self.skipped, self._frames, self.pilot, self.backend = 0, 0, None, None
+        self.skipped, self._frames, self.pilot, self.backend, self.error = 0, 0, None, None, None
 
     @property
     def prompts(self):
@@ -344,7 +344,7 @@ class Arm:
         self.close()
         self.pilot = pilot_of(built)
         self.backend = self._make(self.pilot, built)
-        self._slot, self.skipped, self._frames, self._stop = None, 0, 0, threading.Event()
+        self._slot, self.skipped, self._frames, self._stop, self.error = None, 0, 0, threading.Event(), None
         self._done = queue.Queue()
         self._thread = threading.Thread(target=self._work, daemon=True)
         self._thread.start()
@@ -370,11 +370,17 @@ class Arm:
 
     def _decide(self, frame_id, t_capture, rgb):
         t_input = self.clock()
-        action = self.backend.decide(rgb, t_capture)
+        try:
+            action = self.backend.decide(rgb, t_capture)
+        except Exception as exc:        # the worker must not die quietly: poll() raises it
+            self.error = "frame %d: %r" % (frame_id, exc)
+            return
         self._done.put({"action": action, "t_capture": t_capture, "t_input": t_input, "t_output": self.clock(), "frame_id": frame_id,
                         "skipped": self.skipped, "note": getattr(self.backend, "last_note", "")})
 
     def poll(self, t_now):
+        if self.error:
+            raise RuntimeError(self.error)
         out = []
         while True:
             try:
