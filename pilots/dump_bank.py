@@ -325,9 +325,10 @@ def attach_det(manifest_path, detect, bank_dir=None, min_iou=DET_IOU):
 PRIMARY = {"b3": ("child", "prop"), "a1": ("ambulance", "walker")}      # the key actor whose box and distance a frame carries (default: the first of KEYS)
 
 
-def bank_rows(manifest_path, pilot, hazard_variants):
+def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
     """``bank.jsonl`` rows of one pilot manifest: id, pilot, variant, seed, t (s since the run start), image (relative to the bank root), label, gt_box,
-    dist_m, det_box, group (hazard | control), instruction (C1 only; else None)."""
+    dist_m, det_box, group (hazard | control), instruction (C1 only; else None). ``by_time``: a pilot with no control variant (C1, C2): its frames
+    before the onset (``t_from_onset_s`` < 0) are the control group, the others the hazard group."""
     data = json.load(open(manifest_path))
     runs = {(r["level"], r["variant"], r["seed"]): r for r in data["runs"]}
     rows = []
@@ -339,19 +340,20 @@ def bank_rows(manifest_path, pilot, hazard_variants):
         rows.append({"id": "{}_{}_{}_s{}_{:+d}".format(pilot, f["level"], f["variant"], f["seed"], f["k"]), "pilot": pilot, "variant": f["variant"],
                      "seed": f["seed"], "t": (run["onset_t_rel"] or 0.0) + f["t_from_onset_s"], "image": "{}/{}".format(pilot, f["file"]),
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
-                     "group": "hazard" if f["variant"] in hazard_variants else "control", "instruction": run["params"].get("instruction")})
+                     "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
+                     "instruction": run["params"].get("instruction")})
     return rows
 
 
 def write_bank(root):
     """``<root>/bank.jsonl`` from the manifest of every pilot directory under ``root`` (an atomic write)."""
-    from pilots.fm_offline import HAZARD
+    from pilots.fm_offline import CONTROL_VARIANT, HAZARD
 
     rows = []
     for pilot in sorted(os.listdir(root)):
         path = os.path.join(root, pilot, "manifest.json")
         if os.path.exists(path):
-            rows += bank_rows(path, pilot, HAZARD[pilot])
+            rows += bank_rows(path, pilot, HAZARD[pilot], by_time=pilot not in CONTROL_VARIANT)
     with open(os.path.join(root, "bank.jsonl.tmp"), "w") as out:
         out.writelines(json.dumps(r) + "\n" for r in rows)
     os.replace(os.path.join(root, "bank.jsonl.tmp"), os.path.join(root, "bank.jsonl"))

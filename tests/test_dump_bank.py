@@ -142,3 +142,41 @@ def test_the_bank_file_has_the_rows_fm_offline_reads(tmp_path):
     assert list(rows[0]) == ["id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box", "group", "instruction"]
     assert rows[0]["label"] == "KEEP|GO" and rows[0]["t"] == 5.25 and rows[0]["group"] == "hazard" and rows[0]["det_box"] == [1, 2, 3, 5] and rows[0]["instruction"] == "follow the white van"
     assert F.load_bank(str(tmp_path))[0]["image"] == str(pdir / "L1_white_s2_p01.png")
+
+
+def _fake_manifest(root, pilot, variant, label, ks, instruction=None):
+    from PIL import Image
+    pdir = root / pilot
+    pdir.mkdir()
+    frames = []
+    for k in ks:
+        name = "L1_%s_s1_%d.png" % (variant, k)
+        Image.new("RGB", (64, 48)).save(str(pdir / name))
+        frames.append({"file": name, "level": "L1", "variant": variant, "seed": 1, "k": k, "t_from_onset_s": k * 0.25, "label": label,
+                       "keys": {"van": {"box": [1, 2, 30, 40], "distance_m": 20.0}}, "det": None})
+    params = {"instruction": instruction} if instruction else {}
+    (pdir / "manifest.json").write_text(json.dumps({"runs": [{"level": "L1", "variant": variant, "seed": 1, "onset_t_rel": 5.0, "params": params}], "frames": frames}))
+
+
+@pytest.mark.parametrize("pilot, variant, label, instruction", [("c1", "white", "AHEAD_1|HOLD", "follow the white van"), ("c2", "taper", "KEEP_LANE|HOLD", None)])
+def test_a_pilot_without_a_control_variant_is_split_by_the_onset(tmp_path, pilot, variant, label, instruction):
+    from pilots import fm_offline as F
+    _fake_manifest(tmp_path, pilot, variant, label, range(-2, 2), instruction)
+    rows = D.write_bank(str(tmp_path))
+    assert [(r["t"], r["group"]) for r in rows] == [(4.5, "control"), (4.75, "control"), (5.0, "hazard"), (5.25, "hazard")]
+    assert all(r["instruction"] == instruction for r in rows)
+    errors, _, _ = F.check_bank(str(tmp_path))
+    assert errors == []
+
+
+def test_the_check_still_fails_when_a_pilot_has_no_frames_before_the_onset(tmp_path):
+    from pilots import fm_offline as F
+    _fake_manifest(tmp_path, "c2", "taper", "KEEP_LANE|HOLD", range(0, 3))
+    D.write_bank(str(tmp_path))
+    errors, _, _ = F.check_bank(str(tmp_path))
+    assert any("no control frames" in e for e in errors)
+
+
+def test_a_pilot_with_a_control_variant_keeps_its_variant_grouping(tmp_path):
+    _fake_manifest(tmp_path, "b2", "stop", "BRAKE", range(-2, 2))
+    assert {r["group"] for r in D.write_bank(str(tmp_path))} == {"hazard"}
