@@ -185,3 +185,26 @@ def test_a_run_killed_by_the_wall_watchdog_is_listed_apart_not_counted(tmp_path)
     (d / "outcome.json").write_text(json.dumps({"outcome": "timeout_wall", "last_tick": 40, "metrics": {}}))
     runs, skipped, unfinished = pt.scan(str(tmp_path))
     assert runs == [] and skipped == [("b2/det/stop/s1", "timeout_wall, last tick 40")]
+
+
+def _run(root, arm, variant, seed, ok):
+    d = Path(root) / "c1" / arm / variant / ("s%d" % seed)
+    d.mkdir(parents=True)
+    (d / "outcome.json").write_text(json.dumps({"outcome": "x", "seed": seed, "metrics": {"success": ok}}))
+
+
+def test_c1_det_attr_is_its_own_baseline_and_paired_success_is_per_seed(tmp_path):
+    for seed in (1, 2, 3):
+        _run(tmp_path, "det", "white", seed, False)
+        _run(tmp_path, "det", "grey_left", seed, False)
+        _run(tmp_path, "det_attr", "white", seed, True)
+        _run(tmp_path, "det_attr", "grey_left", seed, seed == 1)
+        _run(tmp_path, "fm", "white", seed, True)
+        _run(tmp_path, "fm", "grey_left", seed, seed != 3)
+    runs, _, _ = pt.scan(str(tmp_path))
+    cells = pt.summarize(runs)
+    v = pt.verdicts(cells, seeds=3)["c1"]["variants"]["white"]
+    assert v[0] == "PASS" and "det_attr" not in v[1]                       # det_attr is neither DET nor an FM winner
+    md = pt.markdown(cells, pt.verdicts(cells, seeds=3), [], [], 3)
+    assert "FM vs det_attr (white): fm 3/3, det_attr 3/3" in md and "FM vs det_attr (grey_left): fm 2/3, det_attr 1/3" in md
+    assert "paired success fm: 2/3 (seeds 1, 2)" in md and "paired success det_attr: 1/3 (seeds 1)" in md

@@ -30,6 +30,11 @@ CONTROL = {"a1": "control", "a2": "wait", "b1": "parallel", "b2": "wave", "b3": 
 STUCK = ("stuck", "timeout")
 FAILED_OUTCOMES = ("collision", "collision_walker", "off_route", "timeout", "stuck")   # a run that ended like this did not do the right thing, whatever else it logged
 AMB_DELAY_OK_S = 8.0
+BASELINES = ("det_attr",)     # extra baselines (C1: detector + colour classifier + rules): their own rows, never DET and never FM
+
+
+def is_baseline(arm):
+    return any(arm == b or arm.startswith(b + ":") or arm.startswith(b + "_") for b in BASELINES)
 
 
 def marked(name):
@@ -99,10 +104,11 @@ def summarize(runs, amb_delay_ok=AMB_DELAY_OK_S):
     """``{(pilot, arm, variant): {n, ok, aoi, outcomes}}`` over the valid runs."""
     cells = {}
     for r in runs:
-        c = cells.setdefault((r["pilot"], r["arm"], r["variant"]), {"n": 0, "ok": 0, "aoi": [], "outcomes": []})
+        c = cells.setdefault((r["pilot"], r["arm"], r["variant"]), {"n": 0, "ok": 0, "aoi": [], "outcomes": [], "seeds": {}})
         ok = success(r["pilot"], r["variant"], r["outcome"], r["metrics"], amb_delay_ok)
         c["n"] += 1
         c["ok"] += int(ok)
+        c["seeds"][str(r["seed"])] = ok
         c["aoi"] += r["aoi"]
         c["outcomes"].append(r["outcome"])
     return cells
@@ -115,7 +121,7 @@ def verdicts(cells, seeds=5, low_false=0.2, require="any"):
         arms = sorted({k[1] for k in cells if k[0] == pilot})
         det = [a for a in arms if a == "det"]
         human = [a for a in arms if a.startswith("det_human")]
-        fms = [a for a in arms if not a.startswith("det")]
+        fms = [a for a in arms if not a.startswith("det") and not is_baseline(a)]
         per = {}
         for variant in HAZARD.get(pilot, ()):
             if not any(k[0] == pilot and k[2] == variant for k in cells):
@@ -160,6 +166,26 @@ def verdicts(cells, seeds=5, low_false=0.2, require="any"):
     return out
 
 
+def c1_lines(cells):
+    """C1 only: each FM arm against the det_attr baseline per instruction, and the paired success per seed (white and grey_left both ok)."""
+    arms = sorted({k[1] for k in cells if k[0] == "c1"})
+    base = [a for a in arms if is_baseline(a)]
+    fms = [a for a in arms if not a.startswith("det") and not is_baseline(a)]
+    lines = []
+    for variant in HAZARD["c1"]:
+        for b in base:
+            for f in fms:
+                cf, cb = cells.get(("c1", f, variant)), cells.get(("c1", b, variant))
+                if cf and cb:
+                    lines.append("FM vs %s (%s): %s %d/%d, %s %d/%d" % (b, variant, f, cf["ok"], cf["n"], b, cb["ok"], cb["n"]))
+    for arm in arms:
+        per = [cells.get(("c1", arm, v), {}).get("seeds", {}) for v in HAZARD["c1"]]
+        both = sorted(k for k in set.intersection(*[set(p) for p in per]) if all(p[k] for p in per)) if all(per) else []
+        n = len(set.intersection(*[set(p) for p in per])) if all(per) else 0
+        lines.append("paired success %s: %d/%d (seeds %s)" % (arm, len(both), n, ", ".join(both) or "-"))
+    return lines
+
+
 def seeds_fail(cell):
     return cell["n"] - cell["ok"]
 
@@ -185,6 +211,8 @@ def markdown(cells, verdict, skipped, unfinished, seeds):
         lines += ["## %s: %s" % (pilot.upper(), verdict[pilot]["verdict"]), ""]
         for variant, (v, why) in verdict[pilot]["variants"].items():
             lines.append("- %s: **%s** (%s)" % (variant, v, why))
+        if pilot == "c1":
+            lines += ["- " + l for l in c1_lines(cells)]
         lines += ["", "| arm | variant | role | success | false alarms | median AoI (s) | outcomes |", "|---|---|---|---|---|---|---|"]
         for r in rows({k: c for k, c in cells.items() if k[0] == pilot}):
             lines.append("| {arm} | {variant} | {role} | {success}/{n} | {fa} | {median_aoi_s} | {outcomes} |".format(
