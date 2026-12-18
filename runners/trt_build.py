@@ -6,6 +6,8 @@ Run under runners/gpulock.sh; a failed build is retried up to 3 times, then repo
 import os
 import sys
 
+GPU = int(os.environ.get("A6000_INDEX", "1"))   # ultralytics rewrites CUDA_VISIBLE_DEVICES from device=, so the card is named here; run with CUDA_DEVICE_ORDER=PCI_BUS_ID
+
 from runners.fm.backends import MODELS_DIR, SB_CLASSES, YoloWorldBackend, make_backend
 
 
@@ -17,7 +19,7 @@ def open_for_export(be, path):
         model.set_classes(SB_CLASSES)
         return model
     from ultralytics import YOLO
-    return YOLO(path)
+    return YOLO(path, task="segment" if "seg" in os.path.basename(path) else "detect")   # YOLOE engines are segmentation graphs
 
 
 if __name__ == "__main__":
@@ -34,11 +36,11 @@ if __name__ == "__main__":
                     os.makedirs(os.path.dirname(link), exist_ok=True)
                     if not os.path.exists(link):
                         os.symlink(os.path.abspath(be.artifact), link)   # the checkpoint the backend loaded, wherever it was found
-                    open_for_export(be, link).export(format="engine", half=not fp32, imgsz=[480, 640] if rect else 640, device=0, batch=1)
+                    open_for_export(be, link).export(format="engine", half=not fp32, imgsz=[480, 640] if rect else 640, device=GPU, batch=1)
                 elif hasattr(be, "export_engine"):
                     be.export_engine()
                 else:
-                    be.model.export(format="engine", half=True, imgsz=640, device=0, batch=1)
+                    be.model.export(format="engine", half=True, imgsz=640, device=GPU, batch=1)
                 print("BUILT", name, flush=True)
                 break
             except Exception as e:
