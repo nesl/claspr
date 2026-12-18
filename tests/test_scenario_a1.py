@@ -65,13 +65,19 @@ def test_the_built_dict_scene_and_the_fixed_image_side_naming(carla):
     assert built["actions"] == ["KEEP", "HOLD_WALK", "PREEMPT_N", "PREEMPT_E", "PREEMPT_S", "PREEMPT_W"]
     assert set(built["cameras"]) == {"front", "pole"} and set(built["actors"]) == {"ambulance"}
     pole = built["cameras"]["pole"]
-    assert pole.attributes["image_size_x"] == "1280" and pole.get_transform().rotation.pitch == -90.0
+    assert pole.attributes["image_size_x"] == str(a1.CAM["w"]) and pole.attributes["fov"] == str(a1.CAM["fov"]) and pole.get_transform().rotation.pitch == -90.0
     scene = built["scene"]
     assert set(scene) >= {"approaches", "crosswalk", "phase_end", "red_approaches", "side_to_approach"}
     assert scene["side_to_approach"] == {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
     assert built["params"]["side_to_approach"] == scene["side_to_approach"]                 # written to the manifest
     for name, poly in scene["approaches"].items():
-        assert len(poly) >= 3 and all(0 <= u <= 1280 and 0 <= v <= 720 for u, v in poly)
+        assert len(poly) >= 3 and all(0 <= u <= a1.CAM["w"] and 0 <= v <= a1.CAM["h"] for u, v in poly)
+    spec = built["params"]["pole_camera_spec"]
+    assert spec == {"height_m": a1.CAM_H, "fov_deg": a1.CAM_FOV, "width": a1.CAM["w"], "height": a1.CAM["h"]}
+    cam = (0.0, 0.0, a1.CAM_H)
+    for x in (-24.0, 24.0):                                                                 # both stop lines (+-20 m) and their crosswalks are in frame
+        u, v = a1.project_down(cam, (x, 0.0, 0.0))
+        assert 0 < u < a1.CAM["w"] and 0 < v < a1.CAM["h"]
     # N is the +x arm: its strip is in the top half of the image, E (+y) on the right, S the bottom, W the left
     centre = lambda poly: (sum(u for u, v in poly) / len(poly), sum(v for u, v in poly) / len(poly))
     assert centre(scene["approaches"]["N"])[1] < 360 and centre(scene["approaches"]["S"])[1] > 360

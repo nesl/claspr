@@ -22,8 +22,8 @@ import math
 
 from scenarios import _common as C
 
-CAM_H = 22.0                                   # pole camera height above the junction centre
-CAM = {"f": 640.0, "w": 1280, "h": 720}        # 1280x720, fov 90
+CAM_H, CAM_FOV, CAM_W, CAM_PX_H = 36.0, 100.0, 2560, 1440   # the pole camera: height above the junction centre (m), fov (deg), image size
+CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV, "height_m": CAM_H}
 SIDE_TO_APPROACH = {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
 AXIS = {"N": "NS", "S": "NS", "E": "EW", "W": "EW"}
 OTHER = {"NS": "EW", "EW": "NS"}
@@ -180,7 +180,7 @@ class A1(C.Pilot):
                        name="walker")
         self.front_camera()
         bp = ctx.bp_lib.find("sensor.camera.rgb")
-        for key, value in (("image_size_x", CAM["w"]), ("image_size_y", CAM["h"]), ("fov", 90), ("sensor_tick", 1.0 / ctx.cam_hz)):
+        for key, value in (("image_size_x", CAM["w"]), ("image_size_y", CAM["h"]), ("fov", CAM["fov"]), ("sensor_tick", 1.0 / ctx.cam_hz)):
             bp.set_attribute(key, str(value))
         self.cameras["pole"] = world.spawn_actor(bp, carla.Transform(carla.Location(*self.cam), carla.Rotation(pitch=-90.0, yaw=0.0)))
         self.rec, self.walker_started, self.walker_done_t, self.amb_pass_t = [], False, None, None
@@ -188,7 +188,8 @@ class A1(C.Pilot):
         self.params.update(
             side_to_approach=SIDE_TO_APPROACH, axes={"NS": ["N", "S"], "EW": ["E", "W"]},
             arms={n: {"stop": list(a["stop"]), "yaw": a["yaw"]} for n, a in self.arms.items()}, junction_center=list(self.center),
-            pole_camera=list(self.cam), walk_arm=self.walk_arm, ambulance_arm=self.amb_arm if self.has_amb else None,
+            pole_camera=list(self.cam), pole_camera_spec={"height_m": CAM_H, "fov_deg": CAM_FOV, "width": CAM_W, "height": CAM_PX_H},
+            walk_arm=self.walk_arm, ambulance_arm=self.amb_arm if self.has_amb else None,
             initial_axis=axis, initial_green_left_s=left + green_jitter, walker_start_s=getattr(self, "walker_t0", None),
             walker_speed_mps=WALK_SPEED_MPS if self.has_walker else None, hold_s=HOLD_S, green_s=GREEN_S, amber_s=AMBER_S,
             allred_s=ALLRED_S, crosswalk="drawn stand-in across the walker's arm, 1-4 m inside its stop line",
