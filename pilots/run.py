@@ -41,6 +41,8 @@ import numpy as np
 from scenarios.ctx import Ctx
 
 OUT_ROOT = os.environ.get("PILOT_OUT", "/mnt/ssd/claspr/pilots")
+DEFAULT_MAX_WALL_S = 300.0
+PILOT_MAX_WALL_S = {"c2": 900.0}   # C2's zone takes longer to drive through than the other pilots' runs (the oracle hit 540 s on a shared GPU)
 HARD_GRACE_S = 20.0           # beyond --max-wall: the run's own check gets this long to end it before the parent kills the group
 PROGRESS_EVERY = 20           # ticks between writes of progress.json
 MAP = "Town03"
@@ -336,6 +338,10 @@ def map_of(module, override=None):
     return override or getattr(module, "MAP", MAP)
 
 
+def max_wall_for(pilot_id, given=None):
+    return given if given is not None else PILOT_MAX_WALL_S.get(pilot_id, DEFAULT_MAX_WALL_S)
+
+
 def module_of(pilot_id):
     return importlib.import_module(pilot_id if "." in pilot_id else "scenarios." + pilot_id)
 
@@ -417,7 +423,7 @@ def main(argv=None):
     ap.add_argument("--world", choices=("async", "sync"), default="async",
                     help="async: the server runs freely (all live runs); sync: world.tick() per step (screening only, labelled so)")
     ap.add_argument("--delta", type=float, default=0.0, help="async only: fixed_delta_seconds (0: variable, sim time follows wall time)")
-    ap.add_argument("--max-wall", type=float, default=300.0, help="a run is cut off (outcome timeout) after this many wall seconds")
+    ap.add_argument("--max-wall", type=float, default=None, help="a run is cut off (outcome timeout) after this many wall seconds (default: %d, C2: %d)" % (DEFAULT_MAX_WALL_S, PILOT_MAX_WALL_S["c2"]))
     ap.add_argument("--pace", choices=("realtime", "fast"), default="realtime", help="sync only: a tick takes at least dt of wall time")
     ap.add_argument("--hard-grace", type=float, default=HARD_GRACE_S, help="seconds beyond --max-wall before the parent kills the run's process group")
     ap.add_argument("--inline", action="store_true", help="run in this process, with no watchdog (debugging)")
@@ -432,6 +438,7 @@ def main(argv=None):
         return child_main(json.loads(a.child))
     if not a.id or not a.arm or not a.variant:
         ap.error("--id, --arm and --variant are required")
+    a.max_wall = max_wall_for(a.id, a.max_wall)
     module = module_of(a.id)
     try:
         apply_options(module, a.opt)

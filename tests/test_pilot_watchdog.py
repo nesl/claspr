@@ -40,3 +40,8 @@ def test_main_runs_each_seed_in_its_own_process_and_survives_a_hang(tmp_path, mo
     for seed in (1, 2):
         d = R.run_dir(str(tmp_path), "tests.pilot_support", "fake:GO", "stop", seed)
         assert json.load(open(os.path.join(d, "outcome.json")))["outcome"] == "timeout_wall"
+
+
+def test_c2_gets_a_longer_default_max_wall():
+    assert R.max_wall_for("c2") == 900.0 and R.max_wall_for("b3") == 300.0
+    assert R.max_wall_for("c2", 120.0) == 120.0

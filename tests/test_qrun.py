@@ -36,7 +36,8 @@ class Clock:
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("QRUN_STALL_S", "0")                         # these tests run on a fake clock against real file times
     gpus, clock = FakeGpus(), Clock()
     q = qrun.Queue(str(tmp_path), gpus, clock, idle_s=900, cpu_jobs=2)
     return q, gpus, clock
@@ -415,6 +416,7 @@ def stall_env(env, tmp_path, monkeypatch):
     root = tmp_path / "watched"
     root.mkdir()
     monkeypatch.setenv("QRUN_STALL_ROOTS", str(root))
+    monkeypatch.setenv("QRUN_STALL_S", "900")
     q, gpus, clock = env
     gpus.utils["gpu0"] = 99            # busy: the normal path never starts anything
     clock.t = time.time()

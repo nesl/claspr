@@ -242,6 +242,14 @@ def _box_problem(box, size):
     return None
 
 
+def _visual_qa(base, pilot):
+    """The pilot's visual_qa status from ``<base>/<pilot>/manifest.json`` (None: no manifest, or not signed off)."""
+    try:
+        return (json.load(open(os.path.join(base, pilot, "manifest.json"))).get("visual_qa") or {}).get("status")
+    except (OSError, ValueError):
+        return None
+
+
 def check_bank(path, load=None):
     """Validate ``<path>/bank.jsonl`` against the schema above. Returns ``(errors, warnings, stats)``: errors fail the check, warnings do not.
 
@@ -329,6 +337,10 @@ def check_bank(path, load=None):
         for need in ("hazard", "control"):
             if need not in have:
                 errors.append("%s seed %s: no %s frames" % (pilot, seed, need))
+    for pilot in sorted({p for p, _ in groups}):
+        qa = _visual_qa(base, pilot)
+        if qa != "ok":
+            errors.append("%s: visual_qa is %s in %s/manifest.json; look at the contact sheets and sign off with tools/visual_qa.py (status ok) before scoring" % (pilot, qa or "missing", pilot))
     for pilot, by_size in sizes.items():
         if len(by_size) > 1:
             warnings.append("%s: images of different sizes %s" % (pilot, ", ".join("%dx%d (%d)" % (w, h, c) for (w, h), c in sorted(by_size.items()))))

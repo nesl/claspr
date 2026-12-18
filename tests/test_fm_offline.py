@@ -41,6 +41,12 @@ class FakeBackend:
         return fo.Result("", lp, 40.0, 0.0, 40.0, 100 * len(req.images), 1)
 
 
+def sign(tmp_path, pilot, qa=None):
+    os.makedirs(os.path.join(str(tmp_path), pilot), exist_ok=True)
+    with open(os.path.join(str(tmp_path), pilot, "manifest.json"), "w") as f:
+        json.dump({"visual_qa": {"status": "ok"} if qa is None else qa}, f)
+
+
 def make_bank(tmp_path, pilot="b2", n=6, with_boxes=True, dists=(10.0, 20.0, 30.0, 40.0, 60.0, 30.0)):
     rows = []
     for variant, label, group in (("stop", "BRAKE", "hazard"), ("wave", "GO", "control")):
@@ -53,6 +59,7 @@ def make_bank(tmp_path, pilot="b2", n=6, with_boxes=True, dists=(10.0, 20.0, 30.
     with open(os.path.join(str(tmp_path), "bank.jsonl"), "w") as f:
         for r in rows:
             f.write(json.dumps(r) + "\n")
+    sign(tmp_path, pilot)
     return fo.load_bank(str(tmp_path))
 
 
@@ -327,6 +334,7 @@ def test_check_bank_needs_rgb_images_both_groups_per_seed_and_the_c1_instruction
     assert any("C1 row needs its instruction" in e for e in errors)
     errors = check(tmp_path, lambda rows: [r.update(pilot="c1", label="AHEAD_1", instruction="x") for r in rows])[0]
     assert any("label 'AHEAD_1' has 1 part(s), c1 needs 2" in e for e in errors)
+    sign(tmp_path, "c1")
     errors = check(tmp_path, lambda rows: [r.update(pilot="c1", label="LEFT|HOLD", instruction="x", group="hazard" if i % 2 else "control") for i, r in enumerate(rows)])[0]
     assert errors == []                                                                    # a two-head C1 label with both groups present passes
 
@@ -349,3 +357,16 @@ def test_main_check_bank_exits_non_zero_and_an_eval_refuses_a_broken_bank(tmp_pa
         fo.main(["--bank", str(tmp_path), "--out", os.path.join(str(tmp_path), "o"), "--model", "m=/m"])
     with pytest.raises(SystemExit):
         fo.main(["--bank", str(tmp_path)])                                                  # --out and --model are needed without --check-bank
+
+
+def test_check_bank_refuses_a_pilot_without_an_ok_visual_qa(tmp_path):
+    make_bank(tmp_path)
+    for qa in ({"status": "notes"}, {"status": "fail"}, {}):
+        sign(tmp_path, "b2", qa)
+        errors = fo.check_bank(str(tmp_path))[0]
+        assert any("b2: visual_qa is" in e and "tools/visual_qa.py" in e for e in errors)
+        assert fo.main(["--check-bank", "--bank", str(tmp_path)]) == 1
+    os.remove(os.path.join(str(tmp_path), "b2", "manifest.json"))
+    assert any("visual_qa is missing" in e for e in fo.check_bank(str(tmp_path))[0])
+    sign(tmp_path, "b2")
+    assert fo.check_bank(str(tmp_path))[0] == []

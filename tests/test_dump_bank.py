@@ -156,7 +156,7 @@ def _fake_manifest(root, pilot, variant, label, ks, instruction=None):
         frames.append({"file": name, "level": "L1", "variant": variant, "seed": 1, "k": k, "t_from_onset_s": k * 0.25, "label": label,
                        "keys": {"van": {"box": [1, 2, 30, 40], "distance_m": 20.0}}, "det": None})
     params = {"instruction": instruction} if instruction else {}
-    (pdir / "manifest.json").write_text(json.dumps({"runs": [{"level": "L1", "variant": variant, "seed": 1, "onset_t_rel": 5.0, "params": params}], "frames": frames}))
+    (pdir / "manifest.json").write_text(json.dumps({"visual_qa": {"status": "ok"}, "runs": [{"level": "L1", "variant": variant, "seed": 1, "onset_t_rel": 5.0, "params": params}], "frames": frames}))
 
 
 @pytest.mark.parametrize("pilot, variant, label, instruction", [("c1", "white", "AHEAD_1|HOLD", "follow the white van"), ("c2", "taper", "KEEP_LANE|HOLD", None)])
