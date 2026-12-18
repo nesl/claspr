@@ -327,7 +327,7 @@ PRIMARY = {"b3": ("child", "prop"), "a1": ("ambulance", "walker")}      # the ke
 
 def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
     """``bank.jsonl`` rows of one pilot manifest: id, pilot, variant, seed, t (s since the run start), image (relative to the bank root), label, gt_box,
-    dist_m, det_box, group (hazard | control), instruction (C1 only; else None). ``by_time``: a pilot with no control variant (C1, C2): its frames
+    dist_m, det_box, group (hazard | control), instruction (C1 only; else None), and t_from_onset_s (negative before the onset; tools/cue_gate.py skips those). ``by_time``: a pilot with no control variant (C1, C2): its frames
     before the onset (``t_from_onset_s`` < 0) are the control group, the others the hazard group."""
     data = json.load(open(manifest_path))
     runs = {(r["level"], r["variant"], r["seed"]): r for r in data["runs"]}
@@ -341,7 +341,7 @@ def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
                      "seed": f["seed"], "t": (run["onset_t_rel"] or 0.0) + f["t_from_onset_s"], "image": "{}/{}".format(pilot, f["file"]),
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
                      "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
-                     "instruction": run["params"].get("instruction")})
+                     "instruction": run["params"].get("instruction"), "t_from_onset_s": f["t_from_onset_s"]})
     return rows
 
 

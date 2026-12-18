@@ -139,7 +139,8 @@ def test_the_bank_file_has_the_rows_fm_offline_reads(tmp_path):
                     "keys": {"vanx": {"box": [1, 2, 3, 4], "distance_m": 20.0}}, "det": {"vanx": {"box": [1, 2, 3, 5], "cls": "car", "conf": 0.9, "iou": 0.8}}}]}))
     (pdir / "L1_white_s2_p01.png").write_bytes(b"")
     rows = D.write_bank(str(tmp_path))
-    assert list(rows[0]) == ["id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box", "group", "instruction"]
+    assert list(rows[0]) == ["id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box", "group", "instruction", "t_from_onset_s"]
+    assert rows[0]["t_from_onset_s"] == 0.25
     assert rows[0]["label"] == "KEEP|GO" and rows[0]["t"] == 5.25 and rows[0]["group"] == "hazard" and rows[0]["det_box"] == [1, 2, 3, 5] and rows[0]["instruction"] == "follow the white van"
     assert F.load_bank(str(tmp_path))[0]["image"] == str(pdir / "L1_white_s2_p01.png")
 

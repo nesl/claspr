@@ -1,0 +1,172 @@
+"""Cue gate: an automatic pre-check on the frame bank before a person looks at the contact sheets.
+
+    python tools/cue_gate.py --bank /mnt/ssd/claspr/pilots/bank/bank.jsonl [--root DIR] [--min-height b2=30 --min-contrast 0.08] [--out table.md]
+
+Reads the bank rows (JSON lines; or a pilots/dump_bank.py ``manifest.json``) and, for every HAZARD frame, takes the hazard cue's GT pixel box,
+measures its pixel height and its contrast against the background (the mean luminance difference between the box and a ring around it, 0-1, and
+the mean colour distance, 0-1; the larger counts) and flags the frame when the height is under the pilot's minimum, the contrast is under
+``--min-contrast``, or there is no box (the cue is out of view). Prints a per-pilot table and exits 1 if any hazard frame fails (2 on a bad input).
+CPU only: numpy and OpenCV (or Pillow), no CARLA.
+
+The bank.jsonl row (one per frame): ``id, pilot, variant, seed, t, image`` (relative to ``--root``, default the bank file's folder), ``label, gt_box`` (may be null),
+``dist_m, det_box, group`` (hazard | control), and ``instruction`` for C1. Hazard frames are the rows with ``group == "hazard"``; when a row also has ``onset_t``
+(sim s of its run's onset) or ``t_from_onset_s``, frames before the onset are not checked (the cue has not started: it is far and small by design). The older
+dump_bank manifest rows (``file``, ``keys: {actor: {box, distance_m}}``, hazard variant by name) are read as a fallback. The cue of a fallback row is the pilot's first key
+actor present (CUE_KEYS). The default minimums are for the actor's whole box (an officer
+arm alone is smaller: pass ``--min-height`` for a part box); they are floors, not targets.
+"""
+import argparse
+import json
+import os
+import statistics
+import sys
+
+import numpy as np
+
+HAZARD = {"a1": ("ambulance", "walker", "conflict"), "a2": ("step_out",), "b1": ("step_out",), "b2": ("stop",), "b3": ("prop_child",),
+          "c1": ("white", "grey_left"), "c2": ("taper",)}
+CUE_KEYS = {"a1": ("ambulance", "walker"), "a2": ("walker",), "b1": ("walker",), "b2": ("officer",), "b3": ("child", "prop"), "c1": None, "c2": ("cones",)}
+MIN_HEIGHT_PX = {"a1": 12.0, "a2": 25.0, "b1": 30.0, "b2": 30.0, "b3": 12.0, "c1": 40.0, "c2": 12.0}
+MIN_CONTRAST = 0.08
+RING_PX = 12                      # the background ring around the box: this many pixels wide
+
+
+def load_rows(path):
+    """The bank rows: JSON lines, or the ``frames`` of a dump_bank manifest (with the folder as the default root)."""
+    text = open(path).read()
+    if path.endswith(".json"):
+        data = json.loads(text)
+        rows = data["frames"]
+        for r in rows:
+            r.setdefault("pilot", data.get("pilot"))
+        return rows
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def is_hazard(row):
+    if "group" in row:
+        if row["group"] != "hazard":
+            return False
+    elif row.get("variant") not in HAZARD.get(row.get("pilot"), ()):
+        return False
+    if row.get("onset_t") is not None and row.get("t") is not None:
+        return row["t"] >= row["onset_t"]
+    t = row.get("t_from_onset_s")
+    return t is None or t >= 0
+
+
+def cue_of(row):
+    """``(name, box or None, distance_m or None)`` of the row's hazard cue."""
+    if "gt_box" in row or "dist_m" in row:
+        return row.get("key") or row.get("pilot"), row.get("gt_box"), row.get("dist_m")
+    keys = row.get("keys")
+    if keys:
+        wanted = CUE_KEYS.get(row["pilot"]) or tuple(keys)
+        name = next((k for k in wanted if k in keys), next(iter(keys)))
+        return name, keys[name].get("box"), keys[name].get("distance_m")
+    return row.get("key", "cue"), row.get("gt_box") or row.get("box"), row.get("distance_m")
+
+
+def read_image(path):
+    try:
+        import cv2
+        img = cv2.imread(path)
+        return None if img is None else img[:, :, ::-1]            # RGB
+    except ImportError:
+        from PIL import Image
+        return np.asarray(Image.open(path).convert("RGB"))
+
+
+def contrast(img, box, ring=RING_PX):
+    """``(luminance contrast, colour distance)`` of the box against a ring of ``ring`` px around it, both 0-1 (None, None for an empty box)."""
+    h, w = img.shape[:2]
+    x1, y1, x2, y2 = [int(round(v)) for v in box]
+    x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
+    if x2 - x1 < 1 or y2 - y1 < 1:
+        return None, None
+    inner = img[y1:y2, x1:x2].reshape(-1, 3).astype(float)
+    ox1, oy1, ox2, oy2 = max(0, x1 - ring), max(0, y1 - ring), min(w, x2 + ring), min(h, y2 + ring)
+    mask = np.ones((oy2 - oy1, ox2 - ox1), bool)
+    mask[y1 - oy1:y2 - oy1, x1 - ox1:x2 - ox1] = False
+    outer = img[oy1:oy2, ox1:ox2][mask].astype(float)
+    if len(outer) == 0:
+        return None, None
+    lum = np.array([0.2126, 0.7152, 0.0722])
+    lum_c = abs((inner @ lum).mean() - (outer @ lum).mean()) / 255.0
+    colour = float(np.linalg.norm(inner.mean(axis=0) - outer.mean(axis=0)) / (255.0 * 3 ** 0.5))
+    return lum_c, colour
+
+
+def check(row, root, min_height, min_contrast):
+    """The gate's result for one hazard row: ``{height_px, contrast, distance_m, reasons}`` (``reasons`` empty = pass)."""
+    name, box, dist = cue_of(row)
+    out = {"file": row.get("image") or row.get("file"), "id": row.get("id"), "pilot": row["pilot"], "variant": row.get("variant"), "cue": name, "distance_m": dist, "height_px": None,
+           "contrast": None, "reasons": []}
+    if not box:
+        out["reasons"].append("no box (out of view)")
+        return out
+    out["height_px"] = float(box[3] - box[1])
+    if out["height_px"] < min_height:
+        out["reasons"].append("height %.1f px < %.1f" % (out["height_px"], min_height))
+    img = read_image(os.path.join(root, out["file"])) if out["file"] else None
+    if img is None:
+        out["reasons"].append("image unreadable")
+        return out
+    lum_c, colour = contrast(img, box)
+    out["contrast"] = None if lum_c is None else max(lum_c, colour)
+    if out["contrast"] is None:
+        out["reasons"].append("empty box")
+    elif out["contrast"] < min_contrast:
+        out["reasons"].append("contrast %.3f < %.3f" % (out["contrast"], min_contrast))
+    return out
+
+
+def run(rows, root, min_heights=None, min_contrast=MIN_CONTRAST):
+    heights = dict(MIN_HEIGHT_PX, **(min_heights or {}))
+    return [check(r, root, heights[r["pilot"]], min_contrast) for r in rows if is_hazard(r)]
+
+
+def table(results):
+    lines = ["| pilot | hazard frames | fail | min height px | median height px | min contrast | worst frame |", "|---|---|---|---|---|---|---|"]
+    for pilot in sorted({r["pilot"] for r in results}):
+        rs = [r for r in results if r["pilot"] == pilot]
+        hs = [r["height_px"] for r in rs if r["height_px"] is not None]
+        cs = [r["contrast"] for r in rs if r["contrast"] is not None]
+        bad = [r for r in rs if r["reasons"]]
+        worst = min(bad, key=lambda r: r["height_px"] if r["height_px"] is not None else -1) if bad else None
+        lines.append("| %s | %d | %d | %s | %s | %s | %s |" % (
+            pilot, len(rs), len(bad), "%.1f" % min(hs) if hs else "-", "%.1f" % statistics.median(hs) if hs else "-", "%.3f" % min(cs) if cs else "-",
+            "%s: %s" % (worst["file"], "; ".join(worst["reasons"])) if worst else ""))
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--bank", required=True, help="bank.jsonl (or a dump_bank manifest.json)")
+    ap.add_argument("--root", help="folder the rows' files are relative to (default: the bank file's folder)")
+    ap.add_argument("--min-height", action="append", default=[], metavar="PILOT=PX")
+    ap.add_argument("--min-contrast", type=float, default=MIN_CONTRAST)
+    ap.add_argument("--out", help="also write the table (markdown) and the failing frames (<out>.fail.json) here")
+    a = ap.parse_args(argv)
+    try:
+        rows = load_rows(a.bank)
+        results = run(rows, a.root or os.path.dirname(os.path.abspath(a.bank)), {k: float(v) for k, v in (m.split("=") for m in a.min_height)}, a.min_contrast)
+    except (OSError, ValueError, KeyError) as exc:
+        print("cue_gate: bad input: %r" % (exc,), file=sys.stderr)
+        return 2
+    md = table(results)
+    print(md, end="")
+    failing = [r for r in results if r["reasons"]]
+    if a.out:
+        open(a.out, "w").write(md)
+        json.dump(failing, open(a.out + ".fail.json", "w"), indent=1)
+    if not results:
+        print("cue_gate: no hazard frames in the bank", file=sys.stderr)
+        return 2
+    for r in failing[:20]:
+        print("FAIL %s %s %s: %s" % (r["pilot"], r["variant"], r["file"], "; ".join(r["reasons"])))
+    return 1 if failing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
