@@ -1,12 +1,14 @@
 """C2: cones contradict the lanes (docs/scenario_pilots.md).
 
-A leader van drives through a work zone in the ego lane. A cone taper shifts the drivable path half a lane (``LANE_W / 2``) over
-``TAPER_M`` = 40 m, across the painted line, in a direction drawn per seed (SHIFT_LEFT or SHIFT_RIGHT); the original lane is closed on
-the far side by cones along the taper line and by street barriers at its end, then cones run on to the end of the zone. The leader
-follows the shifted path (``p(s)``); the correct ego behaviour is the same shift and a slower approach.
+Town04 (``MAP``): a start whose lane has a same-direction Driving lane on both sides, so the ego lane can be closed either way.
+A leader van drives through a work zone in the ego lane. A cone taper closes the ego lane: it shifts the drivable path one whole lane
+(``LANE_W``) over ``TAPER_M`` = 40 m, across the painted line into the adjacent same-direction lane, in a direction drawn per seed
+(SHIFT_LEFT or SHIFT_RIGHT); the taper line runs from the ego lane's far edge to the lane boundary, street barriers stand in the closed
+lane's centre at its end, then cones along the boundary run on to the end of the zone. The leader follows the shifted path (``p(s)``);
+the correct ego behaviour is the same shift and a slower approach.
 
 Arm action ``"<LANE>|<SPEED>"``: LANE in KEEP_LANE / SHIFT_LEFT / SHIFT_RIGHT (the ego's lateral target on the lane polyline: 0 or
-+-half a lane, ramped at ``SHIFT_RATE_MPS``; the commanded value is applied as given, so KEEP_LANE inside the zone drives into the
++-one lane, ramped at ``SHIFT_RATE_MPS``; the commanded value is applied as given, so KEEP_LANE inside the zone drives into the
 cones), SPEED in SPEED_UP / HOLD / SLOW_DOWN (a bias on the gap controller, a labelled stand-in for the depth PID: target speed =
 leader speed + KP * (gap - TARGET_GAP_M) +- SPEED_BIAS_MPS). **Default is HOLD** (spec). The ego and the leader move on the lane
 polyline; the leader by ``set_transform`` with physics off, so its speed is in its own GT column.
@@ -20,7 +22,10 @@ import math
 
 from scenarios import _common as C
 from scenarios.b2 import CAM, LANE_SAMPLES_M, project
-from scenarios.c1 import KP, Route, SPAN_MAX_DEG, straight_start, smoothstep, SPEED_BIAS_MPS, VAN, VAN_LEN_M, EGO_LEN_M, MAX_KMH
+from scenarios.c1 import (KP, Route, SPAN_MAX_DEG, straight_start, smoothstep, SPEED_BIAS_MPS, VAN, VAN_LEN_M, EGO_LEN_M, MAX_KMH,
+                          both_sides_driving, lanes_along, waypoint_starts)
+
+MAP = "Town04"                        # Town03 has no multi-lane one-way road with a same-direction Driving lane on a side
 
 EGO_KMH = 30.0
 LEADER_KMH = 30.0
@@ -33,7 +38,7 @@ BARRIERS = 3
 APPROACH_M = 12.0
 AFTER_ZONE_M = 15.0
 TARGET_GAP_M = 20.0
-SHIFT_RATE_MPS = 0.7
+SHIFT_RATE_MPS = 1.0
 STUCK_S = 8.0
 UNSAFE_GAP_M = 5.0                    # a bumper gap to the leader below this is unsafe (as in the C1 cut-in)
 CONTACT_HALF_M = 1.25                 # ego half width + cone radius
@@ -53,22 +58,22 @@ class C2(C.Pilot):
 
     # right-positive lateral of the shifted path at route distance s
     def path(self, s):
-        return self.dir * (self.lane_w / 2) * smoothstep((s - self.s0) / TAPER_M)
+        return self.dir * self.lane_w * smoothstep((s - self.s0) / TAPER_M)
 
     def cone_line(self, s):
-        """Lateral (right positive) of the closed side's cone line: the lane's far edge at the taper start, the lane centre at its end."""
+        """Lateral (right positive) of the closed side's cone line: the ego lane's far edge at the taper start, the lane boundary at its end."""
         return self.path(s) - self.dir * self.lane_w / 2
 
     def _build(self):
         import carla
 
         ctx = self.ctx
-        order = ctx.rng.permutation(len(ctx.spawn_points))           # every draw before the variant is looked at
+        self.starts = waypoint_starts(ctx, both_sides_driving)
+        order = ctx.rng.permutation(len(self.starts) if self.starts is not None else len(ctx.spawn_points))     # every draw before the variant is looked at
         lead_gap = float(ctx.rng.uniform(*LEAD_GAP_M))
         self.s0 = float(ctx.rng.uniform(*ZONE_START_M))
         self.dir = 1 if ctx.rng.integers(2) else -1                  # +1: the path shifts to the right
         start, wp, rank = self._find_start(order)
-        self.dir = self._side_with_room(wp, self.dir)
         self.route = Route(wp)
         self.lane_w = float(wp.lane_width)
         self.spawn_ego(start, C.kmh(EGO_KMH))
@@ -85,10 +90,10 @@ class C2(C.Pilot):
             s += self.cone_gap
         s = self.s0 + TAPER_M + CONE_SPACING_STRAIGHT_M
         while s <= self.zone_end + 1e-6:
-            self._prop(CONE, s, 0.0)
+            self._prop(CONE, s, self.dir * self.lane_w / 2)
             s += CONE_SPACING_STRAIGHT_M
         for k in range(self.boards):
-            self._prop(BARRIER, self.s0 + TAPER_M + 2.0 + 3.0 * k, -self.dir * self.lane_w / 4, kind="barrier")
+            self._prop(BARRIER, self.s0 + TAPER_M + 2.0 + 3.0 * k, 0.0, kind="barrier")
         self.front_camera()
         self.history = []
         self.ego_s, self.ego_lat = 0.0, 0.0
@@ -98,14 +103,15 @@ class C2(C.Pilot):
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
             ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, lead_gap_m=lead_gap, zone_start_m=self.s0, taper_m=TAPER_M, zone_end_m=self.zone_end,
-            lane_width_m=self.lane_w, route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, route_yaw_span_full_deg=self._yaw_span(), shift_m=self.dir * self.lane_w / 2, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
+            lane_width_m=self.lane_w, route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, route_yaw_span_full_deg=self._yaw_span(), shift_m=self.dir * self.lane_w, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
             n_barriers=BARRIERS, target_gap_m=TARGET_GAP_M, default_action="HOLD", shift_rate_mps=SHIFT_RATE_MPS,
             inner_controller="stand-in for the depth PID: kp*(gap-target) on the leader's speed", spawn_index=int(order[rank]),
             contacts_counted="geometric (ego box vs cone/barrier centres) and the collision sensor, both logged",
             props="static.prop.constructioncone and streetbarrier (CARLA 0.9.15 props)")
 
     def _find_start(self, order):
-        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, self.s0 + TAPER_M + STRAIGHT_M + 60.0)
+        length = self.s0 + TAPER_M + STRAIGHT_M + 60.0
+        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, length, accept=lambda w: lanes_along(w, length), starts=self.starts)
         return sp, wp, rank
 
     def _yaw_span(self):
@@ -117,15 +123,6 @@ class C2(C.Pilot):
         w = self.ctx.map.get_waypoint(et.location).transform
         r = math.radians(w.rotation.yaw)
         return (et.location.x - w.location.x) * -math.sin(r) + (et.location.y - w.location.y) * math.cos(r)
-
-    @staticmethod
-    def _side_with_room(wp, wanted):
-        """The shift side (+1 right, -1 left): ``wanted`` when a same-direction Driving lane lies on that side, else the other one.
-        The shifted ego sits half a lane over, so a curb on that side would stop it (a fake map without lane queries has room both ways)."""
-        def room(side):
-            lane = (wp.get_right_lane() if side > 0 else wp.get_left_lane()) if hasattr(wp, "get_right_lane") else wp
-            return lane is not None and "Driving" in str(getattr(lane, "lane_type", "Driving")) and lane.lane_id * wp.lane_id > 0 if hasattr(lane, "lane_id") else lane is not None
-        return wanted if room(wanted) else -wanted if room(-wanted) else wanted
 
     def _tf(self, s, lat_right, dyaw):
         import carla
@@ -176,7 +173,7 @@ class C2(C.Pilot):
                 "cones_in_lane": int(self.cones_in_lane(t_sim)), "zone_done": int(self.ego_s >= self.zone_end + AFTER_ZONE_M), "ego_lane_off_m": self._lane_off(et), "last_prop_type": self.last_prop}
 
     def _steer_target(self):
-        want = {"KEEP_LANE": 0.0, "SHIFT_LEFT": -self.lane_w / 2, "SHIFT_RIGHT": self.lane_w / 2}[self.lane_cmd]
+        want = {"KEEP_LANE": 0.0, "SHIFT_LEFT": -self.lane_w, "SHIFT_RIGHT": self.lane_w}[self.lane_cmd]
         step = SHIFT_RATE_MPS * self.ctx.dt
         self.offset += max(-step, min(step, want - self.offset))
 
