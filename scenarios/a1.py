@@ -25,7 +25,7 @@ import math
 from scenarios import _common as C
 
 CAM_H, CAM_PITCH_DEG, CAM_BACK_M, CAM_SIDE_M = 6.0, 35.0, 14.0, 4.5   # the pole camera: height above the road, pitch down, behind the stop line, right of the lane
-CAM_FOV, CAM_W, CAM_PX_H = 90.0, 1920, 1080                           # fov (deg), image size
+CAM_FOV, CAM_W, CAM_PX_H = 120.0, 1920, 1080                           # fov (deg), image size
 CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV}
 NEAR_M = 0.5                                                           # polygons are cut at this distance in front of the camera
 ARM_BY_WORLD_SIDE = {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
