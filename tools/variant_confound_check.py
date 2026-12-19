@@ -36,6 +36,8 @@ MOVES = {"yaw_rel_deg", "ahead_m", "right_m", "distance_m", "box_h", "box_w"}
 CUE_EXEMPT = {"b2": {"box_h", "box_w"},                     # the arm pose changes the officer's box; the facing (yaw) and the position must still match
               "b1": MOVES, "b3": MOVES, "a2": MOVES,       # the pedestrian / prop moves from the onset
               "a1": MOVES, "c1": set(), "c2": set()}
+STATIC_CAMERA = {"a1"}                             # a fixed pole camera: its world pose must be identical in paired variants at the same k
+CAMERA_TOL = (0.05, 0.5)                           # metres, degrees
 RUN_PARAMS = ("ego_kmh", "onset_ttc_s")            # run params that must match (correct_van and instruction differ by design in C1)
 
 
@@ -126,6 +128,13 @@ def compare_frames(pilot, frames_a, frames_b):
             continue
         present = lambda f: {n for n, k in (f.get("keys") or {}).items() if k.get("n", 1)}          # a group with no member (no cones in the control) is absent
         names = sorted(present(fa) & present(fb))
+        ca, cb = ((f.get("pose") or {}).get("camera") for f in (fa, fb))
+        if pilot in STATIC_CAMERA and ca and cb:
+            n += 1
+            for i in range(6):
+                d = abs(ca[i] - cb[i]) if i < 3 else abs((ca[i] - cb[i] + 180.0) % 360.0 - 180.0)
+                if d > CAMERA_TOL[i >= 3]:
+                    flags.append((fa["k"], "camera", "pose[%d]" % i, ca[i], cb[i], CAMERA_TOL[i >= 3]))
         for name in names:
             a, b = frame_features(fa, name), frame_features(fb, name)
             n += 1

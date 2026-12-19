@@ -244,3 +244,16 @@ def test_a_group_with_no_member_in_one_variant_is_not_compared():
     fb = {"k": -1, "keys": key(0), "ego_speed": 8.0}
     flags, _, compared = vcc.compare_frames("c2", [fa], [fb])
     assert flags == [] and compared == 0
+
+
+def test_a1_pairs_compare_the_ego_and_the_camera_pose():
+    def cam_frames(data, variant, x):
+        for f in data["frames"]:
+            f["pose"] = {"camera": [x if f["variant"] == variant else 1.0, 2.0, 6.0, -30.0, 90.0, 0.0]}
+    data = manifest("a1", ("ambulance", "control"), actor="ego")
+    cam_frames(data, "none", 1.0)
+    findings, _, compared = vcc.check(data, "a1")
+    assert findings == [] and compared == 2 * 7                                  # the ego key and the camera pose, 7 frames
+    cam_frames(data, "control", 1.5)
+    findings, _, _ = vcc.check(data, "a1")
+    assert {f["actor"] for f in findings} == {"camera"} and len(findings) == 7
