@@ -95,6 +95,7 @@ def test_a_b2_run_dumps_rgb_frames_with_labels_boxes_and_a_manifest(carla, tmp_p
     assert all(os.path.exists(tmp_path / f["file"]) for f in frames) and all(f["file"].startswith("L2_stop_s1_") for f in frames)
     assert {f["label"] for f in frames if f["k"] < 0} == {"GO"} and {f["label"] for f in frames if f["k"] > 0} == {"BRAKE"}
     assert all("officer" in f["keys"] and f["keys"]["officer"]["distance_m"] is not None for f in frames)
+    assert all(len(f["pose"]["ego"]) == 6 and len(f["pose"]["camera"]) == 6 and f["pose"]["fov"] > 0 and f["pose"]["width"] > 0 for f in frames)
     path = str(tmp_path / "manifest.json")
     D.merge_manifest(path, "b2", entry, frames)
     data = D.merge_manifest(path, "b2", entry, frames)                     # merging the same run again replaces it

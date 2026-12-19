@@ -467,7 +467,8 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 ids = seg_ids(seg_frames, getattr(image, "frame", frame_id))
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(labeller(row["t_sim"])), "ego_speed": row["ego_speed"],
                           "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV), "ids": ids,
-                          "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"])}
+                          "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"]),
+                          "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV)}
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
                 end_t = onset_t + after
@@ -503,7 +504,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": k * EVERY_S, "capture_offset_s": offset,
-                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "lanes_px": record["lanes_px"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
+                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "lanes_px": record["lanes_px"], "pose": record["pose"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
                             "render_version": sheet, **flat_fields(record["keys"])})
         if bev_rgb is not None:
             entry["bev"] = "{}_{}_s{}_bev.png".format(level, variant, seed)
@@ -520,6 +521,12 @@ def seg_ids(seg_frames, frame, timeout=2.0):
             return None
         if image.frame >= frame:
             return instance_ids(image.raw_data, image.width, image.height) if image.frame == frame else None
+
+
+def frame_pose(ego, cam_t, width, height, fov):
+    """World poses ``[x, y, z, pitch, yaw, roll]`` of the ego and of the camera at the capture, and the camera intrinsics: enough to recompute any ground geometry offline."""
+    six = lambda t: [t.location.x, t.location.y, t.location.z, t.rotation.pitch, t.rotation.yaw, t.rotation.roll]
+    return {"ego": six(ego.get_transform()), "camera": six(cam_t), "width": width, "height": height, "fov": fov}
 
 
 def lanes_px(built, t):
