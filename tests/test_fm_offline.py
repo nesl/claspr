@@ -670,6 +670,18 @@ def test_load_bank_skips_excluded_confound_rows(tmp_path):
     assert len(fo.load_bank(str(tmp_path))) == len(rows) - 1
 
 
+def test_load_bank_skips_excluded_geometry_rows_and_counts_them(tmp_path, capsys):
+    make_bank(tmp_path)
+    path = os.path.join(str(tmp_path), "bank.jsonl")
+    rows = [json.loads(l) for l in open(path)]
+    rows[0]["excluded_geometry"] = 1
+    rows[1]["excluded_confound"] = 1
+    with open(path, "w") as f:
+        f.writelines(json.dumps(r) + "\n" for r in rows)
+    assert len(fo.load_bank(str(tmp_path))) == len(rows) - 2
+    assert "dropped 2 rows" in capsys.readouterr().err
+
+
 def test_reorder_relabels_inline_options_of_the_c2_speed_head():
     text, labels = fm_loop.prompt_texts("C2", None)["speed"]
     for order, line in (([1, 2, 0], "A = slow down, B = stop, C = keep current speed."), ([0, 1, 2], "A = keep current speed, B = slow down, C = stop.")):

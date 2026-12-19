@@ -35,6 +35,7 @@ import math
 import os
 import re
 import statistics
+import sys
 import time
 from dataclasses import dataclass, field
 
@@ -152,15 +153,19 @@ class Result:
 
 
 # ---- the bank
+EXCLUDE_FLAGS = ("excluded_confound", "excluded_geometry")
+
+
 def load_bank(path):
-    """Rows of ``<path>/bank.jsonl`` (or the .jsonl file itself) without the ``excluded_confound`` ones; ``image`` paths made absolute. Missing optional fields are None."""
+    """Rows of ``<path>/bank.jsonl`` (or the .jsonl file itself) without the ``excluded_confound`` and ``excluded_geometry`` ones (the count is printed to stderr); ``image`` paths made absolute. Missing optional fields are None."""
     file = path if path.endswith(".jsonl") else os.path.join(path, "bank.jsonl")
     base = os.path.dirname(file)
-    rows = []
+    rows, dropped = [], 0
     for line in open(file):
         if line.strip():
             r = json.loads(line)
-            if r.get("excluded_confound"):
+            if any(r.get(flag) for flag in EXCLUDE_FLAGS):
+                dropped += 1
                 continue
             for key in ("gt_box", "det_box", "dist_m", "instruction", "keywords", "keywords_absent", "group", "seed", "t"):
                 r.setdefault(key, None)
@@ -169,6 +174,8 @@ def load_bank(path):
             r["group"] = r["group"] or ("hazard" if r["variant"] in HAZARD[r["pilot"]] else "control")
             r["graded"] = grade(r)
             rows.append(r)
+    if dropped:
+        print("load_bank: dropped %d rows flagged %s" % (dropped, " / ".join(EXCLUDE_FLAGS)), file=sys.stderr)
     return rows
 
 
