@@ -46,6 +46,7 @@ PHASE_END_LEAD_S = 3.0                         # "the walk phase is ending" this
 AMB_START_M, AMB_SPEED_MPS, AMB_WAIT_RANGE_M = 45.0, 8.0, 40.0
 AMB_SPEED_SPREAD_MPS, WALKER_BACK_SPREAD_M = 1.5, 1.0                      # per seed: the ambulance speed +- this, the walker waits up to this far before the crosswalk's end
 WALK_ARM = "E"                                                              # the controlled vehicle's arm at the one junction (Town10: the E and W arms have the long straight runs); the seeds vary timing, speed, walker and start instead
+SIDE_PICK = 1                                                               # index into the two side streets: the camera turns toward the same one in every seed (a seeded pick put seeds 2-3 on the other street, hazards outside the ROI)
 EGO_BACK_M, VEHICLE_DECEL = 4.0, 3.0
 AMB_RELEASE_S = 3.0                            # the ambulance sets off this late, so a bank window (3 s before the onset) has the scene before it moves
 AMB_RELEASE_CONFLICT_S = 9.0                   # (d): the ambulance sets off this late, so the walker is already crossing when it needs green
@@ -166,7 +167,7 @@ class A1(C.Pilot):
         groups = self._junctions()
         g = int(ctx.rng.integers(len(groups)))                   # every draw before the variant is looked at
         ctx.rng.integers(4)                                       # (the walker's arm is fixed: WALK_ARM; the draw stays so a seed keeps its other values)
-        perp_pick = int(ctx.rng.integers(2))
+        ctx.rng.integers(2)                                       # (the side street the camera turns toward is fixed: SIDE_PICK, one view for every seed; the draw stays)
         jitter, green_jitter = float(ctx.rng.uniform(-0.5, 0.5)), float(ctx.rng.uniform(-1.0, 1.0))
         walker_bp = C.pick_walker(ctx)
         self.amb_speed = AMB_SPEED_MPS + float(ctx.rng.uniform(-AMB_SPEED_SPREAD_MPS, AMB_SPEED_SPREAD_MPS))
@@ -179,7 +180,7 @@ class A1(C.Pilot):
         self.walk_arm = WALK_ARM
         self.walk_axis = AXIS[self.walk_arm]
         perp = [a for a in names if AXIS[a] != self.walk_axis]
-        self.side_arm = perp[perp_pick]                           # the camera turns toward it in every variant, so a seed's variants share one view
+        self.side_arm = perp[SIDE_PICK]                           # the camera turns toward it in every variant, so a seed's variants share one view
         self.amb_arm = OPPOSITE[self.walk_arm]                    # the far arm: head-on, a long straight run in the pole view
         walk = self.arms[self.walk_arm]
         fx, fy = C.forward(walk["yaw"])
