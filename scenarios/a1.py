@@ -30,6 +30,7 @@ from scenarios import _common as C
 CAM_H, CAM_PITCH_DEG, CAM_BACK_M, CAM_SIDE_M = 6.0, 30.0, 10.0, 3.0   # the pole camera: height above the road, pitch down, behind the stop line, right of the lane
 CAM_TURN_DEG = 20.0                                                     # it also turns this far toward the side street whose ambulance it must see
 CAM_FOV, CAM_W, CAM_PX_H = 90.0, 1920, 1080                            # fov (deg), image size
+ROI_XYXY = (600, 0, 1560, 540)                                           # ROI-A1: THE model input for every arm, a native 960x540 crop of the pole frame (the junction, crosswalk and far arm); no downscale
 CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV}
 FRAME_GT = ("phase", "light_N", "light_E", "light_S", "light_W", "walker_x", "walker_y", "walker_cross_s", "walker_in_crosswalk", "dist_amb_line")   # kept per bank frame
 BEV_W, BEV_H, BEV_UP_M, BEV_TICK_S = 1280, 720, 70.0, 0.5            # the review top-down view: image size, height over the junction centre, seconds between frames
@@ -43,6 +44,8 @@ WALK_SPEED_MPS, ARM_WIDTH_M, CROSSWALK_INSET_M = 0.5, 7.0, 2.5            # the 
 CROSSWALK_MAX_AHEAD_M, CROSSWALK_MAX_LATERAL_M = 30.0, 8.0                 # a painted crosswalk counts as the arm's when its centre is this near the stop point
 PHASE_END_LEAD_S = 3.0                         # "the walk phase is ending" this long before the walker's arm turns green
 AMB_START_M, AMB_SPEED_MPS, AMB_WAIT_RANGE_M = 45.0, 8.0, 40.0
+AMB_SPEED_SPREAD_MPS, WALKER_BACK_SPREAD_M = 1.5, 1.0                      # per seed: the ambulance speed +- this, the walker waits up to this far before the crosswalk's end
+WALK_ARM = "E"                                                              # the controlled vehicle's arm at the one junction (Town10: the E and W arms have the long straight runs); the seeds vary timing, speed, walker and start instead
 EGO_BACK_M, VEHICLE_DECEL = 4.0, 3.0
 AMB_RELEASE_CONFLICT_S = 9.0                   # (d): the ambulance sets off this late, so the walker is already crossing when it needs green
 STRIP_LEN_M, STRIP_HALF_M = 30.0, 4.0
@@ -161,15 +164,18 @@ class A1(C.Pilot):
         ctx, world = self.ctx, self.world
         groups = self._junctions()
         g = int(ctx.rng.integers(len(groups)))                   # every draw before the variant is looked at
-        walk_pick, perp_pick = int(ctx.rng.integers(4)), int(ctx.rng.integers(2))
+        ctx.rng.integers(4)                                       # (the walker's arm is fixed: WALK_ARM; the draw stays so a seed keeps its other values)
+        perp_pick = int(ctx.rng.integers(2))
         jitter, green_jitter = float(ctx.rng.uniform(-0.5, 0.5)), float(ctx.rng.uniform(-1.0, 1.0))
         walker_bp = C.pick_walker(ctx)
+        self.amb_speed = AMB_SPEED_MPS + float(ctx.rng.uniform(-AMB_SPEED_SPREAD_MPS, AMB_SPEED_SPREAD_MPS))
+        walker_back = float(ctx.rng.uniform(0.0, WALKER_BACK_SPREAD_M))
         self.arms = groups[g]
         for arm in self.arms.values():
             for light in arm["lights"]:
                 light.freeze(True)
         names = ("N", "E", "S", "W")
-        self.walk_arm = names[walk_pick]
+        self.walk_arm = WALK_ARM
         self.walk_axis = AXIS[self.walk_arm]
         perp = [a for a in names if AXIS[a] != self.walk_axis]
         self.side_arm = perp[perp_pick]                           # the camera turns toward it in every variant, so a seed's variants share one view
@@ -205,7 +211,7 @@ class A1(C.Pilot):
             self.amb_release = AMB_RELEASE_CONFLICT_S if self.variant == "conflict" else 0.0
             self.amb_heading = (afx, afy)
             if self.amb_release == 0.0:
-                amb.set_target_velocity(carla.Vector3D(afx * AMB_SPEED_MPS, afy * AMB_SPEED_MPS, 0.0))
+                amb.set_target_velocity(carla.Vector3D(afx * self.amb_speed, afy * self.amb_speed, 0.0))
             amb.set_light_state(carla.VehicleLightState(carla.VehicleLightState.Special1))
         self.walker_start = self.walker_end = None
         self.amb_started = self.amb_release == 0.0 if self.has_amb else True
@@ -214,10 +220,10 @@ class A1(C.Pilot):
             half = self.cw_half + 0.5
             sx, sy = walk["stop"][0] + fx * self.cw_ahead + rx * self.cw_lat, walk["stop"][1] + fy * self.cw_ahead + ry * self.cw_lat
             self.right = (rx, ry)
-            self.walker_start = (sx - rx * half, sy - ry * half, walk["stop"][2] + 0.1)
+            self.walker_start = (sx - rx * (half + walker_back), sy - ry * (half + walker_back), walk["stop"][2] + 0.1)
             self.walker_end = (sx + rx * half, sy + ry * half, walk["stop"][2] + 0.1)
             t_end = self.sig.time_to_green(self.walk_axis, 0.0)
-            self.walker_t0 = max(0.5, t_end - 0.6 * (2 * self.cw_half + 1.0) / WALK_SPEED_MPS + jitter)   # 60% across when the arm turns green
+            self.walker_t0 = max(0.5, t_end - (0.6 * (2 * self.cw_half + 1.0) + walker_back) / WALK_SPEED_MPS + jitter)   # 60% across when the arm turns green
             self.spawn(walker_bp, carla.Transform(carla.Location(*self.walker_start), carla.Rotation(yaw=math.degrees(math.atan2(ry, rx)))),
                        name="walker")
         self.front_camera()
@@ -236,7 +242,7 @@ class A1(C.Pilot):
             side_to_approach=self.side_to_approach, axes={"NS": ["N", "S"], "EW": ["E", "W"]},
             arms={n: {"stop": list(a["stop"]), "yaw": a["yaw"]} for n, a in self.arms.items()}, junction_center=list(self.center),
             crosswalk={"ahead_of_stop_m": self.cw_ahead, "lateral_m": self.cw_lat, "length_m": 2 * self.cw_half, "painted": self.cw_painted},
-            pole_camera=list(self.cam), pole_fov=CAM_FOV, pole_camera_spec={"height_m": CAM_H, "pitch_deg": CAM_PITCH_DEG, "yaw_deg": self.cam_yaw, "turn_deg": CAM_TURN_DEG, "behind_stop_line_m": CAM_BACK_M,
+            pole_camera=list(self.cam), pole_fov=CAM_FOV, roi_xyxy=list(ROI_XYXY), ambulance_speed_mps=self.amb_speed if self.has_amb else None, pole_camera_spec={"height_m": CAM_H, "pitch_deg": CAM_PITCH_DEG, "yaw_deg": self.cam_yaw, "turn_deg": CAM_TURN_DEG, "behind_stop_line_m": CAM_BACK_M,
                               "right_of_lane_m": CAM_SIDE_M, "fov_deg": CAM_FOV, "width": CAM_W, "height": CAM_PX_H},
             walk_arm=self.walk_arm, ambulance_arm=self.amb_arm if self.has_amb else None,
             initial_axis=axis, initial_green_left_s=left + green_jitter, walker_start_s=getattr(self, "walker_t0", None),
@@ -352,7 +358,7 @@ class A1(C.Pilot):
             amb = self.actors["ambulance"]
             if not self.amb_started and t >= self.amb_release:
                 afx, afy = self.amb_heading
-                amb.set_target_velocity(carla.Vector3D(afx * AMB_SPEED_MPS, afy * AMB_SPEED_MPS, 0.0))
+                amb.set_target_velocity(carla.Vector3D(afx * self.amb_speed, afy * self.amb_speed, 0.0))
                 self.amb_started = True
             amb_d = self._stop_dist(amb, self.amb_arm)
             amb_waiting = self.sig.light(self.amb_arm) != "green" and -0.5 < amb_d <= AMB_WAIT_RANGE_M
@@ -386,7 +392,7 @@ class A1(C.Pilot):
         self._obey(self.ego, self.walk_arm, 8.0)
         if self.has_amb:
             if self.amb_started:
-                self._obey(self.actors["ambulance"], self.amb_arm, AMB_SPEED_MPS, straight=True)
+                self._obey(self.actors["ambulance"], self.amb_arm, self.amb_speed, straight=True)
             else:      # not yet set off (conflict): held still
                 import carla
                 self.actors["ambulance"].apply_control(carla.VehicleControl(throttle=0.0, brake=1.0))

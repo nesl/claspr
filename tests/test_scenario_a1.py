@@ -242,3 +242,14 @@ def test_the_ambulance_takes_the_straight_branch_at_a_fork(carla):
     ctx.map.get_waypoint = lambda loc: type("W", (), {"next": staticmethod(fork)})()
     amb.set_transform(fc.Transform(fc.Location(0.0, 0.0, 0.0), fc.Rotation(yaw=0.0)))
     assert abs(pilot._steer(amb, straight=True)) < 1e-6 and pilot._steer(amb) > 0.1                # straight: on the lane ahead; default: onto the first branch
+
+
+def test_roi_a1_is_the_one_model_input_the_live_arm_and_the_offline_rows_crop(carla):
+    import numpy as np
+    from PIL import Image
+    from pilots import fm_offline, run as pilot_run
+    assert a1.ROI_XYXY == (600, 0, 1560, 540) and run("walker", ticks=1)[1]["params"]["roi_xyxy"] == [600, 0, 1560, 540]
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    assert pilot_run.roi_view(a1, "pole", frame).shape == (540, 960, 3) and pilot_run.roi_view(a1, "front", frame).shape == frame.shape
+    row, load = fm_offline.in_roi({"roi_xyxy": [600, 0, 1560, 540], "gt_box": [700, 100, 760, 200], "det_box": None}, lambda path: Image.new("RGB", (1920, 1080)))
+    assert row["gt_box"] == [100, 100, 160, 200] and row["det_box"] is None and load("x").size == (960, 540)

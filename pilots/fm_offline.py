@@ -257,8 +257,19 @@ def history(row, rows_by_key, k=F4_K, dt=F4_DT_S, tol=F4_TOL_S):
     return out
 
 
+def in_roi(row, load):
+    """A row with a ``roi_xyxy`` (A1's ROI-A1) is a crop of its image: the loader crops, and the boxes move to the crop's pixels."""
+    roi = row.get("roi_xyxy")
+    if not roi:
+        return row, load
+    x0, y0, x1, y1 = (int(v) for v in roi)
+    shift = lambda b: [b[0] - x0, b[1] - y0, b[2] - x0, b[3] - y0] if b else b
+    return dict(row, gt_box=shift(row["gt_box"]), det_box=shift(row["det_box"])), lambda path: load(path).crop((x0, y0, x1, y1))
+
+
 def frames_for(row, framing, rows_by_key, load=open_image):
     """``(images, why_not)``: the images of this framing for a frame, or None and the reason it cannot be built."""
+    row, load = in_roi(row, load)
     if framing == "F1":
         return [load(row["image"])], None
     if framing == "F2":

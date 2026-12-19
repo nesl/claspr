@@ -95,6 +95,15 @@ def make_arm(name, host="127.0.0.1", port=5600):
     return ArmProxy(name, host, port)
 
 
+def roi_view(module, cam, bgr):
+    """What the arm is shown: the scenario's fixed model-input crop of the pole frame (A1's ROI-A1, native pixels), else the whole frame."""
+    roi = getattr(module, "ROI_XYXY", None)
+    if roi is None or cam != "pole":
+        return bgr
+    x0, y0, x1, y1 = roi
+    return bgr[y0:y1, x0:x1].copy()
+
+
 def to_bgr(image):
     """A carla.Image (BGRA bytes) as a BGR uint8 array."""
     return np.frombuffer(image.raw_data, np.uint8).reshape(image.height, image.width, 4)[:, :, :3].copy()
@@ -203,7 +212,7 @@ def run_one(ctx, module, arm, arm_name, variant, seed, directory, pace="fast", s
             while not frames.empty():
                 cam, image = frames.get_nowait()
                 last_capture = image.timestamp
-                arm.on_frame(cam, image.timestamp, to_bgr(image))
+                arm.on_frame(cam, image.timestamp, roi_view(module, cam, to_bgr(image)))
                 if save_frames:
                     _save(directory, cam, tick, to_bgr(image))
             if out is not None and last_capture is not None:

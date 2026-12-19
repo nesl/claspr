@@ -576,7 +576,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
              "outcome": outcome, "world": "sync", "ego_policy": ORACLE_POLICY if policy == "oracle" else EGO_POLICY, "camera": camera_name, "moving_camera": camera_name == "front", "channel_order": "RGB",
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
-             "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction", "notes") if k in built["params"]}}
+             "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction", "notes", "roi_xyxy") if k in built["params"]}}
     if pilot in EARLY:
         entry["notes"] = "C1: target_occluded / occluder come from a line-of-sight ray test (camera to target centre against every other actor's footprint); <name>_visible and <name>_visible_frac are the segmentation pixels and, with the seg camera on the front mount, agree with it on 96% of the frames (the rest are partial occlusions, visible_frac 0.3-0.5 where the centre ray is blocked); target_bg_dE is the CIE76 distance of the target's mean Lab from its surrounding ring"
     entry["provenance"] = provenance(entry["options"], sheet)
@@ -781,7 +781,7 @@ def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
                      "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
                      "instruction": run["params"].get("instruction"), "t_from_onset_s": f["t_from_onset_s"], "render_version": run.get("provenance", {}).get("sheet"),
-                     "objects": objects_of(f["keys"]), "ego_yaw_deg": ((f.get("pose") or {}).get("ego") or [None] * 5)[4], **flat_fields(f["keys"]), **{k: v for k, v in f.items() if k in ("early", "shared_by_variants", "target_bg_dE", "target_occluded", "occluder", "occlusion_method") or k.startswith(("label_", "region_text_", "instruction_"))}})
+                     "objects": objects_of(f["keys"]), **({"roi_xyxy": run["params"]["roi_xyxy"]} if run["params"].get("roi_xyxy") else {}), "ego_yaw_deg": ((f.get("pose") or {}).get("ego") or [None] * 5)[4], **flat_fields(f["keys"]), **{k: v for k, v in f.items() if k in ("early", "shared_by_variants", "target_bg_dE", "target_occluded", "occluder", "occlusion_method") or k.startswith(("label_", "region_text_", "instruction_"))}})
     return rows
 
 
