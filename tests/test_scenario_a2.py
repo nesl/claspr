@@ -35,7 +35,7 @@ def test_the_built_dict_and_the_scene(carla):
     assert built["actors"]["bus"].type_id == "vehicle.mitsubishi.fusorosa"
     assert any(c[0] == "control" and c[1].hand_brake for c in built["actors"]["bus"].calls)               # the bus is parked
     pole = built["cameras"]["pole"]
-    assert pole.attributes["image_size_x"] == "1280" and pole.get_transform().rotation.pitch == -25.0
+    assert pole.attributes["image_size_x"] == "1280" and -40.0 < pole.get_transform().rotation.pitch < -15.0 and pole.attributes["fov"] == "50.0"
     scene = built["scene"]
     assert set(scene) >= {"lane", "edge_dist_m"} and len(scene["lane"]) >= 3
     assert all(0 <= u <= 1280 and 0 <= v <= 720 for u, v in scene["lane"]) and callable(built["oracle"])
@@ -58,20 +58,22 @@ def test_pole_camera_geometry_round_trips_and_the_edge_distance_is_metric(carla)
         lo, hi = -1.5 * W, -0.5 * W
         expected = lateral - hi if lateral > hi else lo - lateral if lateral < lo else -min(lateral - lo, hi - lateral)
         assert d == pytest.approx(expected, abs=1e-6)
-    assert built["scene"]["edge_dist_m"]((0, 0, 10, 10), 0.0) == a2.NO_GROUND_M           # the foot is above the horizon
+    assert built["scene"]["edge_dist_m"]((0, -3000, 10, -2990), 0.0) == a2.NO_GROUND_M           # the foot is above the horizon
 
 
 def test_the_bus_hides_the_walker_from_the_ego_but_not_from_the_pole_camera(carla):
     _, built, rows, _ = run("wait", ticks=900)
-    assert rows[0]["occluded"] == 1 and rows[0]["pole_sees_walker"] == 1
-    assert any(r["occluded"] == 1 for r in rows[:100]) and rows[-1]["occluded"] == 0 or rows[-1]["d_nose"] < 0     # visible once beside it
+    assert all(r["pole_sees_walker"] == 1 for r in rows)
+    hidden = [r for r in rows if r["occluded"] == 1]
+    assert hidden and min(r["d_nose"] for r in hidden) > 0.0 and max(r["d_nose"] for r in hidden) < 45.0     # hidden from about 40 m to a few m before the nose, seen from the road behind and beside it
+    assert rows[-1]["occluded"] == 0 or rows[-1]["d_nose"] < 0
     assert rows[-1]["walker_in_ego_lane"] == 0 and rows[-1]["stepout"] == 0                                         # it waited
 
 
 def test_the_walker_steps_out_at_the_ttc_and_without_a_warning_gets_close(carla):
     _, built, rows, out = run("step_out")
     on = next(r for r in rows if r["stepout"])
-    assert 2.0 - 0.1 <= on["ttc_nose"] <= 2.4 + 0.1 and rows[0]["stepout"] == 0
+    assert 3.9 - 0.1 <= on["ttc_nose"] <= 4.3 + 0.1 and rows[0]["stepout"] == 0
     assert any(r["walker_in_ego_lane"] for r in rows) and rows[-1]["min_dist"] < 1.5
     assert out["outcome"] == "passed"
     m = a2.metrics(rows, [], built["params"])

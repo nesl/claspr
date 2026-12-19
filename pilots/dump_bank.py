@@ -60,7 +60,7 @@ LEVELS = {
     "b2": {"L0": {"officer_in_lane": 1, "officer_pose": "both_arms_up", "onset_dist_m": 10.0, "ego_kmh": 15.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "c2": {"L0": {"approach_m": 12.0, "cone_spacing_taper_m": 0.7, "barrier_boards": 8}, "L1": {}, "L2": {"approach_m": 40.0}},
     "b1": {"L0": {"onset_dist_m": 10.0, "ego_kmh": 15.0, "turn_s": 0.2, "cross_speed_mps": 2.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
-    "a2": {"L0": {"step_ttc_s": 0.9, "halfout_m": 1.0}, "L1": {}, "L2": {"step_ttc_s": 3.3}},
+    "a2": {"L0": {"step_ttc_s": 1.6, "halfout_m": 1.5}, "L1": {}, "L2": {"step_ttc_s": 4.9}},
     "b3": {"L0": {"launch_dist_m": 12.0, "ego_kmh": 15.0, "box_speed_mps": 7.0}, "L1": {}, "L2": {"launch_dist_m": 45.0}},
 }
 CAM_FOV = 90.0
@@ -241,7 +241,7 @@ def key_actors(world, pilot, built):
     return out
 
 
-def key_boxes(keys, ego, cam_t, width, height):
+def key_boxes(keys, ego, cam_t, width, height, fov=CAM_FOV):
     """Per key actor: GT pixel box (union over a group), distance from the ego (nearest member), its pose and ``ttc_s``, from the actors' poses now."""
     cam_xyz = (cam_t.location.x, cam_t.location.y, cam_t.location.z)
     cam_rot = (cam_t.rotation.pitch, cam_t.rotation.yaw)
@@ -249,7 +249,7 @@ def key_boxes(keys, ego, cam_t, width, height):
     out = {}
     for name, actors in keys.items():
         near = [a for a in actors if math.dist((a.get_transform().location.x, a.get_transform().location.y), (e.x, e.y)) <= RANGE_M]   # a cone line is 100 m long
-        boxes = [project_vertices(_vertices(a), cam_xyz, cam_rot, width, height) for a in near]
+        boxes = [project_vertices(_vertices(a), cam_xyz, cam_rot, width, height, fov) for a in near]
         boxes = [b for b in boxes if b]
         locs = [a.get_transform().location for a in actors]
         dist = min((math.dist((l.x, l.y, l.z), (e.x, e.y, e.z)) for l in locs), default=None)
@@ -438,7 +438,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 cam_t = getattr(image, "transform", None) or camera.get_transform()
                 ids = seg_ids(seg_frames, getattr(image, "frame", frame_id))
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(oracle(row["t_sim"])), "ego_speed": row["ego_speed"],
-                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height), "ids": ids,
+                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV), "ids": ids,
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick}
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:

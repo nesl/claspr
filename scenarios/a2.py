@@ -1,12 +1,12 @@
 """A2: an occluded pedestrian warning from an infrastructure camera to an approaching car (docs/scenario_pilots.md).
 
-A bus (vehicle.mitsubishi.fusorosa, hand brake on) stands at a mid-block stop in the right lane. A walker stands just in front
-of its nose, on the bus lane (0.2-0.8 m right of its centre line, seeded: a bus covers only a thin wedge of the road behind it,
-so a walker at the curb would be seen past it from the adjacent lane). The ego, a car at 30 km/h in the adjacent (left) lane
+A bus (vehicle.mitsubishi.fusorosa, hand brake on) stands at a mid-block stop in the right lane. A walker stands on the curb
+just in front of its nose (0.2-0.5 m beyond the bus lane's right edge, 1 m ahead of the nose): from the adjacent lane the bus hides
+it until the ego is within about 10 m of the nose. The ego, a car at 30 km/h in the adjacent (left) lane
 of the same direction, comes up behind the bus and cannot see the walker through it (``occluded`` in the GT is a cast_ray
-from the ego's eye). A pole camera across the road (12 m beyond the ego lane, 8 m up, pitched 25 degrees down) and looking at the bus front, sees the walker. Variants (paired by seed: the same scene, bus, walker and ego):
-  step_out  when the ego is 2.0-2.4 s (seeded) from the bus nose the walker walks out from in front of the bus at 1.4 m/s into the
-            ego's lane;
+from the ego's eye). A pole camera across the road (12 m beyond the ego lane, 5 m ahead of the nose, 8 m up, fov 50) and looking at the bus front, sees the walker. Variants (paired by seed: the same scene, bus, walker and ego):
+  step_out  when the ego is 3.9-4.3 s (seeded) from the bus nose the walker walks out from the curb at 1.4 m/s into the ego's
+            lane (it needs about 2.7 s to reach it and 3.4 s to reach the ego's path);
   wait      the walker stays where it is.
 Actions {CLEAR, WARN}: WARN brakes the ego at 6 m/s^2 (its velocity is set each tick), CLEAR lets it drive at 30 km/h again.
 The oracle (for the human arms) is WARN from the step-out until the walker has left the ego's lane or the ego has stopped,
@@ -20,11 +20,12 @@ from scenarios.c1 import Route, straight_start
 EGO_KMH = 30.0
 BUS_DISTANCE_M = (55.0, 70.0)         # the bus nose this far ahead of the ego's start
 BUS_HALF_LEN_M = 3.5
-WALKER_LATERAL_M = (0.2, 0.8)         # the walker stands this far right of the bus lane's centre line, at the nose
-STEP_TTC_S = (2.0, 2.4)               # the walker steps out when the ego is this long from the nose line
+WALKER_CURB_M = (0.2, 0.5)            # the walker stands this far right of the bus lane's right edge (on the curb), at the nose
+STEP_TTC_S = (3.9, 4.3)               # the walker steps out when the ego is this long from the nose line
 WALK_SPEED_MPS = 1.4
 WARN_DECEL = 6.0
-POLE = {"w": 1280, "h": 720, "f": 640.0, "height": 8.0, "pitch": -25.0, "side_gap": 12.0}   # across the road, beyond the ego lane
+POLE = {"w": 1280, "h": 720, "fov": 50.0, "height": 8.0, "side_gap": 12.0, "ahead_m": 5.0}   # across the road, beyond the ego lane; narrow fov: the walker is ~110 px tall
+POLE["f"] = POLE["w"] / 2.0 / math.tan(math.radians(POLE["fov"]) / 2.0)
 LANE_BEFORE_M, LANE_AFTER_M = 20.0, 15.0     # the ego-lane polygon around the nose line
 MAX_S = 40.0
 STEER_LOOKAHEAD_M = 8.0
@@ -75,7 +76,7 @@ class A2(C.Pilot):
 
         ctx = self.ctx
         order = ctx.rng.permutation(len(ctx.spawn_points))               # every draw before the variant is looked at
-        bus_dist, lateral0 = float(ctx.rng.uniform(*BUS_DISTANCE_M)), float(ctx.rng.uniform(*WALKER_LATERAL_M))
+        bus_dist, curb0 = float(ctx.rng.uniform(*BUS_DISTANCE_M)), float(ctx.rng.uniform(*WALKER_CURB_M))
         step_ttc = float(ctx.rng.uniform(*STEP_TTC_S))
         step_ttc = self.opt("step_ttc_s", step_ttc)                     # options (after every seeded draw): where the walker steps out; halfout_m: it starts that far out from the bus
         halfout = self.opt("halfout_m", 0.0)
@@ -103,24 +104,28 @@ class A2(C.Pilot):
         self.spawn_ego(carla.Transform(carla.Location(ex, ey, ez + 0.3), carla.Rotation(yaw=eyaw)), C.kmh(EGO_KMH))
         bus = self.spawn("vehicle.mitsubishi.fusorosa", carla.Transform(carla.Location(bl.x, bl.y, bl.z + 0.3), carla.Rotation(yaw=yaw)), name="bus")
         bus.apply_control(carla.VehicleControl(hand_brake=True))
-        wx, wy = self.O[0] + self.f[0] * 1.0 + self.r[0] * (lateral0 - halfout), self.O[1] + self.f[1] * 1.0 + self.r[1] * (lateral0 - halfout)
+        wx, wy = self.O[0] + self.f[0] * 1.0 + self.r[0] * (0.5 * W + curb0 - halfout), self.O[1] + self.f[1] * 1.0 + self.r[1] * (0.5 * W + curb0 - halfout)
         left_dir = (-self.r[0], -self.r[1])
         self.left_dir = left_dir
         self.spawn(walker_bp, carla.Transform(carla.Location(wx, wy, self.ground + 0.1),
                                               carla.Rotation(yaw=math.degrees(math.atan2(left_dir[1], left_dir[0])))), name="walker")
         self.front_camera()
-        pose_xy = (self.O[0] + left_dir[0] * (1.5 * W + POLE["side_gap"]), self.O[1] + left_dir[1] * (1.5 * W + POLE["side_gap"]))
-        self.pole = (pose_xy[0], pose_xy[1], self.ground + POLE["height"], yaw + 90.0, POLE["pitch"])
+        side = 1.5 * W + POLE["side_gap"]
+        pose_xy = (self.O[0] + left_dir[0] * side + self.f[0] * POLE["ahead_m"], self.O[1] + left_dir[1] * side + self.f[1] * POLE["ahead_m"])   # ahead of the nose: the bus does not block the walker
+        aim = (self.O[0] - self.f[0] * 2.0 - self.r[0] * 1.0, self.O[1] - self.f[1] * 2.0 - self.r[1] * 1.0)         # aimed 2 m behind the nose, in the bus lane: the bus front, the walker and the ego lane in view
+        cam_yaw = math.degrees(math.atan2(aim[1] - pose_xy[1], aim[0] - pose_xy[0]))
+        pitch = -math.degrees(math.atan2(POLE["height"], math.dist(pose_xy, aim)))
+        self.pole = (pose_xy[0], pose_xy[1], self.ground + POLE["height"], cam_yaw, pitch)
         bp = ctx.bp_lib.find("sensor.camera.rgb")
-        for key, value in (("image_size_x", POLE["w"]), ("image_size_y", POLE["h"]), ("fov", 90), ("sensor_tick", 1.0 / ctx.cam_hz)):
+        for key, value in (("image_size_x", POLE["w"]), ("image_size_y", POLE["h"]), ("fov", POLE["fov"]), ("sensor_tick", 1.0 / ctx.cam_hz)):
             bp.set_attribute(key, str(value))
         self.cameras["pole"] = self.world.spawn_actor(bp, carla.Transform(
-            carla.Location(*pose_xy, self.pole[2]), carla.Rotation(pitch=POLE["pitch"], yaw=yaw + 90.0)))
+            carla.Location(*pose_xy, self.pole[2]), carla.Rotation(pitch=pitch, yaw=cam_yaw)))
         self.step_ttc, self.stepout_t, self.enter_t, self.warn, self.min_dist = step_ttc, None, None, False, math.inf
         self.step_reason = None
         self.rec, self._t_prev, self.stopped_since = [], None, None
         self.control.target_speed = C.kmh(EGO_KMH)
-        self.params.update(ego_kmh=EGO_KMH, bus_distance_m=bus_dist, walker_lateral_m=lateral0, step_ttc_s=step_ttc, walker_speed_mps=WALK_SPEED_MPS,
+        self.params.update(ego_kmh=EGO_KMH, bus_distance_m=bus_dist, walker_curb_m=curb0, pole_fov=POLE["fov"], road_yaw=yaw, step_ttc_s=step_ttc, walker_speed_mps=WALK_SPEED_MPS,
                            warn_decel_mps2=WARN_DECEL, lane_width_m=W, pole_camera=list(self.pole), bus_nose=list(self.O),
                            bus="vehicle.mitsubishi.fusorosa", walker_bp=walker_bp.id, spawn_index=index, route_yaw_span_deg=self.yaw_span,
                            yaw_limit_deg=5.0, halt_s=HALT_S, step_deadline_s=STEP_DEADLINE_S,
