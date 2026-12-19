@@ -75,13 +75,15 @@ def test_the_built_dict_scene_and_the_fixed_image_side_naming(carla):
     spec = built["params"]["pole_camera_spec"]
     assert spec == {"height_m": a1.CAM_H, "fov_deg": a1.CAM_FOV, "width": a1.CAM["w"], "height": a1.CAM["h"]}
     cam = (0.0, 0.0, a1.CAM_H)
-    for x in (-24.0, 24.0):                                                                 # both stop lines (+-20 m) and their crosswalks are in frame
+    for x in (-40.0, 40.0):                                                                 # both stop lines (+-20 m), their crosswalks and 20 m of each approach are in frame, on both axes
         u, v = a1.project_down(cam, (x, 0.0, 0.0))
+        assert 0 < u < a1.CAM["w"] and 0 < v < a1.CAM["h"]
+        u, v = a1.project_down(cam, (0.0, x, 0.0))
         assert 0 < u < a1.CAM["w"] and 0 < v < a1.CAM["h"]
     # N is the +x arm: its strip is in the top half of the image, E (+y) on the right, S the bottom, W the left
     centre = lambda poly: (sum(u for u, v in poly) / len(poly), sum(v for u, v in poly) / len(poly))
-    assert centre(scene["approaches"]["N"])[1] < 360 and centre(scene["approaches"]["S"])[1] > 360
-    assert centre(scene["approaches"]["E"])[0] > 640 and centre(scene["approaches"]["W"])[0] < 640
+    assert centre(scene["approaches"]["N"])[1] < a1.CAM["h"] / 2 and centre(scene["approaches"]["S"])[1] > a1.CAM["h"] / 2
+    assert centre(scene["approaches"]["E"])[0] > a1.CAM["w"] / 2 and centre(scene["approaches"]["W"])[0] < a1.CAM["w"] / 2
     assert scene["crosswalk"] and json.dumps(built["params"], default=str)
     assert scene["red_approaches"](0.0) and set(scene["red_approaches"](0.0)) <= {"N", "E", "S", "W"} and scene["phase_end"](0.0) in (True, False)
     assert a1.side_of(5, 1) == "TOP" and a1.side_of(-5, 1) == "BOTTOM" and a1.side_of(1, 5) == "RIGHT" and a1.side_of(1, -5) == "LEFT"

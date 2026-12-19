@@ -22,7 +22,7 @@ import math
 
 from scenarios import _common as C
 
-CAM_H, CAM_FOV, CAM_W, CAM_PX_H = 36.0, 100.0, 2560, 1440   # the pole camera: height above the junction centre (m), fov (deg), image size
+CAM_H, CAM_FOV, CAM_W, CAM_PX_H = 36.0, 100.0, 1920, 1920   # the pole camera: height above the junction centre (m), fov (deg), image size
 CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV, "height_m": CAM_H}
 SIDE_TO_APPROACH = {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
 AXIS = {"N": "NS", "S": "NS", "E": "EW", "W": "EW"}
