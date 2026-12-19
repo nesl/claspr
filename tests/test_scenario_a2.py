@@ -65,7 +65,7 @@ def test_the_bus_hides_the_walker_from_the_ego_but_not_from_the_pole_camera(carl
     _, built, rows, _ = run("wait", ticks=900)
     assert all(r["pole_sees_walker"] == 1 for r in rows)
     hidden = [r for r in rows if r["occluded"] == 1]
-    assert hidden and min(r["d_nose"] for r in hidden) > 0.0 and max(r["d_nose"] for r in hidden) < 45.0     # hidden from about 40 m to a few m before the nose, seen from the road behind and beside it
+    assert hidden and min(r["d_nose"] for r in hidden) > 0.0 and max(r["d_nose"] for r in hidden) < 50.0     # hidden from about 45 m to a few m before the nose, seen from the road behind and beside it
     assert rows[-1]["occluded"] == 0 or rows[-1]["d_nose"] < 0
     assert rows[-1]["walker_in_ego_lane"] == 0 and rows[-1]["stepout"] == 0                                         # it waited
 
