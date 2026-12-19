@@ -60,7 +60,7 @@ def export(frames, runs=()):
     for f in frames:
         if f.get("gt3d"):
             runs[(f["level"], f["variant"], f["seed"])].append(f)
-    out, bones, edges = {}, {}, {}
+    out, bones, edges, vis = {}, {}, {}, {}
     for (level, variant, seed), fs in runs.items():
         track = collections.defaultdict(list)
         for f in fs:
@@ -79,7 +79,18 @@ def export(frames, runs=()):
             walkers = {r["id"]: r["bones"] for r in f["gt3d"] if r.get("bones")}
             if walkers:
                 bones[stem] = {"{}".format(i): b for i, b in walkers.items()}
-    return out, bones, edges
+            seen = {r["id"]: r["bones_vis"] for r in f["gt3d"] if r.get("bones_vis")}
+            from_ego = {r["id"]: r["bones_vis_ego"] for r in f["gt3d"] if r.get("bones_vis_ego")}
+            if seen:
+                vis[stem] = {"{}".format(i): b for i, b in seen.items()}
+                if from_ego:
+                    vis[stem]["ego"] = {"{}".format(i): b for i, b in from_ego.items()}
+    return out, bones, edges, vis
+
+
+def poses(frames):
+    """``{frame stem: {camera: [x, y, z, pitch, yaw, roll], ego, width, height, fov}}``: every frame's camera pose and intrinsics."""
+    return {os.path.splitext(f["file"])[0]: f["pose"] for f in frames if f.get("pose")}
 
 
 def main(argv=None):
@@ -88,16 +99,22 @@ def main(argv=None):
     ap.add_argument("--pilot", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--bones")
+    ap.add_argument("--bones-vis", help="what a ray from the pole camera to each walker bone hits first, per frame")
+    ap.add_argument("--poses", help="the camera pose and intrinsics of every frame")
     ap.add_argument("--edges", help="the ego-lane edge polylines per run, in world coordinates")
     a = ap.parse_args(argv)
     data = json.load(open(os.path.join(a.bank, a.pilot, "manifest.json")))
     frames = data["frames"]
-    out, bones, edges = export(frames, data["runs"])
+    out, bones, edges, vis = export(frames, data["runs"])
     json.dump(out, open(a.out, "w"))
     if a.bones:
         json.dump(bones, open(a.bones, "w"))
     if a.edges:
         json.dump(edges, open(a.edges, "w"))
+    if a.bones_vis:
+        json.dump(vis, open(a.bones_vis, "w"))
+    if a.poses:
+        json.dump(poses(frames), open(a.poses, "w"))
     print("{} frames with gt3d".format(sum(1 for f in frames if f.get("gt3d"))))
 
 

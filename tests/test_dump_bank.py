@@ -466,3 +466,19 @@ def test_actors_3d_lists_vehicles_and_walkers_with_their_boxes_and_the_walkers_b
     out = D.actors_3d(world)
     assert [o["id"] for o in out] == [1, 2] and out[0]["extent"] == [5.0, 1.2, 1.6] and out[0]["bbox_loc"] == [0.0, 0.0, 1.0] and out[0]["rot"] == [0.0, 90.0, 0.0]
     assert out[1]["bones"] == {"crl_hand__R": [3.0, 4.0, 1.5]} and "bones" not in out[0]
+
+
+def test_bone_hit_label_tells_the_walker_from_what_is_in_the_way(monkeypatch):
+    import sys
+    import types
+    ns = types.SimpleNamespace
+    fake = types.ModuleType("carla")
+    fake.Location = lambda x, y, z: ns(x=x, y=y, z=z)
+    monkeypatch.setitem(sys.modules, "carla", fake)
+    hit = lambda label, at: ns(label=label, location=ns(x=at[0], y=at[1], z=at[2]))
+    world = lambda hits: ns(cast_ray=lambda a, b: hits)
+    cam, bone = (0.0, 0.0, 8.0), (10.0, 0.0, 1.0)
+    assert D.bone_hit_label(world([]), cam, bone) == "clear"
+    assert D.bone_hit_label(world([hit("CityObjectLabel.Vehicles", (6.0, 0.0, 4.0))]), cam, bone) == "Vehicles"
+    assert D.bone_hit_label(world([hit("CityObjectLabel.Pedestrians", (9.9, 0.0, 1.1))]), cam, bone) == "walker"
+    assert D.bone_hit_label(world([hit("CityObjectLabel.Buildings", (10.0, 0.0, 1.1))]), cam, bone) == "walker"      # at the bone: its own body

@@ -17,7 +17,7 @@ def test_centre_turns_the_box_offset_by_the_yaw():
 def test_still_actors_go_once_per_run_and_moving_ones_per_frame_file():
     frames = [{"level": "L0", "variant": "step_out", "seed": 1, "k": k, "file": "L0_step_out_s1_m0%d.png" % (4 - k),
                "gt3d": [rec(1, [0.0, 0.0, 0.0]), rec(2, [5.0 + k, 0.0, 0.0], bones={"crl_hand__R": [1.0, 2.0, 3.0]})]} for k in range(2)]
-    out, bones, edges = G.export(frames)
+    out, bones, edges, vis = G.export(frames)
     assert [a["name"] for a in out["L0_step_out_s1"]] == ["vehicle.x"] and out["L0_step_out_s1"][0]["half"] == [2.0, 1.0, 1.5]
     assert [a["name"] for a in out["L0_step_out_s1_m04"]] == ["walker.y"] and out["L0_step_out_s1_m03"][0]["loc"][0] != out["L0_step_out_s1_m04"][0]["loc"][0]
     assert bones["L0_step_out_s1_m04"] == {"2": {"crl_hand__R": [1.0, 2.0, 3.0]}}
@@ -33,5 +33,12 @@ def test_edge_distance_is_positive_outside_the_lane_strip_and_negative_inside():
 def test_a_walker_carries_its_edge_distance_when_the_run_has_a_road_frame():
     frames = [{"level": "L0", "variant": "v", "seed": 1, "k": k, "file": "L0_v_s1_p0%d.png" % k, "gt3d": [rec(1, [0.0, 0.0, 0.0]), rec(2, [5.0 + k, 0.0, 0.0], bones={})]} for k in (0, 1)]
     runs = [{"level": "L0", "variant": "v", "seed": 1, "params": {"road_yaw": 0.0, "bus_nose": [0.0, 0.0], "lane_width_m": 3.0}}]
-    out, _, edges = G.export(frames, runs)
+    out, _, edges, _ = G.export(frames, runs)
     assert abs(out["L0_v_s1_p00"][0]["edge_dist_m"] - 1.5) < 1e-9 and "L0_v_s1" in edges
+
+
+def test_bones_vis_and_poses_are_exported_per_frame_stem():
+    frames = [{"level": "L0", "variant": "v", "seed": 1, "k": k, "file": "L0_v_s1_p0%d.png" % k, "pose": {"camera": [1, 2, 3, 0, 0, 0], "fov": 50.0},
+               "gt3d": [dict(rec(2, [5.0 + k, 0.0, 0.0], bones={"crl_hand__R": [1.0, 2.0, 3.0]}), bones_vis={"crl_hand__R": "Vehicles"}, bones_vis_ego={"crl_hand__R": "walker"})]} for k in (0, 1)]
+    _, _, _, vis = G.export(frames)
+    assert vis["L0_v_s1_p01"] == {"2": {"crl_hand__R": "Vehicles"}, "ego": {"2": {"crl_hand__R": "walker"}}} and G.poses(frames)["L0_v_s1_p00"]["fov"] == 50.0

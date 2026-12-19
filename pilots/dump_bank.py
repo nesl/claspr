@@ -437,9 +437,37 @@ def flat_fields(keys):
     return out
 
 
-def actors_3d(world, with_bones=True):
+BONE_RAY_PAST_M = 0.3          # a bone's ray runs this far past the bone, so a hit on the walker's own body comes before its end
+BONE_HIT_M = 0.35              # a first hit this near the bone is the walker itself
+
+
+def ego_camera_xyz(ego):
+    """World position of the ego's front camera (its mount: ``FRONT_CAMERA_X_M`` ahead, ``FRONT_CAMERA_Z_M`` up)."""
+    t = ego.get_transform()
+    yaw = math.radians(t.rotation.yaw)
+    return (t.location.x + FRONT_CAMERA_X_M * math.cos(yaw), t.location.y + FRONT_CAMERA_X_M * math.sin(yaw), t.location.z + FRONT_CAMERA_Z_M)
+
+
+def bone_hit_label(world, cam_xyz, bone_xyz):
+    """What a ray from the camera to a walker bone hits first: ``walker`` (a pedestrian hit, or a hit within ``BONE_HIT_M`` of the bone), ``clear`` (no hit), else the label of the
+    thing in the way (CARLA's city object label: Vehicles, Buildings, Vegetation, Poles, ...)."""
+    import carla
+
+    d = [b - c for b, c in zip(bone_xyz, cam_xyz)]
+    n = math.sqrt(sum(x * x for x in d)) or 1.0
+    end = carla.Location(*[b + BONE_RAY_PAST_M * x / n for b, x in zip(bone_xyz, d)])
+    hits = world.cast_ray(carla.Location(*cam_xyz), end)
+    if not hits:
+        return "clear"
+    first = hits[0]
+    label = str(first.label).split(".")[-1]
+    near = math.dist((first.location.x, first.location.y, first.location.z), bone_xyz) < BONE_HIT_M
+    return "walker" if label == "Pedestrians" or near else label
+
+
+def actors_3d(world, with_bones=True, cam_xyz=None, ego_xyz=None):
     """``[{id, type, loc, rot, extent, bbox_loc[, bones]}]`` of every vehicle and walker now: world position ``loc`` and rotation ``rot`` (pitch, yaw, roll degrees) of the actor, the half sizes ``extent`` and
-    the offset ``bbox_loc`` of its bounding box centre from the actor origin (in the actor's frame); a walker also lists its ``bones`` as ``{name: [x, y, z]}`` world positions."""
+    the offset ``bbox_loc`` of its bounding box centre from the actor origin (in the actor's frame); a walker also lists its ``bones`` as ``{name: [x, y, z]}`` world positions and, with ``cam_xyz`` (the pole camera), ``bones_vis``: for each bone what a ray from the camera hits first (``bone_hit_label``); with ``ego_xyz`` (the ego's own camera) the same as ``bones_vis_ego``."""
     out = []
     for a in list(world.get_actors().filter("vehicle.*")) + list(world.get_actors().filter("walker.*")):
         t, box = a.get_transform(), a.bounding_box
@@ -447,6 +475,10 @@ def actors_3d(world, with_bones=True):
                "extent": [box.extent.x, box.extent.y, box.extent.z] if box is not None else None, "bbox_loc": [box.location.x, box.location.y, box.location.z] if box is not None else None}
         if with_bones and a.type_id.startswith("walker.") and hasattr(a, "get_bones"):
             rec["bones"] = {b.name: [b.world.location.x, b.world.location.y, b.world.location.z] for b in a.get_bones().bone_transforms}
+            if cam_xyz is not None:
+                rec["bones_vis"] = {name: bone_hit_label(world, cam_xyz, xyz) for name, xyz in rec["bones"].items()}
+            if ego_xyz is not None:
+                rec["bones_vis_ego"] = {name: bone_hit_label(world, ego_xyz, xyz) for name, xyz in rec["bones"].items()}      # metadata: was the walker hidden from the car
         out.append(rec)
     return out
 
@@ -615,7 +647,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                           "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV),
                           "gt": {k: row[k] for k in getattr(module, "FRAME_GT", ()) if k in row}}
                 if gt3d:
-                    record.setdefault("extra_fields", {})["gt3d"] = actors_3d(ctx.world)
+                    record.setdefault("extra_fields", {})["gt3d"] = actors_3d(ctx.world, cam_xyz=(cam_t.location.x, cam_t.location.y, cam_t.location.z) if camera_name == "pole" else None, ego_xyz=ego_camera_xyz(built["ego"]))
                 if pilot in EARLY:
                     record["both"] = {"white": row.get("region_white"), "grey_left": row.get("region_g2")}
                     lo, hi = EARLY[pilot]
