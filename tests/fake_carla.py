@@ -191,6 +191,12 @@ class Waypoint:
         self.x, self.y, self.yaw = x, y, yaw
         self.transform = Transform(Location(x, y, 0.0), Rotation(yaw=yaw))
 
+    is_junction = False
+
+    def previous(self, d):
+        a = math.radians(self.yaw)
+        return [Waypoint(self.x - math.cos(a) * d, self.y - math.sin(a) * d, self.yaw)]
+
     def get_left_lane(self):
         a = math.radians(self.yaw)
         left = Waypoint(self.x + math.sin(a) * self.lane_width, self.y - math.cos(a) * self.lane_width, self.yaw)

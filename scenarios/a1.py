@@ -196,7 +196,8 @@ class A1(C.Pilot):
         if self.has_amb:
             arm = self.arms[self.amb_arm]
             afx, afy = C.forward(arm["yaw"])
-            ax, ay = arm["stop"][0] - afx * AMB_START_M, arm["stop"][1] - afy * AMB_START_M
+            start_m = self.amb_start_m = self._straight_back_m(arm, AMB_START_M)
+            ax, ay = arm["stop"][0] - afx * start_m, arm["stop"][1] - afy * start_m
             amb = self.spawn("vehicle.ford.ambulance", carla.Transform(carla.Location(ax, ay, self._road_z(ax, ay) + 0.3),
                                                                        carla.Rotation(yaw=arm["yaw"])), name="ambulance")
             self.amb_release = AMB_RELEASE_CONFLICT_S if self.variant == "conflict" else 0.0
@@ -234,7 +235,19 @@ class A1(C.Pilot):
             initial_axis=axis, initial_green_left_s=left + green_jitter, walker_start_s=getattr(self, "walker_t0", None),
             walker_speed_mps=WALK_SPEED_MPS if self.has_walker else None, hold_s=HOLD_S, green_s=GREEN_S, amber_s=AMBER_S,
             allred_s=ALLRED_S,
-            walker_labelled="seeded adult pedestrian at 0.5 m/s", ambulance_release_s=getattr(self, "amb_release", None))
+            walker_labelled="seeded adult pedestrian at 0.5 m/s", ambulance_release_s=getattr(self, "amb_release", None), ambulance_start_m=getattr(self, "amb_start_m", None))
+
+    def _straight_back_m(self, arm, limit):
+        """How far back from ``arm``'s stop point its lane runs before a junction (at most ``limit`` m, less 1 m): a vehicle placed further back would turn onto another road."""
+        import carla
+
+        d, wp = 0.0, self.ctx.map.get_waypoint(carla.Location(*arm["stop"]))
+        while d < limit:
+            behind = wp.previous(1.0)
+            if not behind or behind[0].is_junction:
+                return max(d - 1.0, 0.0)
+            wp, d = behind[0], d + 1.0
+        return limit
 
     def _crosswalk_of(self, arm):
         """``(ahead, lateral, half length, painted)``, metres: the crosswalk across ``arm`` (the nearest painted one ahead of its stop point, else the stand-in)."""
