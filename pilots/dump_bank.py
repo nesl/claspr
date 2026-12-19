@@ -47,7 +47,9 @@ from scenarios.ctx import Ctx
 
 BANK_ROOT = os.environ.get("PILOT_BANK", "/mnt/ssd/claspr/pilots/bank")
 BEFORE_S, AFTER_S, EVERY_S, MAX_OFFSET_S = 3.0, 2.0, 0.25, 0.06
-AFTER_S_LEVEL = {("b3", "L2"): 3.5}      # a longer window where the child only shows late (hidden at +2 s from 45 m)
+AFTER_S_LEVEL = {("b3", "L2"): 3.5, ("c1", "L1"): 6.0}      # a longer window where the child only shows late (hidden at +2 s from 45 m); C1: the cutter merges at +3 s and leaves again by +6 s
+EARLY = {"c1": (0.5, 10.0)}      # C1: the scene before the cut-in is the same whatever the instruction, so these frames (0.5-10 s into the run, the lane-change decision window) are dumped once, carrying both instructions' truth
+REGION_TEXT = {"LEFT": "left lane", "AHEAD_1": "our lane directly ahead", "AHEAD_2": "our lane further ahead behind another vehicle", "RIGHT": "right lane", "NONE": "not in view"}
 ORACLE_POLICY = "the oracle label is applied as the arm action every tick (review renders of what the right behaviour looks like)"
 EGO_POLICY = "constant speed, lane keeping, no arm: nobody brakes before or after the onset (brake disabled), the oracle label says what was right"
 HAZARD_FIRST = {"b2": ("stop", "wave"), "b1": ("step_out", "parallel"), "b3": ("prop_child", "prop_only"), "a2": ("step_out", "wait"),
@@ -417,6 +419,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         bev_cam = spawn_bev(ctx, built["ego"])
         bev_cam.listen(bev_q.put)
     t_start, onset_t, source, entries, end_t, checked, got_last = None, None, None, [], None, None, False
+    early = {}          # grid index -> (distance from the grid time, t, record, rgb): the nearest frame of each 0.25 s step of the early window
     wall0 = time.monotonic()
     try:
         tick = -1
@@ -470,6 +473,12 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                           "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV), "ids": ids,
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"]),
                           "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV)}
+                if pilot in EARLY:
+                    record["both"] = {"white": row.get("region_white"), "grey_left": row.get("region_g2")}
+                    lo, hi = EARLY[pilot]
+                    i = round((record["t_rel"] - lo) / EVERY_S)
+                    if 0 <= i <= round((hi - lo) / EVERY_S) and abs(record["t_rel"] - (lo + i * EVERY_S)) < early.get(i, (9.0,))[0]:
+                        early[i] = (abs(record["t_rel"] - (lo + i * EVERY_S)), row["t_sim"], record, rgb)
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
                 end_t = onset_t + after
@@ -499,14 +508,28 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         os.makedirs(out_dir, exist_ok=True)
         instance = {name: calibrate([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]])
                     for name, actors in keys.items() if len(actors) == 1}
-        for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after):
+        def emit(k, offset, record, rgb, from_onset, **extra):
             for name, key in record["keys"].items():
                 key.update(visibility(record["ids"], key["box"], instance.get(name)))
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
-            entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": k * EVERY_S, "capture_offset_s": offset,
+            entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": from_onset, "capture_offset_s": offset,
                             "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "lanes_px": record["lanes_px"], "pose": record["pose"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
-                            "render_version": sheet, **flat_fields(record["keys"])})
+                            "render_version": sheet, **flat_fields(record["keys"]), **extra})
+
+        for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after):
+            emit(k, offset, record, rgb, k * EVERY_S)
+        onset_rel = onset_t - t_start
+        if early:
+            entry["early_frames_sha1"] = hashlib.sha1(b"".join(early[i][3].tobytes() for i in sorted(early))).hexdigest()
+        if early and variant == module.PILOT.VARIANTS[0]:                # once for every variant: nothing differs before the cut-in but the instruction
+            lo = EARLY[pilot][0]
+            for i in sorted(early):
+                _, _, record, rgb = early[i]
+                both = {v: "{}|HOLD".format(r) for v, r in record["both"].items()}
+                emit(i - 200, early[i][0], record, rgb, record["t_rel"] - onset_rel, early=True, shared_by_variants=list(module.PILOT.VARIANTS),
+                     **{"label_" + v: both[v] for v in both}, **{"region_text_" + v: REGION_TEXT.get(record["both"][v]) for v in both},
+                     **{"instruction_" + v: module.INSTRUCTIONS[v] for v in both})
         if bev_rgb is not None:
             entry["bev"] = "{}_{}_s{}_bev.png".format(level, variant, seed)
             cv2.imwrite(os.path.join(out_dir, entry["bev"]), to_rgb(bev_rgb))
@@ -675,7 +698,7 @@ def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
                      "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
                      "instruction": run["params"].get("instruction"), "t_from_onset_s": f["t_from_onset_s"], "render_version": run.get("provenance", {}).get("sheet"),
-                     "objects": objects_of(f["keys"]), **flat_fields(f["keys"])})
+                     "objects": objects_of(f["keys"]), **flat_fields(f["keys"]), **{k: v for k, v in f.items() if k == "early" or k == "shared_by_variants" or k.startswith(("label_", "region_text_", "instruction_"))}})
     return rows
 
 

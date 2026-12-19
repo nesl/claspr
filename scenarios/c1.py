@@ -339,7 +339,7 @@ class C1(C.Pilot):
                  "gap_target_m": self._gap(self.vans[target]), "gap_cutter_m": gap_cut,
                  "gap_m": self._gap(self.vans[sel_name]) if sel_name else math.nan, "lead_id": sel_name or "",
                  "nearest_corridor_gap_m": min(corridor) if corridor else math.nan, "g1_gone": int(t_run >= G1_LEAVE_S + self.cut["lane_change_s"]),
-                 "white_occluded": int(self._occluder("white", only="cutter") is not None), "target_occluded": int(bool(self._occluder(target))), "occluder": self._occluder(target) or "",
+                 "region_white": classes.get("white", "NONE"), "region_g2": classes.get("g2", "NONE"), "white_occluded": int(self._occluder("white", only="cutter") is not None), "target_occluded": int(bool(self._occluder(target))), "occluder": self._occluder(target) or "",
                  "cut_started": int(self.cutter is not None),
                  "cutter_in_corridor": int(cutter_in_lane and abs(self.cutter["L"] - self.ego_L) <= self.ego_width_m / 2 + geo.CORRIDOR_MARGIN_M),
                  "cutter_in_full_lane": int(cutter_in_lane and abs(self.cutter["L"] - self.ego_L) <= self.lane_w / 2), "cutter_L": self.cutter["L"] if self.cutter else math.nan,

@@ -336,3 +336,19 @@ def test_lane_ids_ask_for_any_lane_type_so_a_curb_walker_keeps_its_own_lane(carl
     actor = types.SimpleNamespace(get_transform=lambda: fc.Transform(fc.Location(1.0, 2.0, 0.0), fc.Rotation()))
     ctx = types.SimpleNamespace(map=types.SimpleNamespace(get_waypoint=lambda loc, lane_type=None: seen.append(lane_type) or types.SimpleNamespace(lane_id=-3)))
     assert D.lane_ids(ctx, actor, {"walker": [actor]}) == {"ego": -3, "walker": -3} and seen == [fc.LaneType.Any] * 2
+
+
+def test_c1_dumps_the_early_window_once_with_both_instructions_and_a_long_post_cut_window(carla, tmp_path):
+    pytest.importorskip("cv2")
+    from scenarios import c1
+    runs = {}
+    for variant in c1.PILOT.VARIANTS:
+        ctx = fc.make_ctx(1)
+        runs[variant] = D.dump_run(ctx, c1, "c1", variant, 1, str(tmp_path), level="L1", sheet="c1_test")
+    (white, wf), (grey, gf) = runs["white"], runs["grey_left"]
+    assert white["status"] == grey["status"] == "ok" and white["early_frames_sha1"] == grey["early_frames_sha1"]       # the same pixels before the cut-in
+    early = [f for f in wf if f.get("early")]
+    assert len(early) == 39 and not [f for f in gf if f.get("early")] and all(f["t_from_onset_s"] < -15 for f in early)
+    assert early[0]["label_white"] == "AHEAD_2|HOLD" and early[0]["label_grey_left"] == "LEFT|HOLD"
+    assert early[0]["instruction_white"] == "follow the white van" and early[0]["region_text_grey_left"] == "left lane"
+    assert max(f["t_from_onset_s"] for f in wf if not f.get("early")) == pytest.approx(6.0)
