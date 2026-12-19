@@ -368,4 +368,4 @@ def test_c1_rows_carry_the_ray_test_occlusion_colour_separation_and_the_visibili
     pytest.importorskip("cv2")
     from scenarios import c1
     entry, frames = D.dump_run(fc.make_ctx(1), c1, "c1", "white", 1, str(tmp_path), level="L1")
-    assert "unreliable" in entry["notes"] and all("target_occluded" in f and "target_bg_dE" in f and "occlusion_method" in f for f in frames)
+    assert "ray test" in entry["notes"] and all("target_occluded" in f and "target_bg_dE" in f and "occlusion_method" in f for f in frames)
