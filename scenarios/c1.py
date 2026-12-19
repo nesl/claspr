@@ -37,7 +37,6 @@ LEADER_KMH = 30.0
 G1_GAP_M = (10.0, 12.0)              # bumper gap from the ego to g1 (the vehicle directly ahead) at the start
 WHITE_BEHIND_G1_M = (10.0, 12.0)     # bumper gap from g1 to the white van
 G2_AHEAD_OF_WHITE_M = (14.0, 20.0)   # g2 (left lane) sits this far beyond the white van, centre to centre (clear of the cutter's merge point)
-G1_SLOWDOWN_KMH = 8.0
 G1_LEAVE_S = 5.0                     # g1 starts its lane change to the right at this sim time
 SUCCESS_FRAC = 0.8                   # the correct van must be the selected one this share of the ticks after g1 has left
 LANE_RATE_MPS = 1.0                  # the ego's lateral speed in a lane change
@@ -308,8 +307,6 @@ class C1(C.Pilot):
             van["s"] += van["v"] * dt
         # g1 leaves to the right
         self.vans["g1"]["L"] = -self.lane_w * smoothstep((t_run - G1_LEAVE_S) / self.cut["lane_change_s"])
-        if t_run >= G1_LEAVE_S + self.cut["lane_change_s"]:
-            self.vans["g1"]["v"] = C.kmh(LEADER_KMH - G1_SLOWDOWN_KMH)   # once clear, g1 drops back past the ego instead of riding beside it
         # the cut-in (orin1's) and the exit (new)
         if self.cutter is None and t_run >= self.cut["trigger_s"]:
             self._trigger_cut(t_sim)
