@@ -78,3 +78,29 @@ def test_the_corridor_is_narrower_than_the_full_lane_and_det_lane_uses_the_full_
     arm.reset(built, 1, variant)
     assert arm.backend.scene["lane"] is built["scene"]["lane_full"]
     arm.close()
+
+
+@pytest.mark.parametrize("module,variant,rule", [(b1, "step_out", "B1"), (b3, "prop_child", "B3"), (c1, "white", "C1"), (c2, "taper", "C2")])
+@pytest.mark.parametrize("arm_name", ["det", "det_lane"])
+def test_the_dumped_polygons_give_the_live_decision_offline(monkeypatch, tmp_path, module, variant, rule, arm_name):
+    import json
+
+    from pilots import dump_bank as D
+    fc.install(monkeypatch)
+    ctx = fc.make_ctx(1)
+    built = module.build(ctx, 1, variant)
+    for tick in range(60):
+        ctx.world.tick()
+        module.step(tick)
+    t = ctx.world.get_snapshot().timestamp.elapsed_seconds
+    frame = {"level": "L1", "variant": variant, "seed": 1, "k": -2, "lanes_px": D.lanes_px(built, t)}
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"frames": [frame]}))
+    D.write_lanes_px(str(manifest), "x")
+    dumped = json.load(open(tmp_path / "lanes_px.json"))["x_L1_%s_s1_-2" % variant]
+    assert dumped["ego_width_m"] == 2.0
+    live = fl.resolve(fl.arm_scene(built["scene"], arm_name), t)
+    offline = dict(live, **fl.scene_from_bank(dumped, arm_name))
+    for dets in ([PERSON], [CAR], [dict(PERSON, box=(300.0, 380.0, 330.0, 470.0))], []):
+        assert fl.RULES[rule](dets, offline) == fl.RULES[rule](dets, live)
+    assert offline["lane"] == [list(p) for p in live["lane"]]

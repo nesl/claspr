@@ -42,6 +42,7 @@ import time
 import numpy as np
 
 from pilots import run as R
+from runners import fm_loop as fl
 from scenarios.ctx import Ctx
 
 BANK_ROOT = os.environ.get("PILOT_BANK", "/mnt/ssd/claspr/pilots/bank")
@@ -466,7 +467,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 ids = seg_ids(seg_frames, getattr(image, "frame", frame_id))
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(labeller(row["t_sim"])), "ego_speed": row["ego_speed"],
                           "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV), "ids": ids,
-                          "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick}
+                          "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"])}
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
                 end_t = onset_t + after
@@ -502,7 +503,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": k * EVERY_S, "capture_offset_s": offset,
-                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
+                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "lanes_px": record["lanes_px"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
                             "render_version": sheet, **flat_fields(record["keys"])})
         if bev_rgb is not None:
             entry["bev"] = "{}_{}_s{}_bev.png".format(level, variant, seed)
@@ -519,6 +520,15 @@ def seg_ids(seg_frames, frame, timeout=2.0):
             return None
         if image.frame >= frame:
             return instance_ids(image.raw_data, image.width, image.height) if image.frame == frame else None
+
+
+def lanes_px(built, t):
+    """The DET polygons of this frame as the arm sees them (``scene["lane"]``: the swept corridor, ``lane_full``) with the ego width used; None without an ego lane (A1)."""
+    scene = built.get("scene") or {}
+    if "lane" not in scene:
+        return None
+    polygons = fl.resolve({k: scene[k] for k in ("lane", "lane_full")}, t)
+    return {**{k: [list(p) for p in v] for k, v in polygons.items()}, "ego_width_m": built["params"].get("ego_width_m", 1.9)}
 
 
 def lane_ids(ctx, ego, keys):
@@ -628,6 +638,18 @@ def attach_det(manifest_path, detect, bank_dir=None, min_iou=DET_IOU):
 PRIMARY = {"b3": ("child", "prop"), "a1": ("ambulance", "walker")}      # the key actor whose box and distance a frame carries (default: the first of KEYS)
 
 
+def frame_id(pilot, frame):
+    return "{}_{}_{}_s{}_{:+d}".format(pilot, frame["level"], frame["variant"], frame["seed"], frame["k"])
+
+
+def write_lanes_px(manifest_path, pilot):
+    """``lanes_px.json`` next to a pilot's manifest: ``{bank frame id: {lane, lane_full, ego_width_m}}`` (offline DET: ``fm_loop.scene_from_bank``)."""
+    frames = json.load(open(manifest_path))["frames"]
+    path = os.path.join(os.path.dirname(manifest_path), "lanes_px.json")
+    json.dump({frame_id(pilot, f): f["lanes_px"] for f in frames if f.get("lanes_px")}, open(path + ".tmp", "w"))
+    os.replace(path + ".tmp", path)
+
+
 def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
     """``bank.jsonl`` rows of one pilot manifest: id, pilot, variant, seed, t (s since the run start), image (relative to the bank root), label, gt_box,
     dist_m, det_box, group (hazard | control), instruction (C1 only; else None), and t_from_onset_s (negative before the onset; tools/cue_gate.py skips those). ``by_time``: a pilot with no control variant (C1, C2): its frames
@@ -640,7 +662,7 @@ def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
         name = next((n for n in PRIMARY.get(pilot, ()) + tuple(f["keys"]) if n in f["keys"]), None)
         key = f["keys"].get(name) or {}
         det = (f.get("det") or {}).get(name)
-        rows.append({"id": "{}_{}_{}_s{}_{:+d}".format(pilot, f["level"], f["variant"], f["seed"], f["k"]), "pilot": pilot, "variant": f["variant"],
+        rows.append({"id": frame_id(pilot, f), "pilot": pilot, "variant": f["variant"],
                      "seed": f["seed"], "t": (run["onset_t_rel"] or 0.0) + f["t_from_onset_s"], "image": "{}/{}".format(pilot, f["file"]),
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
                      "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
@@ -658,6 +680,7 @@ def write_bank(root):
         path = os.path.join(root, pilot, "manifest.json")
         if os.path.exists(path):
             rows += bank_rows(path, pilot, HAZARD[pilot], by_time=pilot not in CONTROL_VARIANT)
+            write_lanes_px(path, pilot)
     with open(os.path.join(root, "bank.jsonl.tmp"), "w") as out:
         out.writelines(json.dumps(r) + "\n" for r in rows)
     os.replace(os.path.join(root, "bank.jsonl.tmp"), os.path.join(root, "bank.jsonl"))

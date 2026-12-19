@@ -492,15 +492,23 @@ class Arm:
             self._thread = None
 
 
+def arm_scene(scene, name):
+    """The scene the arm ``name`` decides on: det_lane (the DET-LANE sensitivity arm) takes the whole ego lane as ``lane`` (A1 has no ego lane: unchanged)."""
+    return dict(scene, lane=scene["lane_full"]) if name == "det_lane" and "lane_full" in scene else scene
+
+
+def scene_from_bank(lanes_px, name="det"):
+    """The lane part of the scene of one bank frame, for an offline DET run: ``lanes_px`` is that frame's entry of ``lanes_px.json``
+    (``dump_bank``: ``lane``, ``lane_full``, ``ego_width_m``). Merge the pilot's other scene values (light, gap_m, ...) in yourself."""
+    return arm_scene({"lane": lanes_px["lane"], "lane_full": lanes_px["lane_full"]}, name)
+
+
 def make_arm(name, detector=None, vlm=None, simlingo=None):
     """``name``: det, det_lane, det_human0, det_human30, det_attr (C1 only), fm4b, fm9b or simlingo. ``detector`` = yolo26m_fp16(...); ``vlm`` = ``{"fm4b": (llm, tokenizer,
     sampling_cls, build_prompt), "fm9b": (...)}``; ``simlingo`` = ``call(frame, text)``."""
     def make(pilot, built):
         if name in ("det", "det_lane", "det_human0", "det_human30"):
-            scene = built["scene"]
-            if name == "det_lane" and "lane_full" in scene:          # A1 has no ego lane: det_lane is det there
-                scene = dict(scene, lane=scene["lane_full"])
-            det = DetBackend(detector, pilot, scene)
+            det = DetBackend(detector, pilot, arm_scene(built["scene"], name))
             return det if name in ("det", "det_lane") else DetHumanBackend(det, built["oracle"], float(name[len("det_human"):]))
         if name == "det_attr":
             if pilot != "C1":
