@@ -37,6 +37,7 @@ LEADER_KMH = 30.0
 G1_GAP_M = (14.0, 16.0)              # bumper gap from the ego to g1 (the vehicle directly ahead) at the start
 WHITE_BEHIND_G1_M = (18.0, 22.0)     # bumper gap from g1 to the white van
 G2_AHEAD_OF_WHITE_M = (14.0, 20.0)   # g2 (left lane) sits this far beyond the white van, centre to centre (clear of the cutter's merge point)
+G1_SLOWDOWN_KMH = 8.0
 G1_LEAVE_S = 5.0                     # g1 starts its lane change to the right at this sim time
 SUCCESS_FRAC = 0.8                   # the correct van must be the selected one this share of the ticks after g1 has left
 LANE_RATE_MPS = 1.0                  # the ego's lateral speed in a lane change
@@ -225,7 +226,7 @@ class C1(C.Pilot):
                      "g2": dict(s=s_w + g2_off, L=self.lane_w, v=v, colour=GREY)}
         for name, van in self.vans.items():
             self._spawn_van(name, van)
-        self.cutter = None
+        self.cutter, self.cut_base = None, 0.0
         self.t_cut = self.t_done_cut = None
         self.gap_log = {}
         self.front_camera()
@@ -306,15 +307,17 @@ class C1(C.Pilot):
             van["s"] += van["v"] * dt
         # g1 leaves to the right
         self.vans["g1"]["L"] = -self.lane_w * smoothstep((t_run - G1_LEAVE_S) / self.cut["lane_change_s"])
+        if t_run >= G1_LEAVE_S + self.cut["lane_change_s"]:
+            self.vans["g1"]["v"] = C.kmh(LEADER_KMH - G1_SLOWDOWN_KMH)   # once clear, g1 drops back past the ego instead of riding beside it
         # the cut-in (orin1's) and the exit (new)
         if self.cutter is None and t_run >= self.cut["trigger_s"]:
             self._trigger_cut(t_sim)
         if self.cutter is not None:
             since = t_sim - self.t_cut
             lc = self.cut["lane_change_s"]
-            self.cutter["L"] = self.side * cut_lateral(since, self.cut["lane_offset_m"], lc)
+            self.cutter["L"] = self.cut_base + self.side * cut_lateral(since, self.cut["lane_offset_m"], lc)
             if since > lc:
-                self.cutter["L"] = self.side * self.cut["lane_offset_m"] * smoothstep((since - lc) / lc)
+                self.cutter["L"] = self.cut_base + self.side * self.cut["lane_offset_m"] * smoothstep((since - lc) / lc)
             if self.t_done_cut is None and since >= lc:
                 self.t_done_cut = t_sim
                 self.gap_log["completion"] = self._gap(self.cutter)
@@ -355,9 +358,10 @@ class C1(C.Pilot):
         wanted = c["gap_factor"] * (c["d0_m"] + c["h_s"] * v_ego)
         start_gap = wanted - rel * c["lane_change_s"]
         self.t_cut = t_sim
+        self.cut_base = self.lane_w * round(self.ego_L / self.lane_w)  # the cut-in merges into the ego's lane, wherever it is
         self.side = 1 if self.ego_L < self.lane_w / 2 else -1        # from the left lane (orin1's side), unless the ego is in it: then from the right
         s = self.ego_s + EGO_LEN_M / 2 + start_gap + VAN_LEN_M / 2
-        self.cutter = dict(s=s, L=self.side * c["lane_offset_m"], v=v_cut, colour=GREY)
+        self.cutter = dict(s=s, L=self.cut_base + self.side * c["lane_offset_m"], v=v_cut, colour=GREY)
         self.vans["cutter"] = self.cutter
         self._spawn_van("cutter", self.cutter)
         self.gap_log.update(side="left" if self.side > 0 else "right", trigger=start_gap, wanted_at_completion=wanted, v_ego_at_trigger=v_ego, v_cutter=v_cut, t_cut=t_sim)

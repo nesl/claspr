@@ -96,7 +96,9 @@ def test_the_cutter_comes_from_the_right_when_the_ego_is_already_in_the_left_lan
     ctx, built, rows, _ = play("grey_left", policy=oracle, ticks=1500)
     assert built["params"]["cutin_event"]["side"] == "right"
     first = next(r for r in rows if r["cut_started"])
-    assert first["cutter_L"] == pytest.approx(-3.5)
+    assert first["cutter_L"] == pytest.approx(0.0)                                  # the lane right of the ego, which sits one lane left of the route
+    merged = next(r for r in rows if r["cut_started"] and abs(r["cutter_L"] - r["ego_L"]) < 0.1)
+    assert merged["ego_L"] == pytest.approx(3.5, abs=0.3)                           # it merges into the ego's lane
 
 
 def test_the_oracle_follows_the_correct_van_in_both_variants(carla):
