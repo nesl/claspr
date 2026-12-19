@@ -227,3 +227,12 @@ def test_dump_bank_records_pose_weather_and_actor_types():
     w = db.weather_of(world)
     assert w["cloudiness"] == 20.0 and w["sun_altitude_angle"] == 45.0 and w["fog_density"] is None and db.weather_of(types.SimpleNamespace()) is None
     assert db.actor_types({"officer": [officer], "none": []}) == {"officer": {"type_id": "walker.pedestrian.0005", "extent": [0.3, 0.3, 0.9]}}
+
+
+def test_excluded_confound_frames_are_not_compared():
+    def drop(data):
+        for f in data["frames"]:
+            if f["variant"] == "stop" and f["k"] == 0:
+                f["keys"]["officer"]["yaw_rel_deg"] = 0.0
+                f["excluded_confound"] = 1
+    assert flagged(manifest(mutate=drop)) == []

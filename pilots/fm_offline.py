@@ -153,13 +153,15 @@ class Result:
 
 # ---- the bank
 def load_bank(path):
-    """Rows of ``<path>/bank.jsonl`` (or the .jsonl file itself); ``image`` paths made absolute. Missing optional fields are None."""
+    """Rows of ``<path>/bank.jsonl`` (or the .jsonl file itself) without the ``excluded_confound`` ones; ``image`` paths made absolute. Missing optional fields are None."""
     file = path if path.endswith(".jsonl") else os.path.join(path, "bank.jsonl")
     base = os.path.dirname(file)
     rows = []
     for line in open(file):
         if line.strip():
             r = json.loads(line)
+            if r.get("excluded_confound"):
+                continue
             for key in ("gt_box", "det_box", "dist_m", "instruction", "keywords", "keywords_absent", "group", "seed", "t"):
                 r.setdefault(key, None)
             r["pilot"] = r["pilot"].lower()

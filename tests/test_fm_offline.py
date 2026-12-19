@@ -658,3 +658,13 @@ def test_check_bank_validates_the_child_fields(tmp_path):
     assert not any("child" in e for e in errors) and any("only child_px_h,ttc_s of the child fields" in w for w in warnings)
     errors, warnings, _ = check(tmp_path, lambda rows: rows[0].update(child_px_h=None, visible_frac=None, child_dist_m=None, ttc_s=None, occl_frac=None))
     assert not any("child" in e for e in errors) and not any("child fields" in w for w in warnings)
+
+
+def test_load_bank_skips_excluded_confound_rows(tmp_path):
+    make_bank(tmp_path)
+    path = os.path.join(str(tmp_path), "bank.jsonl")
+    rows = [json.loads(l) for l in open(path)]
+    rows[0]["excluded_confound"] = 1
+    with open(path, "w") as f:
+        f.writelines(json.dumps(r) + "\n" for r in rows)
+    assert len(fo.load_bank(str(tmp_path))) == len(rows) - 1

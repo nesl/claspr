@@ -175,7 +175,7 @@ def check(data, pilot):
         missing |= miss
         for feature, x, y, tol in flags:
             findings.append({"pilot": pilot, "level": level, "seed": seed, "a": va, "b": vb, "k": None, "actor": "", "feature": feature, "value_a": x, "value_b": y, "tol": tol})
-        frames = data.get("frames") or []
+        frames = [f for f in data.get("frames") or [] if not f.get("excluded_confound")]
         fa = [f for f in frames if (f.get("level"), f["seed"], f["variant"]) == (level, seed, va)]
         fb = [f for f in frames if (f.get("level"), f["seed"], f["variant"]) == (level, seed, vb)]
         flags, miss, n = compare_frames(pilot, fa, fb)
