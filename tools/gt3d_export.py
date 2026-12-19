@@ -14,6 +14,7 @@ import math
 import os
 
 STILL_M = 0.01
+ANALYTIC_SHRINK_M = 0.35                             # a vehicle's box is bigger than its rounded body: the analytic test uses it this much smaller on every side (85% bone agreement with the seg on seeds 1, 3-7)
 BONE_PAD_PX = 4                                      # margin round the walker's projected bones when finding its own instance id
 LANE_BEFORE_M, LANE_AFTER_M = 20.0, 15.0           # the A2 ego-lane strip around the bus nose line (scenarios/a2.py)
 
@@ -124,6 +125,44 @@ def seg_visibility(frames, seg_dir):
     return out
 
 
+def segment_hits_box(a, b, rec):
+    """True if the segment a-b passes through the (yaw-turned) bounding box of the vehicle ``rec`` (slab test in the box's frame)."""
+    cx, cy, cz = centre(rec)
+    half = [max(0.05, e - ANALYTIC_SHRINK_M) for e in rec["extent"]]
+    yaw = math.radians(rec["rot"][1])
+    c, s = math.cos(yaw), math.sin(yaw)
+    local = lambda p: ((p[0] - cx) * c + (p[1] - cy) * s, -(p[0] - cx) * s + (p[1] - cy) * c, p[2] - cz)
+    p, q = local(a), local(b)
+    lo, hi = 0.0, 1.0
+    for i in range(3):
+        d = q[i] - p[i]
+        if abs(d) < 1e-9:
+            if abs(p[i]) > half[i]:
+                return False
+            continue
+        t0, t1 = sorted(((-half[i] - p[i]) / d, (half[i] - p[i]) / d))
+        lo, hi = max(lo, t0), min(hi, t1)
+        if lo > hi:
+            return False
+    return True
+
+
+def analytic_visibility(frames):
+    """``{frame stem: {walker id: {bone: label}}}`` from the 3D poses alone, for a run whose segmentation does not resolve the walker: ``blocked`` when the segment from the pole camera to the bone
+    passes through the box of a vehicle (the bus, a car), else ``walker``; ``offscreen`` outside the image. Trees and buildings are not in the 3D list, so they never block."""
+    out = {}
+    for f in frames:
+        pose = f.get("pose")
+        if not pose:
+            continue
+        cam = pose["camera"][:3]
+        cars = [r for r in f["gt3d"] if r.get("extent") and not r.get("bones")]
+        out[os.path.splitext(f["file"])[0]] = {"{}".format(r["id"]): {
+            name: "offscreen" if not (pixel(pose, xyz) and 0 <= pixel(pose, xyz)[0] < pose["width"] and 0 <= pixel(pose, xyz)[1] < pose["height"]) else
+            "blocked" if any(segment_hits_box(cam, xyz, c) for c in cars) else "walker" for name, xyz in r["bones"].items()} for r in f["gt3d"] if r.get("bones")}
+    return out
+
+
 def export(frames, runs=(), seg_dir=None):
     """``(gt3d, bones, edges, vis)`` from the manifest frames and runs: every moving walker carries ``edge_dist_m`` (when the run's params give the road frame), ``edges`` is ``{run key: lane edges}``,
     ``vis`` is ``{frame stem: {walker id: {bone: label}}}`` from the pole's segmentation (``seg_visibility``, with ``seg_dir``) plus, as ``ego``, the dump's rays from the ego camera."""
@@ -142,6 +181,7 @@ def export(frames, runs=(), seg_dir=None):
         still = {i for i, seen in track.items() if len(seen) == len(fs) and all(math.dist(r["loc"], seen[0][1]["loc"]) < STILL_M and abs(r["rot"][1] - seen[0][1]["rot"][1]) < 0.1 for _, r in seen)}
         key = "{}_{}_s{}".format(level, variant, seed)
         seen_by_seg = seg_visibility(fs, seg_dir) if seg_dir else {}
+        analytic = analytic_visibility(fs) if seg_dir else {}
         out[key] = [actor(seen[0][1]) for i, seen in sorted(track.items()) if i in still]
         road = lane_frame(params.get((level, variant, seed), {}))
         if road:
@@ -155,6 +195,8 @@ def export(frames, runs=(), seg_dir=None):
             from_ego = {r["id"]: r["bones_vis_ego"] for r in f["gt3d"] if r.get("bones_vis_ego")}
             if seg_dir:
                 vis[stem] = seen_by_seg.get(stem, {})
+                if any(label == "unknown" for labels in vis[stem].values() for label in labels.values()):
+                    vis[stem] = dict(analytic.get(stem, {}), source="analytic")
             if from_ego:
                 vis.setdefault(stem, {})["ego"] = {"{}".format(i): b for i, b in from_ego.items()}
     return out, bones, edges, vis

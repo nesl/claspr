@@ -50,3 +50,11 @@ def test_bones_vis_is_seg_based_and_the_ego_rays_ride_along(tmp_path):
     _, _, _, vis = G.export(frames, seg_dir=str(tmp_path))
     assert vis["L0_v_s1_p00"] == {"2": {"hand": "walker", "foot": "offscreen"}, "ego": {"2": {"hand": "Vehicles"}}}
     assert vis["L0_v_s1_p02"]["2"]["hand"] == "blocked" and G.poses(frames)["L0_v_s1_p00"]["fov"] == 90.0
+
+
+def test_analytic_visibility_blocks_a_bone_behind_a_vehicle_box_only():
+    pose = {"camera": [0, 0, 0, 0, 0, 0], "width": 100, "height": 100, "fov": 90.0}
+    car = dict(rec(1, [10.0, 0.0, 0.0]), extent=[2.0, 2.0, 2.0], bbox_loc=[0.0, 0.0, 0.0])
+    frame = {"file": "f.png", "pose": pose, "gt3d": [car, rec(2, [20.0, 0.0, 0.0], bones={"behind": [20.0, 0.0, 0.0], "beside": [20.0, 8.0, 0.0], "ahead": [5.0, 0.0, 0.0]})]}
+    labels = G.analytic_visibility([frame])["f"]["2"]
+    assert labels == {"behind": "blocked", "beside": "walker", "ahead": "walker"}
