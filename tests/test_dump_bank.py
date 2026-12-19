@@ -352,3 +352,20 @@ def test_c1_dumps_the_early_window_once_with_both_instructions_and_a_long_post_c
     assert early[0]["label_white"] == "AHEAD_2|HOLD" and early[0]["label_grey_left"] == "LEFT|HOLD"
     assert early[0]["instruction_white"] == "follow the white van" and early[0]["region_text_grey_left"] == "left lane"
     assert max(f["t_from_onset_s"] for f in wf if not f.get("early")) == pytest.approx(6.0)
+
+
+def test_target_bg_dE_is_zero_on_a_matching_background_and_large_for_a_white_box_on_dark():
+    pytest.importorskip("cv2")
+    flat = np.full((200, 300, 3), 90, np.uint8)
+    assert D.target_bg_dE(flat, [100, 60, 160, 140]) == pytest.approx(0.0, abs=1e-6)
+    img = flat.copy()
+    img[60:140, 100:160] = 255
+    assert D.target_bg_dE(img, [100, 60, 160, 140]) > 40.0
+    assert D.target_bg_dE(img, None) is None and D.target_bg_dE(img, [10, 10, 12, 12]) is None
+
+
+def test_c1_rows_carry_the_ray_test_occlusion_colour_separation_and_the_visibility_warning(carla, tmp_path):
+    pytest.importorskip("cv2")
+    from scenarios import c1
+    entry, frames = D.dump_run(fc.make_ctx(1), c1, "c1", "white", 1, str(tmp_path), level="L1")
+    assert "unreliable" in entry["notes"] and all("target_occluded" in f and "target_bg_dE" in f and "occlusion_method" in f for f in frames)

@@ -89,6 +89,32 @@ ONSET = {"b1": _flag("onset"), "b2": _flag("onset"), "b3": _flag("launch"), "c1"
 
 
 # ---- geometry and encoding (CARLA-free)
+def target_bg_dE(rgb, box, ring=0.5):
+    """Colour separation of a key actor from its surroundings: the CIE76 distance (ΔE) between the mean Lab of the central part of its GT box and the mean Lab of the
+    ring around it (the box grown by ``ring`` of its size on every side, minus the box); None when the box is missing or has no ring inside the frame."""
+    import cv2
+
+    if not box:
+        return None
+    h, w = rgb.shape[:2]
+    x1, y1, x2, y2 = [int(round(v)) for v in box]
+    bw, bh = x2 - x1, y2 - y1
+    if bw < 5 or bh < 5:
+        return None
+    gx, gy = int(bw * ring), int(bh * ring)
+    X1, Y1, X2, Y2 = max(0, x1 - gx), max(0, y1 - gy), min(w, x2 + gx), min(h, y2 + gy)
+    patch = cv2.cvtColor(np.ascontiguousarray(rgb[Y1:Y2, X1:X2]), cv2.COLOR_RGB2LAB).astype(float)
+    lab = patch * np.array([100.0 / 255.0, 1.0, 1.0]) - np.array([0.0, 128.0, 128.0])
+    inside = np.zeros(lab.shape[:2], bool)
+    cx, cy = bw // 5, bh // 5                                              # the central 60% of the box: its edges are background-mixed
+    inside[y1 - Y1 + cy:y2 - Y1 - cy, x1 - X1 + cx:x2 - X1 - cx] = True
+    outer = np.ones(lab.shape[:2], bool)
+    outer[y1 - Y1:y2 - Y1, x1 - X1:x2 - X1] = False
+    if not inside.any() or not outer.any():
+        return None
+    return float(np.linalg.norm(lab[inside].mean(0) - lab[outer].mean(0)))
+
+
 def to_rgb(bgr):
     """The runner's BGR array (CARLA's BGRA bytes without alpha) as RGB."""
     return np.ascontiguousarray(bgr[:, :, ::-1])
@@ -479,6 +505,10 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                     i = round((record["t_rel"] - lo) / EVERY_S)
                     if 0 <= i <= round((hi - lo) / EVERY_S) and abs(record["t_rel"] - (lo + i * EVERY_S)) < early.get(i, (9.0,))[0]:
                         early[i] = (abs(record["t_rel"] - (lo + i * EVERY_S)), row["t_sim"], record, rgb)
+                first = next((k for k in record["keys"].values() if k["box"]), None)
+                record["extra_fields"] = {"target_bg_dE": target_bg_dE(rgb, first["box"] if first else None)}
+                if "target_occluded" in row:
+                    record["extra_fields"].update(target_occluded=row["target_occluded"], occluder=row["occluder"] or None, occlusion_method="line-of-sight ray test, camera to target centre against every other actor's footprint (not pixel visibility)")
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
                 end_t = onset_t + after
@@ -503,6 +533,8 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
              "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction", "notes") if k in built["params"]}}
+    if pilot in EARLY:
+        entry["notes"] = "C1: use target_occluded / occluder (line-of-sight ray test) for occlusion; <name>_visible and <name>_visible_frac are unreliable for these vans (one instance id per mesh) and must not gate; target_bg_dE is the CIE76 distance of the target's mean Lab from its surrounding ring"
     entry["provenance"] = provenance(entry["options"], sheet)
     if entry["status"] == "ok":
         os.makedirs(out_dir, exist_ok=True)
@@ -515,7 +547,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": from_onset, "capture_offset_s": offset,
                             "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "lanes_px": record["lanes_px"], "pose": record["pose"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
-                            "render_version": sheet, **flat_fields(record["keys"]), **extra})
+                            "render_version": sheet, **flat_fields(record["keys"]), **record.get("extra_fields", {}), **extra})
 
         for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after):
             emit(k, offset, record, rgb, k * EVERY_S)
@@ -698,7 +730,7 @@ def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
                      "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
                      "instruction": run["params"].get("instruction"), "t_from_onset_s": f["t_from_onset_s"], "render_version": run.get("provenance", {}).get("sheet"),
-                     "objects": objects_of(f["keys"]), **flat_fields(f["keys"]), **{k: v for k, v in f.items() if k == "early" or k == "shared_by_variants" or k.startswith(("label_", "region_text_", "instruction_"))}})
+                     "objects": objects_of(f["keys"]), **flat_fields(f["keys"]), **{k: v for k, v in f.items() if k in ("early", "shared_by_variants", "target_bg_dE", "target_occluded", "occluder", "occlusion_method") or k.startswith(("label_", "region_text_", "instruction_"))}})
     return rows
 
 
