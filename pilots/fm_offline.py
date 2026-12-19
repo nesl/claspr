@@ -269,12 +269,21 @@ def frames_for(row, framing, rows_by_key, load=open_image):
 
 # ---- prompts
 OPTION = re.compile(r"^([A-F])\) (.*)$")
+INLINE = re.compile(r"[A-F] = [^,.\n]+(?:, [A-F] = [^,.\n]+)+")
+INLINE_ONE = re.compile(r"([A-F]) = ([^,.\n]+)")
 
 
 def reorder(text, labels, order):
     """The prompt with its options in ``order`` (indexes of the original options), re-lettered A, B, ...; returns ``(text, labels)``."""
     lines = text.split("\n")
     idx = [i for i, l in enumerate(lines) if OPTION.match(l)]
+    inline = INLINE.search(text) if not idx else None
+    if inline:                                               # "Choose: A = keep, B = slow, C = stop."
+        options = [m.group(2) for m in INLINE_ONE.finditer(inline.group(0))]
+        if len(options) != len(labels):
+            raise ValueError("cannot reorder: %d inline options, %d labels" % (len(options), len(labels)))
+        new = ", ".join("%s = %s" % (fm_loop.LETTERS[n], options[o]) for n, o in enumerate(order))
+        return text[:inline.start()] + new + text[inline.end():], [labels[o] for o in order]
     if not idx or len(idx) != len(labels) or idx != list(range(idx[0], idx[0] + len(idx))):
         raise ValueError("cannot reorder: the options are not %d consecutive 'X) ...' lines" % len(labels))
     options = [OPTION.match(lines[i]).group(2) for i in idx]

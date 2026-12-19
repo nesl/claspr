@@ -668,3 +668,10 @@ def test_load_bank_skips_excluded_confound_rows(tmp_path):
     with open(path, "w") as f:
         f.writelines(json.dumps(r) + "\n" for r in rows)
     assert len(fo.load_bank(str(tmp_path))) == len(rows) - 1
+
+
+def test_reorder_relabels_inline_options_of_the_c2_speed_head():
+    text, labels = fm_loop.prompt_texts("C2", None)["speed"]
+    for order, line in (([1, 2, 0], "A = slow down, B = stop, C = keep current speed."), ([0, 1, 2], "A = keep current speed, B = slow down, C = stop.")):
+        new, new_labels = fo.reorder(text, labels, order)
+        assert line in new and new_labels == [labels[o] for o in order] and new.endswith("Answer with one letter only.")
