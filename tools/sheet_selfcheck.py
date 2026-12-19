@@ -30,6 +30,16 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from pilots.dump_bank import sky_check  # noqa: E402
 
+MAGENTA_MAX = 0.002   # share of pixels near (255, 0, 255) above which a front/pole frame has a missing texture (or a debug marker) in view
+MAGENTA_TOL = 60
+
+
+def check_magenta(rgb):
+    near = (rgb[:, :, 0] > 255 - MAGENTA_TOL) & (rgb[:, :, 1] < MAGENTA_TOL) & (rgb[:, :, 2] > 255 - MAGENTA_TOL)
+    share = float(near.mean())
+    return "texture: %.2f%% of the pixels are magenta (missing texture or a debug marker in view)" % (100 * share) if share > MAGENTA_MAX else None
+
+
 DIFF_MIN = 1.0   # mean abs pixel difference (0-255) below which two frames count as the same image
 
 
@@ -55,7 +65,7 @@ def check_colour(rec, rgb):
         return None
     if rec.get("view", "front") == "front" and sky_check(rgb) < -10:          # a white or overexposed sky is neutral; only a clearly warm sky is wrong
         return "colour order: top rows red-dominant (BGR/RGB swap?)"
-    return None
+    return check_magenta(rgb)
 
 
 def check_tint(rgb):

@@ -76,3 +76,13 @@ def test_blue_cast_scene_fails_and_a_warm_scene_passes(tmp_path):
         Image.fromarray(a).save(p)
         msgs = [m for _, m in S.run([rec(p, 1, 0)])]
         assert (not any("blue-dominant" in m for m in msgs)) == ok
+
+
+def test_a_magenta_patch_in_a_front_frame_fails_but_not_in_the_top_down_view(tmp_path):
+    a = np.random.RandomState(0).randint(0, 40, (100, 200, 3)).astype(np.uint8)
+    a[:20] = (80, 120, 220)
+    a[60:90, 50:150] = (255, 0, 255)
+    p = str(tmp_path / "m.png")
+    Image.fromarray(a).save(p)
+    assert any("magenta" in m for _, m in S.run([rec(p, 1, 0)]))
+    assert not any("magenta" in m for _, m in S.run([rec(p, 1, 0, view="bev")]))
