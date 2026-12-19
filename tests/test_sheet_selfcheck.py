@@ -65,3 +65,14 @@ def test_bev_grass_and_cli(tmp_path, capsys):
     f.write_text(json.dumps({"frames": [dict(ok, grass_bbox=None, ego_lane=None)]}))
     assert S.main(["--frames-json", str(f)]) == 1
     assert "ego lane id missing" in capsys.readouterr().out
+
+
+def test_blue_cast_scene_fails_and_a_warm_scene_passes(tmp_path):
+    cool = np.zeros((100, 200, 3), np.uint8)
+    cool[:, :] = (150, 180, 250)
+    warm = cool[:, :, ::-1].copy()
+    for name, a, ok in (("cool.png", cool, False), ("warm.png", warm, True)):
+        p = str(tmp_path / name)
+        Image.fromarray(a).save(p)
+        msgs = [m for _, m in S.run([rec(p, 1, 0)])]
+        assert (not any("blue-dominant" in m for m in msgs)) == ok

@@ -9,7 +9,7 @@ Schema of FILE: ``{"frames": [record, ...]}`` (or a bare list). One record per c
   sim_time    simulation seconds (required)
   t_req       requested sample offset from onset in s, e.g. -1, 0, 0.5, 1, 2 (required for the frozen-tick check)
   series      "hazard" / "control" / ... ; frames of one series are compared in t_req order (default "")
-  view        "front", "pole" or "bev" (default "front"); front/pole get the sky colour check, bev the grass check
+  view        "front", "pole" or "bev" (default "front"); front/pole get the sky check, bev the grass check, all the warm/cool pixel check
   ego_lane    ego lane id (check d)
   actor_lanes list of the key actors' lane ids (check d)
   bbox        actor projected box [x1, y1, x2, y2] in pixels, or null when not projected (check c)
@@ -53,8 +53,17 @@ def check_colour(rec, rgb):
         if patch.size and patch[:, :, 1].mean() <= patch[:, :, 2].mean():
             return "colour order: grass patch not green-dominant (BGR/RGB swap?)"
         return None
-    if sky_check(rgb) <= 0:
-        return "colour order: top rows not blue-dominant (BGR/RGB swap?)"
+    if sky_check(rgb) < -10:          # a white or overexposed sky is neutral; only a clearly warm sky is wrong
+        return "colour order: top rows red-dominant (BGR/RGB swap?)"
+    return None
+
+
+def check_tint(rgb):
+    """A daylight street scene has warm pixels (brick, roofs, dirt, skin) and few strongly blue ones: a swap or a blue-cast render has the opposite."""
+    r, b = rgb[:, :, 0].astype(int), rgb[:, :, 2].astype(int)
+    warm, cool = float((r - b > 25).mean()), float((b - r > 25).mean())
+    if cool > 0.4 and cool > 5 * warm:
+        return "colour: blue-dominant scene (%.0f%% cool vs %.0f%% warm pixels): R/B swap or a broken render" % (100 * cool, 100 * warm)
     return None
 
 
@@ -118,7 +127,7 @@ def run(frames, expect=None, min_px=20):
             continue
         images[rec["path"]] = rgb
         size = rec.get("size") or [rgb.shape[1], rgb.shape[0]]
-        msgs = [check_colour(rec, rgb), check_actor(rec, size, min_px)] + check_lanes(rec, expect)
+        msgs = [check_colour(rec, rgb), check_tint(rgb), check_actor(rec, size, min_px)] + check_lanes(rec, expect)
         fails += [(rec["path"], m) for m in msgs if m]
     series = {}
     for rec in frames:
