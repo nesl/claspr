@@ -85,7 +85,7 @@ def main(argv=None):
             fid = "{}_{}_{}_s{}_{:+d}".format(pilot, fr["level"], fr["variant"], fr["seed"], fr["k"])
             fr.update(flags.get(fid, {}))
             fr["paired"] = paired[fid]
-        data["flags_applied"] = {"cue_lowcontrast": n_low, "cue_belowheight": sum(1 for r in rows if r.get("cue_belowheight")), "excluded_confound": n_ex, "exclude": a.exclude}
+        data["flags_applied"] = {"cue_lowcontrast": sum(1 for r in rows if r.get("cue_lowcontrast")), "cue_belowheight": sum(1 for r in rows if r.get("cue_belowheight")), "excluded_confound": sum(1 for r in rows if r.get("excluded_confound")), "exclude": a.exclude}
         json.dump(data, open(path + ".tmp", "w"), indent=1)
         os.replace(path + ".tmp", path)
     print("cue_lowcontrast: {} rows, excluded_confound: {} rows".format(n_low, n_ex))
