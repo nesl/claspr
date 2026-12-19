@@ -67,7 +67,7 @@ def run(ctx, module, variant, seed, borrow, bev_at):
             if variant == "step_out" and onset is None and row.get("stepout"):
                 onset = t_rel
             tf = ctx.world.get_map()
-            labels[fid] = (t_rel, {"tick": tick, "ego_lane": tf.get_waypoint(ego.get_location()).lane_id, "walker": lane_text(tf, walker.get_location()),
+            labels[fid] = (t_rel, {"tick": tick, "ego_lane": tf.get_waypoint(ego.get_location()).lane_id, "walker": lane_text(tf, walker.get_location()), "bus_lane": tf.get_waypoint(built["actors"]["bus"].get_location()).lane_id,
                                    "dist": row["dist_ego_walker"], "d_nose": row["d_nose"], "ego_sees_walker": not row["occluded"],
                                    "pole_sees_walker": bool(row["pole_sees_walker"]), "lateral": row["walker_lateral_m"], "in_ego_lane": bool(row["walker_in_ego_lane"]),
                                    "ego_speed": row["ego_speed"], "collision": row["collision"],
@@ -165,7 +165,7 @@ def main(argv=None):
             for off in OFFSETS:
                 t, imgs, lab = rows[variant][off]
                 text = ["{} {} t{:+.1f}s tick {}".format(variant, cam, off, lab["tick"]),
-                        "dist walker {:.1f} m  ego lane {}".format(lab["dist"], lab["ego_lane"]),
+                        "dist walker {:.1f} m  ego lane {} bus lane {}".format(lab["dist"], lab["ego_lane"], lab["bus_lane"]),
                         "walker: {}".format(lab["walker"]),
                         "ego cast_ray: {}  pole: {}".format("CLEAR" if lab["ego_sees_walker"] else "BLOCKED", "CLEAR" if lab["pole_sees_walker"] else "BLOCKED")]
                 line.append(cell(imgs[cam], size, text))
