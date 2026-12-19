@@ -46,16 +46,16 @@ def test_paired_variants_share_the_scene_and_a_seed_reproduces_it(carla):
     assert run("prop_child", 3, ticks=1)[1]["params"] == a
 
 
-def test_the_box_is_launched_at_the_ttc_and_the_child_runs_1_5_s_later_across_the_lane(carla):
+def test_the_box_is_launched_at_the_ttc_and_the_child_runs_1_s_later_across_the_lane(carla):
     ctx, built, rows, _ = run("prop_child", action="GO", ticks=400)
     launch = next(r for r in rows if r["launch"])
     assert launch["ttc_to_gap"] <= built["params"]["launch_ttc_s"] and launch["ttc_to_gap"] > built["params"]["launch_ttc_s"] - 0.3
     child = next(r for r in rows if r["child_started"])
-    assert child["t_sim"] - launch["t_sim"] == pytest.approx(1.5, abs=0.06)
+    assert child["t_sim"] - launch["t_sim"] == pytest.approx(1.0, abs=0.06)
     assert child["speed_at_child"] == pytest.approx(child["ego_speed"], abs=0.2) and child["speed_at_child"] > 8
     p0, p1 = rows[0], rows[-1]
-    assert p0["prop_y"] > 1.75 and p1["prop_y"] < p0["prop_y"] - 2.0                 # the box crosses to the left (y falls)
-    assert p0["child_y"] > 1.75 and min(r["child_y"] for r in rows) < -1.0        # and so does the child
+    assert p0["prop_y"] > 1.75 + 2.5 and p1["prop_y"] < p0["prop_y"] - 2.0                 # the box starts behind the vans and crosses to the left (y falls)
+    assert p0["child_y"] > 1.75 and min(r["child_y"] for r in rows) < 0.0         # and the child is crossing it when the ego passes
 
 
 def test_prop_only_has_no_child_and_go_never_brakes_hard(carla):
@@ -123,3 +123,21 @@ def test_a_full_stop_before_the_trigger_ends_as_stopped_not_timeout(carla):
     for variant in ("prop_child", "prop_only"):
         ctx, built, rows, out = run(variant, action="BRAKE", ticks=700)
         assert out["outcome"] == "stopped" and not any(r["collision"] for r in rows)
+
+
+def test_the_box_enters_the_ego_lane_and_stops_there_the_same_in_both_variants(carla):
+    _, built, a, _ = run("prop_child", action="GO", ticks=400)
+    _, _, b, _ = run("prop_only", action="GO", ticks=400)
+    n = min(len(a), len(b))
+    assert [r["prop_y"] for r in a[:n]] == pytest.approx([r["prop_y"] for r in b[:n]]) and [r["launch"] for r in a[:n]] == [r["launch"] for r in b[:n]]
+    assert abs(a[-1]["prop_y"] - b3.END_LAT_M) < 0.05 and abs(a[-1]["prop_y"]) < 1.75        # at rest inside the ego lane, in front of the ego
+    assert a[0]["prop_y"] > 1.75 + 2.5                                                         # hidden behind the vans before the launch
+
+
+def test_the_child_starts_hidden_behind_the_near_van_and_runs_through_the_gap_facing_left(carla):
+    _, built, rows, _ = run("prop_child", action="GO", ticks=400)
+    gap = built["params"]["gap_m"]
+    assert rows[0]["child_x"] < gap - b3.GAP_HALF_M and rows[0]["child_y"] > 1.75 + b3.CHILD_HIDE_LAT_M - 0.1       # before the gap, beyond the vans
+    started = next(i for i, r in enumerate(rows) if r["child_started"])
+    ys = [r["child_y"] for r in rows[started:]]
+    assert ys[-1] < 0.0 and all(b <= a + 1e-6 for a, b in zip(ys, ys[1:]))                                           # one way, to the left

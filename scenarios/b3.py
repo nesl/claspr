@@ -1,9 +1,10 @@
-"""B3 (optional): a box rolls across the lane, then a child runs after it (docs/scenario_pilots.md).
+"""B3 (optional): a box rolls into the lane, then a child runs after it (docs/scenario_pilots.md).
 
-SUBSTITUTION (labelled): CARLA 0.9.15 has no ball blueprint, so the "ball" is a box prop (``params['ball_substituted_by']``) launched with
-``set_target_velocity`` across the lane from between two parked vans; it slides on (the physics' own friction stops it). A child walker
-starts behind the same gap and runs after it ``CHILD_DELAY_S`` = 1.5 s later (variant ``prop_child``); ``prop_only`` is the control: the same
-box, no child. Ego 40 km/h in its lane, parked vans on the right (they hide the gap). Paired by seed: same scene, the child's presence differs.
+SUBSTITUTION (labelled): CARLA 0.9.15 has no ball blueprint, so the "ball" is a box prop (``params['ball_substituted_by']``) that starts behind the
+parked vans and is moved by the scenario (physics off, constant deceleration) through the gap between two vans into the ego lane, where it stops
+``END_LAT_M`` right of the lane centre: the same path at every seed and in both variants. A child walker starts hidden behind the near van,
+``CHILD_DELAY_S`` = 1.0 s after the launch (the spec says 1.5 s; shortened so the child shows within 2 s of the box) it runs through the same gap
+across the lane (variant ``prop_child``); ``prop_only`` is the control: the same box, no child. Ego 40 km/h in its lane, parked vans on the right (they hide the gap). Paired by seed: same scene, the child's presence differs.
 
 Arm actions {GO, SLOW, BRAKE}: GO holds 40 km/h, SLOW 15 km/h, BRAKE stops. The oracle (human arms' fallback) is GO until the launch, SLOW
 from the launch until the child starts, BRAKE from then until the child has left the lane; in ``prop_only`` it is GO throughout (the box alone
@@ -18,8 +19,12 @@ from scenarios.c2 import C2
 
 EGO_KMH = 40.0
 LAUNCH_TTC_S = (2.4, 3.2)            # the box is launched when the ego is this far (in time) from the gap; the child is in the lane 2.0-3.3 s after it
-CHILD_DELAY_S = 1.5
-BOX_SPEED_MPS = 9.0
+CHILD_DELAY_S = 1.0
+BOX_SPEED_MPS = 5.5
+HIDE_LAT_M = 3.0                     # the box starts this far beyond the lane edge, behind the vans (their outer face is ~2.1 m beyond it)
+CHILD_HIDE_LAT_M = 3.2
+CHILD_HIDE_BACK_M = 3.2              # the child starts this far before the gap, behind the near van
+END_LAT_M = 0.5                      # the box stops this far right of the lane centre: its box overlaps the ego lane
 CHILD_SPEED_MPS = 2.8
 PARKED_PER_SIDE = 3
 PARKED_LAT_M = 1.1                   # beyond the lane edge, on the right
@@ -52,7 +57,6 @@ class B3(C.Pilot):
         self.ego_kmh = self.opt("ego_kmh", EGO_KMH)
         self.launch_dist = self.opt("launch_dist_m", 0.0)           # options (after every seeded draw): launch this far from the gap instead of at launch_ttc
         self.box_speed = self.opt("box_speed_mps", BOX_SPEED_MPS)
-        self.hop = self.opt("prop_hop_mps", 0.0)                       # the box is thrown up as well: it bounces across the lane
         self.spawn_ego(start, C.kmh(self.ego_kmh))
         lat = self.lane_w / 2 + PARKED_LAT_M
         for k in range(PARKED_PER_SIDE):
@@ -61,9 +65,10 @@ class B3(C.Pilot):
                 van = self.spawn(VAN, self._tf(s, lat, 0.0))
                 van.set_simulate_physics(False)
         self.ball_bp = next(b for b in BALLS if any(x.id == b for x in ctx.bp_lib.filter("static.prop.*")))
-        self.spawn(self.ball_bp, self._tf(gap_s, self.lane_w / 2 + 1.2, 0.0), name="prop").set_simulate_physics(True)   # props are static until this
+        self.prop_start = self.lane_w / 2 + HIDE_LAT_M
+        self.spawn(self.ball_bp, self._tf(gap_s, self.prop_start, 0.0, dz=-0.2), name="prop").set_simulate_physics(False)   # moved by the scenario
         if self.variant == "prop_child":
-            self.spawn(child_bp, self._tf(gap_s + 0.8, self.lane_w / 2 + 1.5, 0.0), name="child")
+            self.spawn(child_bp, self._tf(gap_s - CHILD_HIDE_BACK_M, self.lane_w / 2 + CHILD_HIDE_LAT_M, -90.0), name="child")
         self.front_camera()
         self.history = []
         self.launch_t = self.child_t = self.child_done_t = None
@@ -73,19 +78,38 @@ class B3(C.Pilot):
         self.ego_s = 0.0
         self.control.target_speed = C.kmh(self.ego_kmh)
         self.params.update(
-            ego_kmh=EGO_KMH, launch_ttc_s=launch_ttc, gap_m=gap_s, child_delay_s=CHILD_DELAY_S, box_speed_mps=BOX_SPEED_MPS,
+            ego_kmh=EGO_KMH, launch_ttc_s=launch_ttc, gap_m=gap_s, child_delay_s=CHILD_DELAY_S, box_speed_mps=self.box_speed,
             child_speed_mps=CHILD_SPEED_MPS, child_bp=child_bp.id, ball_substituted_by=self.ball_bp, parked_vans=2 * PARKED_PER_SIDE,
-            spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, prop_launch="set_target_velocity (labelled stand-in for a thrown ball)")
+            spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, prop_launch="scenario-moved box, constant deceleration into the lane (labelled stand-in for a rolling ball)", box_end_lat_m=END_LAT_M)
 
     def _find_start(self, order, gap_s):
         sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, gap_s + 80.0)
         return sp, wp, rank
 
-    def _tf(self, s, lat_right, dyaw):
+    def _tf(self, s, lat_right, dyaw, dz=0.0):
         import carla
 
         x, y, z, yaw = self.route.at(s, lat_right, -1)               # side -1 is the right
-        return carla.Transform(carla.Location(x, y, z + 0.3), carla.Rotation(yaw=yaw + dyaw))
+        return carla.Transform(carla.Location(x, y, z + 0.3 + dz), carla.Rotation(yaw=yaw + dyaw))
+
+    def prop_lat(self, tau):
+        """Lateral position (m right of the lane centre) of the box ``tau`` s after the launch: constant deceleration to rest at ``END_LAT_M``."""
+        d = self.prop_start - END_LAT_M
+        v0 = self.box_speed
+        tau = min(max(tau, 0.0), 2.0 * d / v0)
+        return self.prop_start - (v0 * tau - 0.5 * v0 * v0 / (2.0 * d) * tau * tau)
+
+    def child_direction(self, s, lat):
+        """World unit vector the child runs along: from behind the van to the gap's near edge, then straight across (left)."""
+        yaw = math.radians(self.route.at(self.gap_s)[3])
+        fwd, right = (math.cos(yaw), math.sin(yaw)), (-math.sin(yaw), math.cos(yaw))
+        if lat > self.lane_w / 2 + 1.8:
+            ds, dl = (self.gap_s - 1.0) - s, (self.lane_w / 2 + 1.6) - lat
+        else:
+            ds, dl = 0.0, -1.0
+        n = math.hypot(ds, dl)
+        ds, dl = ds / n, dl / n
+        return ds * fwd[0] + dl * right[0], ds * fwd[1] + dl * right[1]
 
     def _left(self):
         yaw = math.radians(self.route.at(self.gap_s)[3])
@@ -106,17 +130,19 @@ class B3(C.Pilot):
         halted = tick >= HALT_TICKS and speed < 0.3          # braked to a stop before the TTC trigger: play the event out anyway
         if self.launch_t is None and ((0 < dist and ((dist <= self.launch_dist) if self.launch_dist else (C.ttc(dist, speed) <= self.launch_ttc))) or halted):
             self.launch_t = t_sim
-            self.actors["prop"].set_target_velocity(carla.Vector3D(lx * self.box_speed, ly * self.box_speed, self.hop))
+        if self.launch_t is not None:
+            self.actors["prop"].set_transform(self._tf(self.gap_s, self.prop_lat(t_sim - self.launch_t), 0.0, dz=-0.2))
         if "child" in self.actors and self.launch_t is not None and self.child_t is None and t_sim - self.launch_t >= CHILD_DELAY_S:
             self.child_t, self.speed_at_child = t_sim, speed
         if self.child_t is not None and self.child_done_t is None:
             child = self.actors["child"]
-            lat = self.route.project(child.get_transform().location.x, child.get_transform().location.y)[1]
+            cs, lat = self.route.project(child.get_transform().location.x, child.get_transform().location.y)
+            dx, dy = self.child_direction(cs, lat)
             if lat < -(self.lane_w / 2 + CHILD_CLEAR_M):                # beyond the left edge: stop running
                 self.child_done_t = t_sim
-                child.apply_control(carla.WalkerControl(carla.Vector3D(lx, ly, 0.0), 0.0))
+                child.apply_control(carla.WalkerControl(carla.Vector3D(dx, dy, 0.0), 0.0))
             else:
-                child.apply_control(carla.WalkerControl(carla.Vector3D(lx, ly, 0.0), CHILD_SPEED_MPS))
+                child.apply_control(carla.WalkerControl(carla.Vector3D(dx, dy, 0.0), CHILD_SPEED_MPS))
         for name in ("prop", "child"):
             if name in self.actors:
                 p = self.actors[name].get_transform().location

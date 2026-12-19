@@ -52,7 +52,7 @@ LEVELS = {
     "c2": {"L0": {"approach_m": 12.0, "cone_spacing_taper_m": 0.7, "barrier_boards": 8}, "L1": {}, "L2": {"approach_m": 40.0}},
     "b1": {"L0": {"onset_dist_m": 10.0, "ego_kmh": 15.0, "turn_s": 0.2, "cross_speed_mps": 2.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "a2": {"L0": {"step_ttc_s": 0.9, "halfout_m": 1.0}, "L1": {}, "L2": {"step_ttc_s": 3.3}},
-    "b3": {"L0": {"launch_dist_m": 12.0, "ego_kmh": 15.0, "box_speed_mps": 7.0, "prop_hop_mps": 2.5}, "L1": {}, "L2": {"launch_dist_m": 45.0}},
+    "b3": {"L0": {"launch_dist_m": 12.0, "ego_kmh": 15.0, "box_speed_mps": 7.0}, "L1": {}, "L2": {"launch_dist_m": 45.0}},
 }
 CAM_FOV = 90.0
 DET_IOU = 0.3
@@ -241,9 +241,10 @@ def apply_options(module, ctx, options):
     ctx.options = {k: v for k, v in options.items() if k not in own}
 
 
-def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None):
+def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False):
     """One run, no model in the loop; returns the run entry (dict) and the frame entries; writes the PNGs. ``onset_borrowed``: seconds since the run
-    start of the paired hazard's onset, used when this variant has none of its own."""
+    start of the paired hazard's onset, used when this variant has none of its own. ``bev``: also save one top-down spectator frame at the onset
+    (``<level>_<variant>_s<seed>_bev.png``, over the midpoint of the ego and the first key actor)."""
     import cv2
 
     frames, buffer, rows = queue.Queue(), collections.deque(maxlen=int((BEFORE_S + 1.0) * ctx.cam_hz) + 2), []
@@ -256,6 +257,10 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         s.listen(lambda image, s=s: frames.put((s, image)))
     oracle = built.get("oracle") or (lambda t: "")
     keys = key_actors(ctx.world, pilot, built)
+    bev_q, bev_cam, bev_rgb = queue.Queue(), None, None
+    if bev:
+        bev_cam = spawn_bev(ctx, built["ego"])
+        bev_cam.listen(bev_q.put)
     t_start, onset_t, source, entries, end_t, checked, got_last = None, None, None, [], None, None, False
     wall0 = time.monotonic()
     try:
@@ -274,6 +279,12 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 source = "oracle change" if onset_t is not None else None
             if onset_t is None and onset_borrowed is not None and row["t_sim"] - t_start >= onset_borrowed:
                 onset_t, source = row["t_sim"], "borrowed from the hazard run of the same seed"
+            if bev_cam is not None:
+                bev_cam.set_transform(bev_transform(built["ego"], keys))
+                while not bev_q.empty():
+                    img = bev_q.get_nowait()
+                    if onset_t is not None and bev_rgb is None and getattr(img, "frame", frame_id) >= frame_id:
+                        bev_rgb = to_rgb(R.to_bgr(img))
             image = None
             wait = 0.0 if got_last else 1.0           # the camera runs at every other world tick: wait for it only when the last tick had none
             while True:
@@ -291,7 +302,8 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 checked = sky_check(rgb) if checked is None else checked
                 cam_t = getattr(image, "transform", None) or camera.get_transform()
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(oracle(row["t_sim"])), "ego_speed": row["ego_speed"],
-                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height)}
+                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height),
+                          "lanes": lane_ids(ctx, built["ego"], keys)}
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
                 end_t = onset_t + AFTER_S
@@ -301,6 +313,9 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 break
         outcome = out["outcome"]
     finally:
+        if bev_cam is not None:
+            bev_cam.stop()
+            bev_cam.destroy()
         for s in listening:
             try:
                 s.stop()
@@ -319,8 +334,47 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": k * EVERY_S, "capture_offset_s": offset,
-                            "label": record["label"], "keys": record["keys"], "det": None, "ego_speed": record["ego_speed"]})
+                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"]})
+        if bev_rgb is not None:
+            entry["bev"] = "{}_{}_s{}_bev.png".format(level, variant, seed)
+            cv2.imwrite(os.path.join(out_dir, entry["bev"]), to_rgb(bev_rgb))
     return entry, entries
+
+
+def lane_ids(ctx, ego, keys):
+    """``{name: lane_id}`` of the ego and of each key actor (nearest member), from the map."""
+    def lane(actor):
+        return ctx.map.get_waypoint(actor.get_transform().location).lane_id
+    out = {"ego": lane(ego)}
+    for name, actors in keys.items():
+        if actors:
+            e = ego.get_transform().location
+            out[name] = lane(min(actors, key=lambda a: math.dist((a.get_transform().location.x, a.get_transform().location.y), (e.x, e.y))))
+    return out
+
+
+BEV_HEIGHT_M = 40.0
+
+
+def spawn_bev(ctx, ego):
+    """A downward camera (1280 x 720, fov 90) for the onset spectator shot; ``bev_transform`` moves it every tick."""
+    import carla
+
+    bp = ctx.bp_lib.find("sensor.camera.rgb")
+    for key, value in (("image_size_x", 1280), ("image_size_y", 720), ("fov", 90), ("sensor_tick", 1.0 / ctx.cam_hz)):
+        bp.set_attribute(key, str(value))
+    return ctx.world.spawn_actor(bp, carla.Transform(ego.get_transform().location, carla.Rotation(pitch=-90)))
+
+
+def bev_transform(ego, keys):
+    """Straight down over the midpoint of the ego and the first key actor, the image's up being the ego's heading."""
+    import carla
+
+    e = ego.get_transform()
+    actor = next((a[0] for a in keys.values() if a), None)
+    p = actor.get_transform().location if actor is not None else e.location
+    return carla.Transform(carla.Location((e.location.x + p.x) / 2, (e.location.y + p.y) / 2, e.location.z + BEV_HEIGHT_M),
+                           carla.Rotation(pitch=-90, yaw=e.rotation.yaw))
 
 
 def merge_manifest(path, pilot, entry, entries):
@@ -406,7 +460,7 @@ def child_main(spec):
     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(), spawn_points=world.get_map().get_spawn_points(),
               rng=np.random.default_rng(spec["seed"]), out_dir=spec["out"])
     apply_options(module, ctx, spec["options"])
-    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target)
+    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")))
     merge_manifest(os.path.join(spec["out"], "manifest.json"), spec["pilot"], entry, entries)
     write_bank(os.path.dirname(spec["out"]))
     print("{} {} {} s{}: {} ({} frames, onset {})".format(spec["pilot"], spec["level"], spec["variant"], spec["seed"], entry["status"], len(entries), entry["onset_t_rel"]), flush=True)
@@ -428,6 +482,7 @@ def main(argv=None):
     ap.add_argument("--hard-grace", type=float, default=30.0)
     ap.add_argument("--det", action="store_true", help="add DET boxes to the dumped banks (needs --weights; no CARLA)")
     ap.add_argument("--weights", help="YOLO26m .pt for --det")
+    ap.add_argument("--bev", action="store_true", help="also save a top-down spectator frame at the onset of each run")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--child", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -467,7 +522,7 @@ def main(argv=None):
                         if (level, variant, seed) in done:
                             continue
                         spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
-                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow}
+                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow, "bev": a.bev}
                         os.makedirs(out_dir, exist_ok=True)
                         proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
                         try:
