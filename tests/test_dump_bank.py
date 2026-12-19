@@ -210,3 +210,10 @@ def test_the_run_entry_records_the_map(carla, tmp_path):
     D.apply_options(b2, ctx, {"onset_dist_m": 30.0})
     entry, _ = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path), map_name="Town03")
     assert entry["map"] == "Town03"
+
+
+def test_provenance_records_commit_params_hash_and_sheet(monkeypatch):
+    monkeypatch.setenv("CLASPR_COMMIT", "abc123")
+    p = D.provenance({"a": 1, "b": 2}, "b3_v5_L0")
+    assert p["code_commit"] == "abc123" and p["sheet"] == "b3_v5_L0"
+    assert p["params_sha256"] == D.provenance({"b": 2, "a": 1})["params_sha256"] != D.provenance({"a": 1})["params_sha256"]

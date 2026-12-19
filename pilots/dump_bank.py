@@ -23,6 +23,7 @@ process under a wall-clock kill (``--max-wall``), like pilots/run.py.
 """
 import argparse
 import collections
+import hashlib
 import json
 import math
 import os
@@ -247,7 +248,18 @@ def apply_options(module, ctx, options):
     ctx.options = {k: v for k, v in options.items() if k not in own}
 
 
-def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False):
+def provenance(options, sheet=None):
+    """Where a run came from: the code commit ($CLASPR_COMMIT, else git; None if neither), a hash of the scene options, and the signed-off sheet it reproduces."""
+    commit = os.environ.get("CLASPR_COMMIT")
+    if not commit:
+        try:
+            commit = subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            commit = None
+    return {"code_commit": commit, "params_sha256": hashlib.sha256(json.dumps(options, sort_keys=True, default=str).encode()).hexdigest(), "sheet": sheet}
+
+
+def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False, sheet=None):
     """One run, no model in the loop; returns the run entry (dict) and the frame entries; writes the PNGs. ``onset_borrowed``: seconds since the run
     start of the paired hazard's onset, used when this variant has none of its own. ``bev``: also save one top-down spectator frame at the onset
     (``<level>_<variant>_s<seed>_bev.png``, over the midpoint of the ego and the first key actor)."""
@@ -336,6 +348,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
              "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction") if k in built["params"]}}
+    entry["provenance"] = provenance(entry["options"], sheet)
     if entry["status"] == "ok":
         os.makedirs(out_dir, exist_ok=True)
         for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after_s(pilot, level)):
@@ -468,7 +481,7 @@ def child_main(spec):
     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(), spawn_points=world.get_map().get_spawn_points(),
               rng=np.random.default_rng(spec["seed"]), out_dir=spec["out"])
     apply_options(module, ctx, spec["options"])
-    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")))
+    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")), sheet=spec.get("sheet"))
     merge_manifest(os.path.join(spec["out"], "manifest.json"), spec["pilot"], entry, entries)
     write_bank(os.path.dirname(spec["out"]))
     print("{} {} {} s{}: {} ({} frames, onset {})".format(spec["pilot"], spec["level"], spec["variant"], spec["seed"], entry["status"], len(entries), entry["onset_t_rel"]), flush=True)
@@ -491,6 +504,7 @@ def main(argv=None):
     ap.add_argument("--det", action="store_true", help="add DET boxes to the dumped banks (needs --weights; no CARLA)")
     ap.add_argument("--weights", help="YOLO26m .pt for --det")
     ap.add_argument("--bev", action="store_true", help="also save a top-down spectator frame at the onset of each run")
+    ap.add_argument("--sheet", default=None, help="the signed-off sheet these runs reproduce (e.g. b3_v5_L0), recorded in each run's provenance")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--child", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -530,7 +544,7 @@ def main(argv=None):
                         if (level, variant, seed) in done:
                             continue
                         spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
-                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow, "bev": a.bev}
+                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow, "bev": a.bev, "sheet": a.sheet}
                         os.makedirs(out_dir, exist_ok=True)
                         proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
                         try:
