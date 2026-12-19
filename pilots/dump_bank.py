@@ -649,7 +649,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
              "outcome": outcome, "world": "sync", "ego_policy": ORACLE_POLICY if policy == "oracle" else EGO_POLICY, "camera": camera_name, "moving_camera": camera_name == "front", "channel_order": "RGB",
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
-             "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction", "notes", "roi_xyxy") if k in built["params"]}}
+             "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction", "notes", "roi_xyxy", "road_yaw", "bus_nose", "lane_width_m", "pole_camera", "pole_fov") if k in built["params"]}}
     if pilot in EARLY:
         entry["notes"] = "C1: target_occluded / occluder come from a line-of-sight ray test (camera to target centre against every other actor's footprint); <name>_visible and <name>_visible_frac are the segmentation pixels and, with the seg camera on the front mount, agree with it on 96% of the frames (the rest are partial occlusions, visible_frac 0.3-0.5 where the centre ray is blocked); target_bg_dE is the CIE76 distance of the target's mean Lab from its surrounding ring"
     entry["provenance"] = provenance(entry["options"], sheet)
