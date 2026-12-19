@@ -550,12 +550,16 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                     for name, actors in keys.items() if len(actors) == 1}
         fill = {name: reference_fill([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]], instance[name])
                 for name in instance if instance[name] is not None}
+        entry["visibility_fill"], entry["seg_instance"] = fill, {n: i for n, i in instance.items() if i is not None}      # so a later change of the rule needs no re-render
 
         def emit(k, offset, record, rgb, from_onset, **extra):
             for name, key in record["keys"].items():
                 key.update(visibility(record["ids"], key["box"], instance.get(name), fill.get(name, 1.0)))
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
+            if record["ids"] is not None:
+                os.makedirs(os.path.join(out_dir, "seg"), exist_ok=True)
+                np.savez_compressed(os.path.join(out_dir, "seg", name[:-4] + ".npz"), ids=record["ids"])         # the instance ids of the frame, for recomputing visibility offline
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": from_onset, "capture_offset_s": offset,
                             "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "lanes_px": record["lanes_px"], "pose": record["pose"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
                             "render_version": sheet, **flat_fields(record["keys"]), **record.get("extra_fields", {}), **extra})
