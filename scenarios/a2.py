@@ -128,7 +128,7 @@ class A2(C.Pilot):
         self.params.update(ego_kmh=EGO_KMH, bus_distance_m=bus_dist, walker_curb_m=curb0, pole_fov=POLE["fov"], road_yaw=yaw, step_ttc_s=step_ttc, walker_speed_mps=WALK_SPEED_MPS,
                            warn_decel_mps2=WARN_DECEL, lane_width_m=W, pole_camera=list(self.pole), bus_nose=list(self.O),
                            bus="vehicle.mitsubishi.fusorosa", walker_bp=walker_bp.id, spawn_index=index, route_yaw_span_deg=self.yaw_span,
-                           yaw_limit_deg=5.0, halt_s=HALT_S, step_deadline_s=STEP_DEADLINE_S,
+                           yaw_limit_deg=5.0, notes="the walker is small in the pole view: about 110 px tall of 720 (55 px at a 640x360 input), 20 px wide; pole fov 50 degrees, 17 m away", halt_s=HALT_S, step_deadline_s=STEP_DEADLINE_S,
                            occlusion="world.cast_ray from the ego's eye (Vehicles label) to the walker's chest")
 
     # -- geometry in the bus-lane frame: lateral is positive to the right, the ego lane is [-1.5 W, -0.5 W]

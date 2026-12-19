@@ -160,6 +160,14 @@ def main(argv=None):
     report += verdicts
     tiles = []
     for variant in ("step_out", "wait"):
+        crop = []
+        for off in OFFSETS:
+            t, imgs, lab = rows[variant][off]
+            x1, y1, x2, y2 = lab["bbox_pole"] or (0, 0, 1, 1)
+            cx, cy = int((x1 + x2) / 2), int((y1 + y2) / 2)
+            cx, cy = min(max(cx, 200), POLE_W - 200), min(max(cy, 112), POLE_H - 113)
+            crop.append(cell(imgs["pole"][cy - 112:cy + 113, cx - 200:cx + 200], THUMB, ["{} pole crop 2x t{:+.1f}s".format(variant, off), "walker {:.0f} px tall (1280x720)".format(y2 - y1)]))
+        tiles.append(np.hstack(crop))
         for cam, size in (("pole", THUMB), ("front", THUMB)):
             line = []
             for off in OFFSETS:
