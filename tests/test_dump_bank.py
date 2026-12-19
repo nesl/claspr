@@ -494,3 +494,10 @@ def test_a1_hazard_boxes_must_lie_inside_the_roi_from_the_onset_on():
     assert D.roi_misses("a1", "walker", roi, [{"t_rel": 5.0, "keys": {"walker": {"box": None}}}], 4.0)       # out of view counts
     assert D.roi_misses("a1", "control", roi, [off], 4.0) == [] and D.roi_misses("a1", "ambulance", roi, [{"t_rel": 5.0, "keys": {"ambulance": {"box": [590, 10, 700, 90]}}}], 4.0)
     assert "$ego" in D.KEYS["a1"]
+
+
+def test_lanes_px_of_an_a1_scene_is_its_pixel_polygons_and_the_frames_phase():
+    scene = {"approaches": {"N": [(1, 2), (3, 4), (5, 6)]}, "crosswalk": [(0, 0), (9, 0), (9, 9)], "side_to_approach": {"TOP": "N"}, "phase_end": lambda t: t > 1, "red_approaches": lambda t: ["E"]}
+    out = D.lanes_px({"scene": scene, "params": {}}, 2.0, {"phase": "walk"})
+    assert out == {"approaches": {"N": [[1, 2], [3, 4], [5, 6]]}, "crosswalk": [[0, 0], [9, 0], [9, 9]], "side_to_approach": {"TOP": "N"}, "phase_end": True, "red_approaches": ["E"], "frame_gt": {"phase": "walk"}}
+    assert D.lanes_px({"scene": {}, "params": {}}, 0.0) is None

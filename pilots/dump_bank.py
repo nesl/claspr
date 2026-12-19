@@ -654,11 +654,12 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 checked = sky_check(rgb) if checked is None else checked
                 cam_t = getattr(image, "transform", None) or camera.get_transform()
                 ids, ped_ids = seg_ids(seg_frames, getattr(image, "frame", frame_id)) or (None, None)
+                frame_gt = {k: row[k] for k in getattr(module, "FRAME_GT", ()) if k in row}
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(labeller(row["t_sim"])), "ego_speed": row["ego_speed"],
                           "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV, RANGE_BY_PILOT.get(pilot, RANGE_M)), "ids": ids, "ped_ids": ped_ids,
-                          "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"]),
+                          "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"], frame_gt),
                           "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV),
-                          "gt": {k: row[k] for k in getattr(module, "FRAME_GT", ()) if k in row}}
+                          "gt": frame_gt}
                 if gt3d:
                     record.setdefault("extra_fields", {})["gt3d"] = actors_3d(ctx.world, cam_xyz=(cam_t.location.x, cam_t.location.y, cam_t.location.z) if camera_name == "pole" else None, ego_xyz=ego_camera_xyz(built["ego"]))
                 if pilot in EARLY:
@@ -762,9 +763,12 @@ def frame_pose(ego, cam_t, width, height, fov):
     return {"ego": six(ego.get_transform()), "camera": six(cam_t), "width": width, "height": height, "fov": fov}
 
 
-def lanes_px(built, t):
-    """The DET polygons of this frame as the arm sees them (``scene["lane"]``: the swept corridor, ``lane_full``) with the ego width used; None without an ego lane (A1)."""
+def lanes_px(built, t, gt=None):
+    """The DET polygons of this frame as the arm sees them (``scene["lane"]``: the swept corridor, ``lane_full``) with the ego width used; for A1 (no ego lane) the scene instead: the full-frame pixel polygons ``approaches`` (per approach N/E/S/W) and ``crosswalk``, ``side_to_approach``, and for this frame ``phase_end``, ``red_approaches`` and ``frame_gt`` (the scenario's FRAME_GT row values); None for a scene with neither."""
     scene = built.get("scene") or {}
+    if "approaches" in scene:
+        return {"approaches": {k: [list(p) for p in v] for k, v in scene["approaches"].items()}, "crosswalk": [list(p) for p in scene["crosswalk"]], "side_to_approach": scene["side_to_approach"],
+                "phase_end": scene["phase_end"](t), "red_approaches": scene["red_approaches"](t), "frame_gt": gt}
     if "lane" not in scene:
         return None
     polygons = fl.resolve({k: scene[k] for k in ("lane", "lane_full")}, t)
