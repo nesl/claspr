@@ -423,3 +423,19 @@ def test_instance_ids_can_keep_only_the_pixels_of_a_semantic_tag():
     raw = np.array([[[1, 2, 12, 255], [0, 7, 14, 255]]], np.uint8)      # BGRA: B high byte, G low byte, R the semantic tag
     assert D.instance_ids(raw.tobytes(), 2, 1).tolist() == [[258, 7]]
     assert D.instance_ids(raw.tobytes(), 2, 1, D.PEDESTRIAN_TAG).tolist() == [[258, 0]]
+
+
+def test_footprint_gap_is_the_distance_from_the_ego_rectangle_to_the_nearest_centre():
+    import types
+
+    def actor(x, y, yaw=0.0, ext=None):
+        a = types.SimpleNamespace(get_transform=lambda: types.SimpleNamespace(location=types.SimpleNamespace(x=x, y=y, z=0.0), rotation=types.SimpleNamespace(yaw=yaw)))
+        a.bounding_box = types.SimpleNamespace(extent=types.SimpleNamespace(x=ext[0], y=ext[1])) if ext else None
+        return a
+
+    ego = actor(0.0, 0.0, 0.0, (2.0, 1.0))
+    assert D.footprint_gap([actor(5.0, 0.0)], ego) == pytest.approx(3.0)             # 2 m of nose, 3 m to go
+    assert D.footprint_gap([actor(5.0, 0.0), actor(2.5, 1.5)], ego) == pytest.approx(math.hypot(0.5, 0.5))
+    assert D.footprint_gap([actor(1.0, 0.2)], ego) == pytest.approx(-0.8)            # inside: minus the depth to the nearest side
+    assert D.footprint_gap([actor(0.0, 4.0)], actor(0.0, 0.0, 90.0, (2.0, 1.0))) == pytest.approx(2.0)      # facing +y: the nose reaches y = 2
+    assert D.footprint_gap([], ego) is None

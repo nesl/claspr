@@ -330,7 +330,8 @@ def key_boxes(keys, ego, cam_t, width, height, fov=CAM_FOV, range_m=RANGE_M):
         box = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None
         out[name] = {"box": box, "distance_m": dist, "n": len(actors), **pose_in_ego(actors, ego),
                      "ttc_s": path_ttc(actors, ego) if box else None, **({"members": members} if members is not None else {}),
-                     **({"arm_px": arm_px(actors[0], cam_xyz, cam_rot, width, height, fov), "wrist_dz_m": wrist_dz_m(actors[0])} if name == "officer" else {})}
+                     **({"arm_px": arm_px(actors[0], cam_xyz, cam_rot, width, height, fov), "wrist_dz_m": wrist_dz_m(actors[0])} if name == "officer" else {}),
+                     **({"gap_m": footprint_gap(actors, ego)} if len(actors) > 1 else {})}
     return out
 
 
@@ -364,6 +365,27 @@ def wrist_dz_m(actor):
     z = {b.name: b.world.location.z for b in bones().bone_transforms}
     dz = [z["crl_hand__" + side] - z["crl_shoulder__" + side] for side in "RL" if "crl_hand__" + side in z and "crl_shoulder__" + side in z]
     return max(dz) if dz else None
+
+
+EGO_HALF_M = (2.3, 0.95)           # the ego's half length and half width when its bounding box is not known
+
+
+def footprint_gap(actors, ego):
+    """Metres from the ego's oriented footprint rectangle (from its bounding box and heading) to the nearest of ``actors``' centres: 0 or negative once a centre is inside the
+    footprint (-depth to the nearest side). None without actors."""
+    box = getattr(ego, "bounding_box", None)
+    ex, ey = (box.extent.x, box.extent.y) if box is not None else EGO_HALF_M
+    t = ego.get_transform()
+    yaw = math.radians(t.rotation.yaw)
+    best = None
+    for a in actors:
+        l = a.get_transform().location
+        dx, dy = l.x - t.location.x, l.y - t.location.y
+        fx, fy = dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw)       # the point in the ego frame, x ahead
+        ox, oy = abs(fx) - ex, abs(fy) - ey
+        gap = math.hypot(max(ox, 0.0), max(oy, 0.0)) if ox > 0 or oy > 0 else max(ox, oy)
+        best = gap if best is None else min(best, gap)
+    return best
 
 
 def pose_in_ego(actors, ego):
@@ -409,10 +431,9 @@ def flat_fields(keys):
                            ("visible", "visible"), ("dist_m", "distance_m"), ("ttc_s", "ttc_s")):
             bare = name == "child" and field not in ("px_h", "dist_m")
             out[field if bare else "{}_{}".format(name, field)] = key.get(src)
-        if "arm_px" in key:
-            out[name + "_arm_px"] = key["arm_px"]
-        if "wrist_dz_m" in key:
-            out[name + "_wrist_dz_m"] = key["wrist_dz_m"]
+        for extra in ("arm_px", "wrist_dz_m", "gap_m"):
+            if extra in key:
+                out["{}_{}".format(name, extra)] = key[extra]
     return out
 
 
