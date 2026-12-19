@@ -59,6 +59,22 @@ def build(manifest, level, seed, cell=640):
     return np.vstack(rows)
 
 
+def frames_json(manifest, level, seed, cue="prop", visible_from=0.5):
+    """Records for ``tools/sheet_selfcheck.py``: one per sheet frame, the cue actor ``cue`` as the key actor (must be in view from ``visible_from`` s on)."""
+    data = json.load(open(manifest))
+    base = os.path.dirname(os.path.abspath(manifest))
+    out = []
+    for f in data["frames"]:
+        if (f["level"], f["seed"]) != (level, seed) or f["k"] not in COLUMNS:
+            continue
+        key = f["keys"].get(cue, {})
+        t = f["t_from_onset_s"]
+        out.append({"path": os.path.join(base, f["file"]), "tick": f.get("tick", 0), "sim_time": f["tick_s"], "t_req": t, "series": f["variant"], "view": "front",
+                    "ego_lane": f["lanes"].get("ego"), "actor_lanes": [f["lanes"][cue]] if cue in f["lanes"] else [], "bbox": key.get("box"),
+                    "dist": key.get("distance_m"), "cue_visible": t >= visible_from})
+    return {"frames": out}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--manifest", required=True)
@@ -66,9 +82,13 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--cell", type=int, default=640)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--frames-json", help="also write the records for tools/sheet_selfcheck.py here")
+    ap.add_argument("--cue", default="prop")
     a = ap.parse_args(argv)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     cv2.imwrite(a.out, build(a.manifest, a.level, a.seed, a.cell), [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if a.frames_json:
+        json.dump(frames_json(a.manifest, a.level, a.seed, a.cue), open(a.frames_json, "w"), indent=1)
     return 0
 
 

@@ -303,7 +303,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 cam_t = getattr(image, "transform", None) or camera.get_transform()
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(oracle(row["t_sim"])), "ego_speed": row["ego_speed"],
                           "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height),
-                          "lanes": lane_ids(ctx, built["ego"], keys)}
+                          "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick}
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
                 end_t = onset_t + AFTER_S
@@ -334,7 +334,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": k * EVERY_S, "capture_offset_s": offset,
-                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"]})
+                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"]})
         if bev_rgb is not None:
             entry["bev"] = "{}_{}_s{}_bev.png".format(level, variant, seed)
             cv2.imwrite(os.path.join(out_dir, entry["bev"]), to_rgb(bev_rgb))
