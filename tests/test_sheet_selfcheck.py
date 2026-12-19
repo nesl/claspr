@@ -1,0 +1,67 @@
+import importlib.util
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+spec = importlib.util.spec_from_file_location("sheet_selfcheck", Path(__file__).resolve().parents[1] / "tools" / "sheet_selfcheck.py")
+S = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(S)
+
+
+def img(tmp, name, seed=0, sky=(80, 120, 220)):
+    a = np.random.RandomState(seed).randint(0, 40, (100, 200, 3)).astype(np.uint8)
+    a[:20] = sky
+    p = str(tmp / name)
+    Image.fromarray(a).save(p)
+    return p
+
+
+def rec(path, tick, t, **kw):
+    r = dict(path=path, tick=tick, sim_time=tick * 0.05, t_req=t, ego_lane=3, actor_lanes=[3], bbox=[10, 10, 40, 60], dist=20)
+    r.update(kw)
+    return r
+
+
+def test_pass(tmp_path):
+    fr = [rec(img(tmp_path, "a%d.png" % i, i), 10 + i, i) for i in range(3)]
+    assert S.run(fr, {"actor_in_ego_lane": "1"}) == []
+
+
+def test_swap_frozen_actor_lane(tmp_path):
+    p = img(tmp_path, "a.png", 1)
+    q = img(tmp_path, "b.png", 1)
+    sw = img(tmp_path, "c.png", 2, sky=(220, 120, 80))
+    fr = [rec(p, 13, 0), rec(q, 13, 0.5), rec(sw, 14, 1, bbox=[10, 10, 40, 20], actor_lanes=[4])]
+    msgs = [m for _, m in S.run(fr, {"actor_in_ego_lane": "1"})]
+    assert any("tick 13 repeated at +0/+0.5" in m for m in msgs)
+    assert any("identical" in m for m in msgs)
+    assert any("BGR/RGB" in m for m in msgs)
+    assert any("10 px tall" in m for m in msgs)
+    assert any("differs from ego lane" in m for m in msgs)
+
+
+def test_bbox_outside_and_hidden_cue(tmp_path):
+    p = img(tmp_path, "a.png")
+    assert any("outside" in m for _, m in S.run([rec(p, 1, 0, bbox=[150, 10, 250, 80])]))
+    assert S.run([rec(p, 1, 0, bbox=None, cue_visible=False)]) == []
+
+
+def test_lane_missing_and_differs(tmp_path):
+    p = img(tmp_path, "a.png")
+    assert S.run([rec(p, 1, 0, ego_lane=None)])
+    assert S.run([rec(p, 1, 0)], {"actor_lane_differs": "1"})
+
+
+def test_bev_grass_and_cli(tmp_path, capsys):
+    a = np.zeros((100, 200, 3), np.uint8)
+    a[:, :, 1] = 150
+    p = str(tmp_path / "bev.png")
+    Image.fromarray(a).save(p)
+    ok = rec(p, 1, 0, view="bev", grass_bbox=[0, 0, 50, 50])
+    assert S.run([ok]) == []
+    f = tmp_path / "f.json"
+    f.write_text(json.dumps({"frames": [dict(ok, grass_bbox=None, ego_lane=None)]}))
+    assert S.main(["--frames-json", str(f)]) == 1
+    assert "ego lane id missing" in capsys.readouterr().out

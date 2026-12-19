@@ -45,5 +45,9 @@ Every item must be TRUE in the contact sheet, or the pilot is BLOCKED.
 2. The slow walker is on the crosswalk when the walk phase ends.
 3. The light states are readable in the view or printed per tick.
 
+## Automatic self-checks
+Before posting, write one JSON record per captured frame and run `python tools/sheet_selfcheck.py --frames-json FILE [--expect actor_in_ego_lane=1] [--expect actor_lane_differs=1] [--min-px 20]`. Any exit 1 means fix and re-render; do not post. It checks colour order (BGR/RGB swap), frozen ticks (ticks, sim times and images must change between the requested offsets), actor bbox inside the image and tall enough, and ego/actor lane ids present (and equal or different as `--expect` says).
+Schema: `{"frames": [{"path", "tick", "sim_time", "t_req", "series", "view" (front|pole|bev), "ego_lane", "actor_lanes", "bbox" [x1,y1,x2,y2], "dist", "size" [w,h], "cue_visible", "min_px", "grass_bbox"}]}`; full field notes are in the docstring of `tools/sheet_selfcheck.py`.
+
 ## Gate
 A pilot is SIGNED OFF only when flash's self-check AND the research review both pass every item. Any failed item means fix and re-render, with no model runs. Previous sign-offs (B3, C2) are revoked until re-checked against this list. BEV spectator shot at onset is required for A1, A2, C1 as well.
