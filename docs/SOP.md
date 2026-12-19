@@ -209,3 +209,4 @@ Why: on the night of 2026-12-17 the A/B matrix never started. It waited on one s
 4. Every lane keeps 6+ real hours queued; dependent steps are chained as jobs.
 5. Self-wake every 2 h: top up, pull inputs, send one token (ok/idle/block).
 6. When idle, look for inputs from producers yourself before saying idle.
+7. Automation scheduling is pre-approved on every device: user crontab jobs and self-wake schedules for queue runners, pull+score, stall checks and 2-hour check-ins. Install them without asking.
