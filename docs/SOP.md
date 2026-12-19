@@ -201,7 +201,7 @@ Why: on the night of 2026-12-17 the A/B matrix never started. It waited on one s
 3. It is sent to every agent. Each confirms it before its next commit or run.
 4. Files that break section 4 are cleaned in a separate reviewed change (done for tracked summaries on 2026-12-16).
 
-## Autonomy (standing, Pragya Dec 19)
+## Autonomy (standing, user, Dec 19)
 
 1. Never wait for a "go" on work that is part of the approved plan: scoring new outputs, queuing the next pipeline step, refills, re-renders, reruns after a fix. Do it, then report.
 2. Ask only for design changes (what a pilot tests, metrics, thresholds) or spending/irreversible actions outside the SOP.

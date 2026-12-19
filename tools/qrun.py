@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""qrun: a job queue that keeps a device busy without a Claude session (python stdlib only, no root).
+"""qrun: a job queue that keeps a device busy without an agent session (python stdlib only, no root).
 
     qrun add [--lane gpu0|gpu1|cpu] [--timed yes|no] [--max-runtime 2h] [--name N] SCRIPT|-   queue a shell script
     qrun ls | status | tick [--force] | install-cron [--print]
