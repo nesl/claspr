@@ -17,7 +17,21 @@ def test_centre_turns_the_box_offset_by_the_yaw():
 def test_still_actors_go_once_per_run_and_moving_ones_per_frame_file():
     frames = [{"level": "L0", "variant": "step_out", "seed": 1, "k": k, "file": "L0_step_out_s1_m0%d.png" % (4 - k),
                "gt3d": [rec(1, [0.0, 0.0, 0.0]), rec(2, [5.0 + k, 0.0, 0.0], bones={"crl_hand__R": [1.0, 2.0, 3.0]})]} for k in range(2)]
-    out, bones = G.export(frames)
+    out, bones, edges = G.export(frames)
     assert [a["name"] for a in out["L0_step_out_s1"]] == ["vehicle.x"] and out["L0_step_out_s1"][0]["half"] == [2.0, 1.0, 1.5]
     assert [a["name"] for a in out["L0_step_out_s1_m04"]] == ["walker.y"] and out["L0_step_out_s1_m03"][0]["loc"][0] != out["L0_step_out_s1_m04"][0]["loc"][0]
     assert bones["L0_step_out_s1_m04"] == {"2": {"crl_hand__R": [1.0, 2.0, 3.0]}}
+
+
+def test_edge_distance_is_positive_outside_the_lane_strip_and_negative_inside():
+    road = G.lane_frame({"road_yaw": 0.0, "bus_nose": [0.0, 0.0], "lane_width_m": 3.0})      # forward +x, right +y: the lane is y from -4.5 to -1.5
+    assert G.edge_dist_m(road, 5.0, -3.0) == -1.5 and abs(G.edge_dist_m(road, 5.0, 0.0) - 1.5) < 1e-9 and abs(G.edge_dist_m(road, 5.0, -6.0) - 1.5) < 1e-9
+    edges = G.lane_edges(road, 0.2)
+    assert edges["near_edge"][0] == [-20.0, -1.5, 0.2] and edges["far_edge"][1] == [15.0, -4.5, 0.2] and G.lane_frame({}) is None
+
+
+def test_a_walker_carries_its_edge_distance_when_the_run_has_a_road_frame():
+    frames = [{"level": "L0", "variant": "v", "seed": 1, "k": k, "file": "L0_v_s1_p0%d.png" % k, "gt3d": [rec(1, [0.0, 0.0, 0.0]), rec(2, [5.0 + k, 0.0, 0.0], bones={})]} for k in (0, 1)]
+    runs = [{"level": "L0", "variant": "v", "seed": 1, "params": {"road_yaw": 0.0, "bus_nose": [0.0, 0.0], "lane_width_m": 3.0}}]
+    out, _, edges = G.export(frames, runs)
+    assert abs(out["L0_v_s1_p00"][0]["edge_dist_m"] - 1.5) < 1e-9 and "L0_v_s1" in edges
