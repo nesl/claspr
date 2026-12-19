@@ -478,9 +478,9 @@ def bone_hit_label(world, cam_xyz, bone_xyz):
     return str(before[0].label).split(".")[-1] if before else "clear"
 
 
-def actors_3d(world, with_bones=True, cam_xyz=None, ego_xyz=None):
+def actors_3d(world, with_bones=True, ego_xyz=None):
     """``[{id, type, loc, rot, extent, bbox_loc[, bones]}]`` of every vehicle and walker now: world position ``loc`` and rotation ``rot`` (pitch, yaw, roll degrees) of the actor, the half sizes ``extent`` and
-    the offset ``bbox_loc`` of its bounding box centre from the actor origin (in the actor's frame); a walker also lists its ``bones`` as ``{name: [x, y, z]}`` world positions and, with ``cam_xyz`` (the pole camera), ``bones_vis``: for each bone what a ray from the camera hits first (``bone_hit_label``); with ``ego_xyz`` (the ego's own camera) the same as ``bones_vis_ego``."""
+    the offset ``bbox_loc`` of its bounding box centre from the actor origin (in the actor's frame); a walker also lists its ``bones`` as ``{name: [x, y, z]}`` world positions and, with ``ego_xyz`` (the ego's own camera), ``bones_vis_ego``: for each bone what a ray from the camera finds in the way (``bone_hit_label``)."""
     out = []
     for a in list(world.get_actors().filter("vehicle.*")) + list(world.get_actors().filter("walker.*")):
         t, box = a.get_transform(), a.bounding_box
@@ -488,8 +488,6 @@ def actors_3d(world, with_bones=True, cam_xyz=None, ego_xyz=None):
                "extent": [box.extent.x, box.extent.y, box.extent.z] if box is not None else None, "bbox_loc": [box.location.x, box.location.y, box.location.z] if box is not None else None}
         if with_bones and a.type_id.startswith("walker.") and hasattr(a, "get_bones"):
             rec["bones"] = {b.name: [b.world.location.x, b.world.location.y, b.world.location.z] for b in a.get_bones().bone_transforms}
-            if cam_xyz is not None:
-                rec["bones_vis"] = {name: bone_hit_label(world, cam_xyz, xyz) for name, xyz in rec["bones"].items()}
             if ego_xyz is not None:
                 rec["bones_vis_ego"] = {name: bone_hit_label(world, ego_xyz, xyz) for name, xyz in rec["bones"].items()}      # metadata: was the walker hidden from the car
         out.append(rec)
@@ -661,7 +659,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                           "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV),
                           "gt": frame_gt}
                 if gt3d:
-                    record.setdefault("extra_fields", {})["gt3d"] = actors_3d(ctx.world, cam_xyz=(cam_t.location.x, cam_t.location.y, cam_t.location.z) if camera_name == "pole" else None, ego_xyz=ego_camera_xyz(built["ego"]))
+                    record.setdefault("extra_fields", {})["gt3d"] = actors_3d(ctx.world, ego_xyz=ego_camera_xyz(built["ego"]))
                 if pilot in EARLY:
                     record["both"] = {"white": row.get("region_white"), "grey_left": row.get("region_g2")}
                     lo, hi = EARLY[pilot]

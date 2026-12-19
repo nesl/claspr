@@ -14,6 +14,7 @@ import math
 import os
 
 STILL_M = 0.01
+BONE_PAD_PX = 4                                      # margin round the walker's projected bones when finding its own instance id
 LANE_BEFORE_M, LANE_AFTER_M = 20.0, 15.0           # the A2 ego-lane strip around the bus nose line (scenarios/a2.py)
 
 
@@ -53,8 +54,79 @@ def lane_edges(frame, z):
     return {"near_edge": line(-0.5 * frame["width"]), "far_edge": line(-1.5 * frame["width"]), "lane_width_m": frame["width"]}
 
 
-def export(frames, runs=()):
-    """``(gt3d, bones, edges)`` from the manifest frames and runs: every moving walker carries ``edge_dist_m`` (when the run's params give the road frame), ``edges`` is ``{run key: lane edges}``."""
+def pixel(pose, point):
+    """The (u, v) pixel of a world point for a frame ``pose`` (``camera`` [x, y, z, pitch, yaw, roll], ``width``, ``height``, ``fov``), None when it is behind the camera."""
+    x, y, z, pitch, yaw = pose["camera"][:5]
+    pitch, yaw = math.radians(pitch), math.radians(yaw)
+    f = (math.cos(pitch) * math.cos(yaw), math.cos(pitch) * math.sin(yaw), math.sin(pitch))
+    r = (-math.sin(yaw), math.cos(yaw), 0.0)
+    up = (f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0])
+    d = (point[0] - x, point[1] - y, point[2] - z)
+    dot = lambda a, b: sum(p * q for p, q in zip(a, b))
+    depth = dot(d, f)
+    if depth <= 0.1:
+        return None
+    focal = pose["width"] / (2.0 * math.tan(math.radians(pose["fov"]) / 2.0))
+    return pose["width"] / 2.0 + focal * dot(d, r) / depth, pose["height"] / 2.0 - focal * dot(d, up) / depth
+
+
+def seg_visibility(frames, seg_dir):
+    """``{frame stem: {walker id: {bone: label}}}`` for one run from the instance segmentation of the pole camera: ``walker`` when a pixel within 1 px of the projected bone carries the walker's
+    own instance id, ``blocked`` when the bone is in the image but that pixel belongs to something else, ``offscreen`` outside it, ``unknown`` throughout a run whose segmentation never resolves the walker. The walker's instance id is the one found most often at its bone pixels over the run."""
+    import numpy as np
+    pix, ids = {}, {}
+    for f in frames:
+        stem = os.path.splitext(f["file"])[0]
+        path = os.path.join(seg_dir, stem + ".npz")
+        if f.get("pose") and os.path.exists(path):
+            ids[stem] = np.load(path)["ids"]
+    votes = collections.defaultdict(collections.Counter)
+    for f in frames:
+        stem = os.path.splitext(f["file"])[0]
+        if stem not in ids:
+            continue
+        h, w = ids[stem].shape
+        for rec in f["gt3d"]:
+            hit = {}
+            for name, xyz in (rec.get("bones") or {}).items():
+                uv = pixel(f["pose"], xyz)
+                if uv and 0 <= uv[0] < w and 0 <= uv[1] < h:
+                    pix[stem, rec["id"], name] = hit[name] = (int(uv[0]), int(uv[1]))
+            if hit:
+                x1, x2 = min(u for u, _ in hit.values()) - BONE_PAD_PX, max(u for u, _ in hit.values()) + BONE_PAD_PX
+                y1, y2 = min(v for _, v in hit.values()) - BONE_PAD_PX, max(v for _, v in hit.values()) + BONE_PAD_PX
+                box = ids[stem][max(0, y1):y2 + 1, max(0, x1):x2 + 1]
+                for i in {int(ids[stem][v, u]) for u, v in hit.values()} - {0}:
+                    if 2 * int((box == i).sum()) >= int((ids[stem] == i).sum()):       # an id mostly outside the walker's own pixels is the scenery or an occluder
+                        votes[rec["id"]][i] += int((box == i).sum())
+    own = {i: next((k for k, _ in c.most_common() if k), None) for i, c in votes.items()}
+    out = {}
+    for f in frames:
+        stem = os.path.splitext(f["file"])[0]
+        if stem not in ids:
+            continue
+        h, w = ids[stem].shape
+        out[stem] = {}
+        for rec in f["gt3d"]:
+            if not rec.get("bones"):
+                continue
+            labels = {}
+            for name in rec["bones"]:
+                at = pix.get((stem, rec["id"], name))
+                if own.get(rec["id"]) is None:
+                    labels[name] = "unknown"           # no instance id of its own in this run's segmentation: the walker is not resolved
+                elif at is None:
+                    labels[name] = "offscreen"
+                else:
+                    near = ids[stem][max(0, at[1] - 1):at[1] + 2, max(0, at[0] - 1):at[0] + 2]
+                    labels[name] = "walker" if own[rec["id"]] in near else "blocked"
+            out["{}".format(stem)]["{}".format(rec["id"])] = labels
+    return out
+
+
+def export(frames, runs=(), seg_dir=None):
+    """``(gt3d, bones, edges, vis)`` from the manifest frames and runs: every moving walker carries ``edge_dist_m`` (when the run's params give the road frame), ``edges`` is ``{run key: lane edges}``,
+    ``vis`` is ``{frame stem: {walker id: {bone: label}}}`` from the pole's segmentation (``seg_visibility``, with ``seg_dir``) plus, as ``ego``, the dump's rays from the ego camera."""
     params = {(r["level"], r["variant"], r["seed"]): r.get("params") or {} for r in runs}
     runs = collections.defaultdict(list)
     for f in frames:
@@ -69,6 +141,7 @@ def export(frames, runs=()):
                     track[rec["id"]].append((f, rec))
         still = {i for i, seen in track.items() if len(seen) == len(fs) and all(math.dist(r["loc"], seen[0][1]["loc"]) < STILL_M and abs(r["rot"][1] - seen[0][1]["rot"][1]) < 0.1 for _, r in seen)}
         key = "{}_{}_s{}".format(level, variant, seed)
+        seen_by_seg = seg_visibility(fs, seg_dir) if seg_dir else {}
         out[key] = [actor(seen[0][1]) for i, seen in sorted(track.items()) if i in still]
         road = lane_frame(params.get((level, variant, seed), {}))
         if road:
@@ -79,12 +152,11 @@ def export(frames, runs=()):
             walkers = {r["id"]: r["bones"] for r in f["gt3d"] if r.get("bones")}
             if walkers:
                 bones[stem] = {"{}".format(i): b for i, b in walkers.items()}
-            seen = {r["id"]: r["bones_vis"] for r in f["gt3d"] if r.get("bones_vis")}
             from_ego = {r["id"]: r["bones_vis_ego"] for r in f["gt3d"] if r.get("bones_vis_ego")}
-            if seen:
-                vis[stem] = {"{}".format(i): b for i, b in seen.items()}
-                if from_ego:
-                    vis[stem]["ego"] = {"{}".format(i): b for i, b in from_ego.items()}
+            if seg_dir:
+                vis[stem] = seen_by_seg.get(stem, {})
+            if from_ego:
+                vis.setdefault(stem, {})["ego"] = {"{}".format(i): b for i, b in from_ego.items()}
     return out, bones, edges, vis
 
 
@@ -99,13 +171,13 @@ def main(argv=None):
     ap.add_argument("--pilot", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--bones")
-    ap.add_argument("--bones-vis", help="what a ray from the pole camera to each walker bone hits first, per frame")
+    ap.add_argument("--bones-vis", help="per walker bone: seen by the pole camera (walker / blocked / offscreen, from its segmentation) and the ego-camera rays")
     ap.add_argument("--poses", help="the camera pose and intrinsics of every frame")
     ap.add_argument("--edges", help="the ego-lane edge polylines per run, in world coordinates")
     a = ap.parse_args(argv)
     data = json.load(open(os.path.join(a.bank, a.pilot, "manifest.json")))
     frames = data["frames"]
-    out, bones, edges, vis = export(frames, data["runs"])
+    out, bones, edges, vis = export(frames, data["runs"], os.path.join(a.bank, a.pilot, "seg") if a.bones_vis else None)
     json.dump(out, open(a.out, "w"))
     if a.bones:
         json.dump(bones, open(a.bones, "w"))

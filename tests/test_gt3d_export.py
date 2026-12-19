@@ -37,8 +37,16 @@ def test_a_walker_carries_its_edge_distance_when_the_run_has_a_road_frame():
     assert abs(out["L0_v_s1_p00"][0]["edge_dist_m"] - 1.5) < 1e-9 and "L0_v_s1" in edges
 
 
-def test_bones_vis_and_poses_are_exported_per_frame_stem():
-    frames = [{"level": "L0", "variant": "v", "seed": 1, "k": k, "file": "L0_v_s1_p0%d.png" % k, "pose": {"camera": [1, 2, 3, 0, 0, 0], "fov": 50.0},
-               "gt3d": [dict(rec(2, [5.0 + k, 0.0, 0.0], bones={"crl_hand__R": [1.0, 2.0, 3.0]}), bones_vis={"crl_hand__R": "Vehicles"}, bones_vis_ego={"crl_hand__R": "walker"})]} for k in (0, 1)]
-    _, _, _, vis = G.export(frames)
-    assert vis["L0_v_s1_p01"] == {"2": {"crl_hand__R": "Vehicles"}, "ego": {"2": {"crl_hand__R": "walker"}}} and G.poses(frames)["L0_v_s1_p00"]["fov"] == 50.0
+def test_bones_vis_is_seg_based_and_the_ego_rays_ride_along(tmp_path):
+    import numpy as np
+    pose = {"camera": [0, 0, 0, 0, 0, 0], "width": 100, "height": 100, "fov": 90.0}        # looks along +x; a point 10 m ahead at y = 0 is pixel (50, 50)
+    frames = []
+    for k, seen in enumerate((7, 7, 9)):
+        ids = np.zeros((100, 100), np.int32)
+        ids[48:53, 48:53] = seen
+        np.savez(tmp_path / ("L0_v_s1_p0%d.npz" % k), ids=ids)
+        frames.append({"level": "L0", "variant": "v", "seed": 1, "k": k, "file": "L0_v_s1_p0%d.png" % k, "pose": pose,
+                       "gt3d": [dict(rec(2, [10.0, 0.0, 0.0], bones={"hand": [10.0, 0.0, 0.0], "foot": [10.0, 60.0, 0.0]}), bones_vis_ego={"hand": "Vehicles"})]})
+    _, _, _, vis = G.export(frames, seg_dir=str(tmp_path))
+    assert vis["L0_v_s1_p00"] == {"2": {"hand": "walker", "foot": "offscreen"}, "ego": {"2": {"hand": "Vehicles"}}}
+    assert vis["L0_v_s1_p02"]["2"]["hand"] == "blocked" and G.poses(frames)["L0_v_s1_p00"]["fov"] == 90.0
