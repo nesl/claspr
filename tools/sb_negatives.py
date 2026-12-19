@@ -3,6 +3,7 @@
     python -m tools.sb_negatives render  --out DIR [--port 2670] [--seq NAME ...]
     python -m tools.sb_negatives check   --out DIR --seq NAME [--port 2670]
     python -m tools.sb_negatives sheets  --out DIR
+    python -m tools.sb_negatives replay_pos --out DIR [--port 2670]   (positives through the same replay, pos_replay/)
     python -m tools.sb_negatives regrade --out DIR     (in_ego_path of pos_gt from the recorded poses, no rendering)
 
 The SB runs are one closed-loop drive each (static obstacle, Town05, no traffic), so the only run-to-run state is
@@ -244,6 +245,24 @@ def render(a):
         scene.close()
 
 
+def replay_pos(a):
+    """The positives through the same replay path as the negatives (obstacle spawned): pos_replay/<seq>/{cap_*.png,gt_frames.csv}."""
+    import cv2
+    scene = Scene(a.port, with_obstacle=True)
+    try:
+        for n, seq in enumerate(a.seq or sequences(), 1):
+            poses = read_poses(seq)
+            d = os.path.join(a.out, "pos_replay", seq)
+            os.makedirs(d, exist_ok=True)
+            scene.warmup(poses[0])
+            for r in poses:
+                cv2.imwrite(os.path.join(d, "cap_%05d.png" % int(r["cap_idx"])), scene.render(r), [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            write_csv(os.path.join(d, "gt_frames.csv"), list(poses[0]), poses)
+            print("[%d] %s %d frames" % (n, seq, len(poses)), flush=True)
+    finally:
+        scene.close()
+
+
 def regrade(a):
     """Rewrite in_ego_path of pos_gt from the recorded poses, without rendering (lane ids are kept)."""
     for seq in sequences():
@@ -310,11 +329,11 @@ def sheets(a):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("render", "check", "sheets", "regrade"))
+    ap.add_argument("cmd", choices=("render", "check", "sheets", "regrade", "replay_pos"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--port", type=int, default=2670)
     ap.add_argument("--seq", nargs="*")
     a = ap.parse_args()
     if a.cmd == "check":
         a.seq = a.seq[0]
-    {"render": render, "check": check, "sheets": sheets, "regrade": regrade}[a.cmd](a)
+    {"render": render, "check": check, "sheets": sheets, "regrade": regrade, "replay_pos": replay_pos}[a.cmd](a)
