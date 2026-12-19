@@ -67,7 +67,7 @@ LEVELS = {
     "b1": {"L0": {"onset_dist_m": 15.0, "ego_kmh": 21.6}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "a2": {"L0": {"step_ttc_s": 1.6, "halfout_m": 1.5}, "L1": {}, "L2": {"step_ttc_s": 4.9}},
     "b3": {"L0": {"launch_dist_m": 12.0, "ego_kmh": 15.0, "box_speed_mps": 7.0}, "L1": {}, "L2": {"launch_dist_m": 45.0}},
-    "c1": {"L1": {"hold_speed": 1}},            # the design only (C1 has no exaggerated or distant variants: its cue is the van description, not a size); no arm, so the ego holds its speed instead of coasting down
+    "c1": {"L1": {"oracle_after_s": 10.0}},            # the design only (C1 has no exaggerated or distant variants: its cue is the van description, not a size); no arm: the ego holds its lane and speed through the decision window (10 s), then follows the right van
 }
 CAM_FOV = 90.0
 DET_IOU = 0.3

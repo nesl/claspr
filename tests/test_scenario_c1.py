@@ -215,10 +215,10 @@ def test_route_offsets_do_not_flip_across_the_yaw_wrap():
         assert y == pytest.approx(3.5, abs=0.05) and x == pytest.approx(s, abs=0.05)      # right of a +x lane is +y, on both sides of the wrap
 
 
-def test_with_hold_speed_and_no_arm_the_ego_keeps_its_speed_instead_of_coasting_down(carla):
-    for hold, expect_moving in ((1, True), (0, False)):
+def test_with_oracle_after_s_and_no_arm_the_ego_keeps_its_speed_instead_of_coasting_down(carla):
+    for hold, expect_moving in ((10.0, True), (None, False)):
         ctx = fc.make_ctx(1)
-        ctx.options = {"hold_speed": hold}
+        ctx.options = {"oracle_after_s": hold} if hold is not None else {}
         built = c1.build(ctx, 1, "white")
         for tick in range(400):
             ctx.world.tick()
@@ -226,3 +226,23 @@ def test_with_hold_speed_and_no_arm_the_ego_keeps_its_speed_instead_of_coasting_
         v = built["ego"].get_velocity()
         assert ((v.x ** 2 + v.y ** 2) ** 0.5 > 5.0) == expect_moving
         c1.teardown()
+
+
+def test_with_oracle_after_s_the_ego_follows_the_right_van_after_the_window_and_is_untouched_before_it(carla):
+    out = {}
+    for variant in ("white", "grey_left"):
+        ctx = fc.make_ctx(1)
+        ctx.options = {"oracle_after_s": 10.0}
+        built = c1.build(ctx, 1, variant)
+        rows = []
+        for tick in range(1100):
+            ctx.world.tick()
+            o = c1.step(tick)
+            rows.append(o["gt"])
+            if o["done"]:
+                break
+        out[variant] = rows
+        c1.teardown()
+    early = lambda rows: [(r["ego_s"], r["ego_L"]) for r in rows[:195]]
+    assert early(out["white"]) == early(out["grey_left"])                                       # nothing differs before 10 s
+    assert abs(out["grey_left"][-1]["ego_L"] - 3.5) < 0.3 and abs(out["white"][-1]["ego_L"]) < 0.3     # then grey_left moves into g2's lane, white stays

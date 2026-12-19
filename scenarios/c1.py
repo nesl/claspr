@@ -328,6 +328,11 @@ class C1(C.Pilot):
         self.region_true = classes.get(target, "NONE")
         sel_name = self._selected(classes)
         corridor = [self._gap(v) for v in self.vans.values() if abs(v["L"] - self.ego_L) <= self.cut["in_lane_m"] and self._gap(v) > -VAN_LEN_M]
+        after = self.opt("oracle_after_s", 0.0) if self.opt("oracle_after_s", None) is not None else None
+        if after is not None and t_run >= after:                       # the bank has no arm: the ego holds its lane and speed through the decision window, then follows the right van
+            self.sel = self.region_true
+            classes = self._classes()
+            sel_name = self._selected(classes)
         self._control(classes, sel_name)
         if not self.done and self.t_done_cut is not None and t_sim - self.t_done_cut >= AFTER_CUT_S:
             self.done, self.outcome = True, "completed"
@@ -395,7 +400,7 @@ class C1(C.Pilot):
         v = C.speed_of(self.ego)
         dt = self.ctx.dt
         if sel_name is None:
-            target = C.kmh(EGO_KMH) if self.opt("hold_speed", 0) else max(0.0, 0.8 * v)     # nothing selected: coast down (the bank, with no arm: hold the start speed), keep the lane
+            target = C.kmh(EGO_KMH) if self.opt("oracle_after_s", None) is not None else max(0.0, 0.8 * v)     # nothing selected: coast down (the bank, with no arm: hold the start speed), keep the lane
         else:
             van = self.vans[sel_name]
             target = van["v"] + KP * (self._gap(van) - TARGET_GAP_M)
