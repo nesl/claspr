@@ -8,6 +8,11 @@ Queue: $QRUN_HOME (default ~/claspr_queue) with pending/ running/ done/ failed/ 
 ``NN_<lane>_<name>.sh`` whose header comments say ``# lane: gpu0``, ``# timed: yes`` and ``# max_runtime: 2h`` (the header
 wins over the file name; defaults: lane from the name, timed no, max runtime 4 h).
 
+Dependencies: ``qrun add --after NAME`` (repeatable; header ``# after: NAME``) keeps a job pending until a job of that name (``NN_lane_NAME``, or the
+bare ``NAME``, or the whole file name) is in done/; a dependency that is in failed/ is never met (status.txt says ``blocked``).
+``--when-exists PATH`` (header ``# when_exists: PATH``, ~ and $VARS expanded) waits until the path exists. A waiting job is skipped, not a
+barrier (later ready jobs start), does not count as queued work for the lane or the stall check, and shows as ``waiting=N`` in status.txt.
+
 ``tick`` (a user crontab line every 5 minutes, see install-cron; flock'd so ticks never overlap) does, in order:
   1. reaps finished jobs into done/ (exit 0) or failed/, and kills and fails a job past its max runtime, and a GPU job whose
      GPU stays under 5 % for 15 minutes ($QRUN_GPU_IDLE_S, 0 = off; ``# idle_ok: yes`` exempts): its process group is killed
@@ -161,11 +166,14 @@ def seconds(text):
 def read_header(path):
     """``{lane, timed, max_s}`` of a job file: its ``# key: value`` comments, else its name, else the defaults."""
     name = os.path.basename(path)
-    meta = {"lane": None, "timed": False, "carla": False, "idle_ok": False, "max_s": DEFAULT_MAX_S}
+    meta = {"lane": None, "timed": False, "carla": False, "idle_ok": False, "max_s": DEFAULT_MAX_S, "after": [], "when_exists": []}
     for line in open(path):
-        m = re.match(r"#\s*(lane|timed|carla|idle_ok|max_runtime)\s*:\s*(\S+)", line)
+        m = re.match(r"#\s*(lane|timed|carla|idle_ok|max_runtime|after|when_exists)\s*:\s*(\S+)", line)
         if m:
             key, val = m.groups()
+            if key in ("after", "when_exists"):
+                meta[key].append(val)
+                continue
             meta["max_s" if key == "max_runtime" else key] = (
                 val if key == "lane" else seconds(val) if key == "max_runtime" else val.lower() in ("yes", "true", "1"))
     if meta["lane"] is None:
@@ -257,6 +265,30 @@ class Queue:
                 out.append(f)
         return out
 
+    def _job_state(self, dep):
+        """'done', 'failed' or None for the job a ``--after`` names (``NN_lane_NAME``, ``NAME`` or ``NN_lane_NAME.sh``)."""
+        want = re.sub(r"\.sh$", "", dep)
+        for state in ("done", "failed"):
+            for f in os.listdir(self.path(state)):
+                if f.endswith(".sh") and (f[:-3] == want or re.fullmatch(r"\d+_(?:gpu\d|cpu)_" + re.escape(want), f[:-3])):
+                    return state
+        return None
+
+    def waiting_on(self, fname):
+        """What a pending job still waits for: a list of strings (empty: it is ready); ``blocked: ...`` when a dependency failed."""
+        meta = read_header(self.path("pending", fname))
+        out = []
+        for dep in meta["after"]:
+            state = self._job_state(dep)
+            if state != "done":
+                out.append(("blocked: " if state == "failed" else "after ") + dep)
+        out += ["when_exists " + p for p in meta["when_exists"] if not os.path.exists(os.path.expandvars(os.path.expanduser(p)))]
+        return out
+
+    def ready(self, lane):
+        """The pending jobs of a lane that wait for nothing, in queue order: what starts, what counts as queued work and what the stall check sees."""
+        return [f for f in self.pending(lane) if not self.waiting_on(f)]
+
     def running(self):
         """``[(name, meta)]`` of the jobs that were started and not yet reaped."""
         out = []
@@ -270,9 +302,12 @@ class Queue:
         self.state["changed"][lane] = self.now()
 
     # -- add
-    def add(self, text, lane=None, timed=None, max_runtime=None, name="job"):
-        """Queue a script. Its own ``# lane/# timed/# max_runtime`` header is kept; a flag (not None) overrides it."""
+    def add(self, text, lane=None, timed=None, max_runtime=None, name="job", after=None, when_exists=None):
+        """Queue a script. Its own ``# lane/# timed/# max_runtime`` header is kept; a flag (not None) overrides it. ``after`` and ``when_exists``
+        (lists, added to the script's own ``# after:`` / ``# when_exists:`` lines) make it wait."""
         declared = dict(re.findall(r"^#\s*(lane|timed|max_runtime)\s*:\s*(\S+)", text, re.M))
+        after = list(re.findall(r"^#\s*after\s*:\s*(\S+)", text, re.M)) + list(after or [])
+        when_exists = list(re.findall(r"^#\s*when_exists\s*:\s*(\S+)", text, re.M)) + list(when_exists or [])
         lane = lane or declared.get("lane", "gpu0")
         timed = timed if timed is not None else declared.get("timed", "no").lower() in ("yes", "true", "1")
         max_runtime = max_runtime or declared.get("max_runtime", "4h")
@@ -282,8 +317,9 @@ class Queue:
         taken = [int(m.group(1)) for d in ("pending", "running", "done", "failed") for f in os.listdir(self.path(d))
                  for m in [re.match(r"(\d+)_", f)] if m]
         fname = "{:02d}_{}_{}.sh".format(max(taken, default=0) + 1, lane, re.sub(r"\W+", "_", name))
-        body = "".join(l for l in text.splitlines(True) if not re.match(r"#\s*(lane|timed|max_runtime)\s*:", l))
+        body = "".join(l for l in text.splitlines(True) if not re.match(r"#\s*(lane|timed|max_runtime|after|when_exists)\s*:", l))
         head = "#!/usr/bin/env bash\n# lane: {}\n# timed: {}\n# max_runtime: {}\n".format(lane, "yes" if timed else "no", max_runtime)
+        head += "".join("# after: {}\n".format(d) for d in after) + "".join("# when_exists: {}\n".format(p) for p in when_exists)
         with open(self.path("pending", fname), "w") as fh:
             fh.write(head + (body[body.index("\n") + 1:] if body.startswith("#!") else body))
         return fname
@@ -418,7 +454,7 @@ class Queue:
             idle[lane] = self.now()
         if any(m["lane"] == lane for _, m in self.running()):
             return
-        queue = self.pending(lane)
+        queue = self.ready(lane)
         if queue and read_header(self.path("pending", queue[0]))["carla"]:   # its CARLA server keeps the GPU busy: no idle or foreign test
             self._start(queue[0])
             idle[lane] = None
@@ -450,7 +486,7 @@ class Queue:
         run = [m for _, m in self.running() if m["lane"] == "cpu"]
         if any(m["timed"] for m in run):
             return
-        for fname in self.pending("cpu"):
+        for fname in self.ready("cpu"):
             if len(run) >= self.cpu_jobs:
                 return
             if read_header(self.path("pending", fname))["timed"]:
@@ -465,7 +501,7 @@ class Queue:
         """Name a stall in ``self.stall`` (for status.txt) and start the next job of each GPU lane that has none running."""
         now = self.now()
         running = self.running()
-        pending = {l for l in LANES if self.pending(l)}
+        pending = {l for l in LANES if self.ready(l)}          # a waiting job is not work the lane could be doing
         logs = [self.path("logs", n + ".log") for n, _ in running]
         activity = stall_check.last_activity(now, list(self.state["changed"].values()) + [self.state.setdefault("watching_since", now)],
                                              logs, stall_check.roots())
@@ -477,7 +513,7 @@ class Queue:
         since = self.state.setdefault("stall_since", now)
         self.stall = stall_check.status_line(since, named)
         for lane in start:
-            queue = self.pending(lane)
+            queue = self.ready(lane)
             if lane in GPU_LANES and not (read_header(self.path("pending", queue[0]))["timed"] and self.gpus.foreign(lane, set()) is not False):
                 self._start(queue[0])
 
@@ -487,11 +523,15 @@ class Queue:
         for lane in LANES:
             jobs = [n for n, m in self.running() if m["lane"] == lane]
             util = self.gpus.util(lane) if lane in GPU_LANES else None
-            queued = len(self.pending(lane))
+            queued = len(self.ready(lane))
+            waits = [(f, self.waiting_on(f)) for f in self.pending(lane)]
+            waits = [w for w in waits if w[1]]
             warn = " WARN=util-unreadable" if lane in GPU_LANES and util is None and queued and not jobs else ""
             lines.append("{} job={} util={} queue={} changed={}{}".format(
                 lane, ",".join(jobs) or "-", "-" if util is None else "{}%".format(util), queued,
-                stamp(self.state["changed"].get(lane)), warn))
+                stamp(self.state["changed"].get(lane)), warn)
+                         + (" waiting={}".format(len(waits)) if waits else "")
+                         + ("".join(" {}={}".format(f[:-3], ",".join(w)) for f, w in waits if any(x.startswith("blocked") for x in w))))
         if self.stall:
             lines.append(self.stall)
         if "gpu_stalled" in self.state:
@@ -560,6 +600,8 @@ def main(argv=None):
     add.add_argument("--timed", choices=("yes", "no"), default=None, help="default: the script's header, else no")
     add.add_argument("--max-runtime", default=None, help="default: the script's header, else 4h")
     add.add_argument("--name", default=None)
+    add.add_argument("--after", action="append", default=[], metavar="JOB", help="stay pending until the job of this name is in done/ (repeatable)")
+    add.add_argument("--when-exists", action="append", default=[], metavar="PATH", help="stay pending until this path exists (repeatable)")
     for name in ("ls", "status"):
         sub.add_parser(name)
     sub.add_parser("tick").add_argument("--force", action="store_true", help="start on a lane that is idle now, without the 15 minute wait")
@@ -581,7 +623,8 @@ def main(argv=None):
     q = Queue()
     if a.cmd == "add":
         text = sys.stdin.read() if a.script == "-" else open(a.script).read()
-        print(q.add(text, a.lane, None if a.timed is None else a.timed == "yes", a.max_runtime, a.name or os.path.splitext(os.path.basename(a.script))[0] or "job"))
+        print(q.add(text, a.lane, None if a.timed is None else a.timed == "yes", a.max_runtime, a.name or os.path.splitext(os.path.basename(a.script))[0] or "job",
+                    a.after, a.when_exists))
     elif a.cmd == "ls":
         for d in ("running", "pending", "failed", "done"):
             print("{}: {}".format(d, " ".join(f for f in sorted(os.listdir(q.path(d))) if f.endswith(".sh")) or "-"))

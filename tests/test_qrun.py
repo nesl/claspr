@@ -63,7 +63,7 @@ def settle(q, clock, minutes=16):
 def test_header_name_and_durations(tmp_path):
     f = tmp_path / "03_gpu1_x.sh"
     f.write_text("#!/bin/bash\n# timed: yes\n# max_runtime: 90m\necho hi\n")
-    assert qrun.read_header(str(f)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0}
+    assert qrun.read_header(str(f)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0, "after": [], "when_exists": []}
     f.write_text("#!/bin/bash\n# lane: cpu\n")
     assert qrun.read_header(str(f))["lane"] == "cpu" and qrun.seconds("2h") == 7200 and qrun.seconds("45") == 45
     f.write_text("# lane: gpu7\n")
@@ -291,11 +291,11 @@ def test_add_keeps_the_scripts_own_header_unless_a_flag_overrides_it(env):
     assert kept == "01_gpu1_kept.sh"
     head = open(q.path("pending", kept)).read()
     assert "# lane: gpu1\n# timed: yes\n# max_runtime: 90m\n" in head and head.count("# timed:") == 1 and "echo hi" in head
-    assert qrun.read_header(q.path("pending", kept)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0}
+    assert qrun.read_header(q.path("pending", kept)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0, "after": [], "when_exists": []}
     over = q.add(script, lane="cpu", timed=False, max_runtime="2h", name="over")
-    assert qrun.read_header(q.path("pending", over)) == {"lane": "cpu", "timed": False, "carla": False, "idle_ok": False, "max_s": 7200.0}
+    assert qrun.read_header(q.path("pending", over)) == {"lane": "cpu", "timed": False, "carla": False, "idle_ok": False, "max_s": 7200.0, "after": [], "when_exists": []}
     plain = q.add("echo hi\n", name="plain")                               # no header, no flags: the defaults
-    assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "carla": False, "idle_ok": False, "max_s": 4 * 3600.0}
+    assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "carla": False, "idle_ok": False, "max_s": 4 * 3600.0, "after": [], "when_exists": []}
     with pytest.raises(ValueError):
         q.add("echo hi\n", max_runtime="soon", name="bad")
 
@@ -574,3 +574,80 @@ def test_idle_ok_header_exempts_a_job(env, monkeypatch):
     q.tick()
     assert [n for n, _ in q.running()] == [name]
     qrun.Queue._kill(q.running()[0][1]["pid"])
+
+
+# ---- dependencies: --after and --when-exists
+def test_a_job_with_after_waits_until_that_job_is_done_and_does_not_block_later_ones(env):
+    q, gpus, clock = env
+    first = job(q, body="true", name="prep")
+    second = q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "use", after=["prep"])
+    third = job(q, name="other")
+    assert q.waiting_on(second) == ["after prep"] and q.waiting_on(first) == []
+    assert q.ready("gpu0") == [first, third] and q.pending("gpu0") == [first, second, third]
+    head = open(q.path("pending", second)).read().splitlines()[:6]
+    assert "# after: prep" in head
+    settle(q, clock)
+    assert [n for n, _ in q.running()] == [first[:-3]]
+    wait_exit(q, first[:-3])
+    assert q.waiting_on(second) == ["after prep"]                    # finished but not reaped yet: still waiting
+    q.tick()                                                         # prep is reaped into done/ and the dependent job, now ready and first in line, starts
+    assert os.path.exists(q.path("done", first)) and [n for n, _ in q.running()] == [second[:-3]]
+    wait_exit(q, second[:-3])
+    q.tick()
+    assert [n for n, _ in q.running()] == [third[:-3]]               # `other` ran after, in queue order
+    wait_exit(q, third[:-3])
+
+
+def test_a_failed_dependency_is_never_met_and_status_says_blocked(env):
+    q, gpus, clock = env
+    bad = job(q, body="exit 3", name="prep")
+    dep = q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "use", after=["prep"])
+    settle(q, clock)
+    wait_exit(q, bad[:-3])
+    q.tick()
+    assert os.path.exists(q.path("failed", bad)) and q.waiting_on(dep) == ["blocked: prep"]
+    status = open(q.path("status.txt")).read()
+    assert "waiting=1" in status and "blocked: prep" in status and q.running() == []
+
+
+def test_when_exists_waits_for_the_path_and_expands_variables(env, tmp_path, monkeypatch):
+    q, gpus, clock = env
+    monkeypatch.setenv("QDEP", str(tmp_path / "dir"))
+    f = q.add("#!/bin/bash\n# when_exists: $QDEP/ready.txt\ntrue\n", "gpu0", False, "1h", "w")
+    assert q.waiting_on(f) == ["when_exists $QDEP/ready.txt"] and q.ready("gpu0") == []
+    settle(q, clock)
+    assert q.running() == []
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "dir" / "ready.txt").write_text("x")
+    assert q.waiting_on(f) == []
+    q.tick()
+    assert [n for n, _ in q.running()] == [f[:-3]]
+    wait_exit(q, f[:-3])
+
+
+def test_the_stall_check_ignores_waiting_jobs(stall_env):
+    q, gpus, clock, root = stall_env
+    q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "w", when_exists=["/nonexistent/never"])
+    q.tick()
+    clock.t += 16 * 60
+    q.tick()
+    status = open(q.path("status.txt")).read()
+    assert "STALL" not in status and q.running() == [] and "queue=0" in status and "waiting=1" in status
+
+
+def test_the_cli_flags_write_the_header_and_cpu_jobs_wait_too(env, tmp_path):
+    q, gpus, clock = env
+    qrun_home = q.home
+    script = tmp_path / "s.sh"
+    script.write_text("#!/bin/bash\n# lane: cpu\ntrue\n")
+    old = qrun.HOME
+    qrun.HOME = qrun_home
+    try:
+        assert qrun.main(["add", str(script), "--after", "x", "--after", "y", "--when-exists", "/nonexistent/p"]) == 0
+    finally:
+        qrun.HOME = old
+    f = q.ready("cpu"), q.pending("cpu")
+    assert f[0] == [] and len(f[1]) == 1
+    assert qrun.read_header(q.path("pending", f[1][0]))["after"] == ["x", "y"]
+    q.tick()
+    assert q.running() == []
