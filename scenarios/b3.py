@@ -59,7 +59,7 @@ class B3(C.Pilot):
         self.launch_dist = self.opt("launch_dist_m", 0.0)           # options (after every seeded draw): launch this far from the gap instead of at launch_ttc
         self.box_speed = self.opt("box_speed_mps", BOX_SPEED_MPS)
         self.spawn_ego(start, C.kmh(self.ego_kmh))
-        for light in C.lights_ahead(self.world, wp, gap_s + 80.0):     # a head that is red in one variant and green in the other would be a cue of its own
+        for light in self.world.get_actors().filter("traffic.traffic_light*"):     # every head in the map, not only the route's: one in view that is red would be a cue of its own
             light.set_state(carla.TrafficLightState.Green)
             light.freeze(True)
         lat = self.lane_w / 2 + PARKED_LAT_M
