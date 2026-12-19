@@ -327,3 +327,10 @@ def test_a_hung_run_is_killed_and_retried(carla, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(subprocess, "Popen", Child)
     assert D.main(["--pilot", "b1", "--level", "L1", "--seeds", "1", "--variant", "step_out", "--out", str(tmp_path), "--max-wall", "1", "--hard-grace", "1"]) == 0
     assert len(calls) == 2 and "attempt 1 gave killed by the wall-clock limit" in capsys.readouterr().out
+
+
+def test_lane_ids_ask_for_any_lane_type_so_a_curb_walker_keeps_its_own_lane(carla):
+    seen = []
+    actor = types.SimpleNamespace(get_transform=lambda: fc.Transform(fc.Location(1.0, 2.0, 0.0), fc.Rotation()))
+    ctx = types.SimpleNamespace(map=types.SimpleNamespace(get_waypoint=lambda loc, lane_type=None: seen.append(lane_type) or types.SimpleNamespace(lane_id=-3)))
+    assert D.lane_ids(ctx, actor, {"walker": [actor]}) == {"ego": -3, "walker": -3} and seen == [fc.LaneType.Any] * 2

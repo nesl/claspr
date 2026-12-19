@@ -521,9 +521,12 @@ def seg_ids(seg_frames, frame, timeout=2.0):
 
 
 def lane_ids(ctx, ego, keys):
-    """``{name: lane_id}`` of the ego and of each key actor (nearest member), from the map."""
+    """``{name: lane_id}`` of the ego and of each key actor (nearest member), from the map; any lane type, so a person on the shoulder or sidewalk has
+    that lane's id and not the id of the driving lane nearest to it."""
+    import carla
+
     def lane(actor):
-        return ctx.map.get_waypoint(actor.get_transform().location).lane_id
+        return ctx.map.get_waypoint(actor.get_transform().location, lane_type=carla.LaneType.Any).lane_id
     out = {"ego": lane(ego)}
     for name, actors in keys.items():
         if actors:
