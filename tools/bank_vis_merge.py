@@ -3,7 +3,7 @@
     python tools/bank_vis_merge.py --old DIR --new DIR --pilot b3
 
 DIR holds ``bank.jsonl`` and ``<pilot>/manifest.json``. Rows are matched on (level, variant, seed, k). For each key actor the new ``px_h, visible_px, visible_frac,
-occl_frac, visible`` (and the officer's ``arm_px``) replace the old ones (in the manifest frame and the flat bank-row fields); a row without a match keeps its old values and gets
+occl_frac, visible`` (and the officer's ``arm_px``) replace the old ones (in the manifest frame and the flat bank-row fields); a row without a match, or whose new visibility is unknown (None), keeps its old values and gets
 ``visibility_source = "old"``, a matched row ``"new"``. A matched row whose label differs between the two renders gets ``excluded_render = 1``, and so does its partner (same level, seed and frame index in every other variant). The
 visibility-derived flags (cue_lowcontrast; a belowheight flag is left as it is) are recomputed from the merged rows by ``tools/bank_flags.py``; a summary of the changes is written
 to ``<old>/<pilot>/vis_merge.json`` and the manifest's ``flags_applied``.
@@ -44,6 +44,9 @@ def merge(old_frames, new_frames):
         for name, key in f["keys"].items():
             fresh = n["keys"].get(name)
             if fresh is None:
+                continue
+            if fresh.get("visible") is None and key.get("visible") is not None:
+                f["visibility_source"] = "old"           # the new render could not tell: the old values stay
                 continue
             if key.get("visible") != fresh.get("visible"):
                 stats["visible_changed"] += 1

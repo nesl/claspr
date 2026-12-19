@@ -16,3 +16,11 @@ def test_merge_takes_the_new_visibility_and_excludes_render_mismatches_with_thei
     assert old[0]["keys"]["child"]["visible_frac"] == 0.9 and old[0]["visibility_source"] == "new" and "excluded_render" not in old[0]
     assert old[1]["excluded_render"] == 1 and old[1]["label"] == "GO"
     assert old[2]["visibility_source"] == "old" and old[2]["keys"]["child"]["visible_frac"] == 0.1
+
+
+def test_an_unknown_new_visibility_leaves_the_old_values():
+    old = [frame("GO", True, 0.8, 0)]
+    unknown = frame("GO", None, 0.0, 0)
+    unknown["keys"]["child"]["visible"] = None
+    M.merge(old, [unknown])
+    assert old[0]["keys"]["child"]["visible"] is True and old[0]["visibility_source"] == "old"
