@@ -61,7 +61,7 @@ def test_preempt_hold_and_time_to_green():
 # ---- the contract
 def test_the_built_dict_scene_and_the_pole_view_of_the_walkers_approach(carla):
     ctx, built, rows, out = run("ambulance", ticks=1)
-    assert built["pilot"] == "A1" and built["variants"] == ["ambulance", "walker", "control", "conflict"]
+    assert built["pilot"] == "A1" and built["variants"] == ["ambulance", "walker", "control", "conflict", "control_walk"]
     assert built["actions"] == ["KEEP", "HOLD_WALK", "PREEMPT_N", "PREEMPT_E", "PREEMPT_S", "PREEMPT_W"]
     assert set(built["cameras"]) == {"front", "pole"} and set(built["actors"]) == {"ambulance"}
     params, scene, pole = built["params"], built["scene"], built["cameras"]["pole"]
@@ -93,7 +93,9 @@ def test_the_pole_projection_puts_the_walker_tall_and_behind_points_nowhere():
 
 
 def test_variants_share_the_scene_of_a_seed_but_stay_separate(carla):
-    built = {v: run(v, seed=2, ticks=1)[1] for v in ("ambulance", "walker", "control", "conflict")}
+    built = {v: run(v, seed=2, ticks=1)[1] for v in ("ambulance", "walker", "control", "conflict", "control_walk")}
+    assert built["control_walk"]["actors"] == {} and built["control_walk"]["params"]["initial_axis"] == built["walker"]["params"]["initial_axis"]    # lights as in the walker scene
+    assert built["control"]["params"]["initial_axis"] == built["ambulance"]["params"]["initial_axis"]
     assert len({b["params"]["walk_arm"] for b in built.values()}) == 1                       # the same walker arm and ego
     assert set(built["walker"]["actors"]) == {"walker"} and set(built["ambulance"]["actors"]) == {"ambulance"}
     assert built["control"]["actors"] == {} and set(built["conflict"]["actors"]) == {"ambulance", "walker"}

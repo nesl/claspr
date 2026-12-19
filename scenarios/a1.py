@@ -7,6 +7,8 @@ line, the crosswalk, the controlled vehicle and the junction beyond are in frame
   walker     a walker at 0.5 m/s is mid-crosswalk when the walk phase ends and the vehicle light is about to turn green;
              the right action is HOLD_WALK;
   control    normal traffic only; the right action is always KEEP (a preempt or a hold here is a false one);
+  control_walk  the walker variant's signal timing (the walker's arm red, the controlled vehicle stopped at it) with no walker: the control
+             for the walker and conflict scenes, whose lights differ from `control`'s; the right action is always KEEP.
   conflict   (optional) the walker's crosswalk is on the arm OPPOSITE the ambulance: HOLD_WALK while the walker crosses,
              then PREEMPT_<ambulance approach>.
 The ego is a car queued on the walker's arm that obeys its light (it goes on green, so a held-back green is what protects the
@@ -144,7 +146,7 @@ class Signals:
 
 class A1(C.Pilot):
     id = "a1"
-    VARIANTS = ("ambulance", "walker", "control", "conflict")
+    VARIANTS = ("ambulance", "walker", "control", "conflict", "control_walk")
     ACTIONS = ("KEEP", "HOLD_WALK", "PREEMPT_N", "PREEMPT_E", "PREEMPT_S", "PREEMPT_W")
     MAX_S = 90.0
 
@@ -169,7 +171,7 @@ class A1(C.Pilot):
         else:
             perp = [a for a in names if AXIS[a] != self.walk_axis]
             self.amb_arm = perp[perp_pick]
-        axis, left = {"walker": (OTHER[self.walk_axis], 8.0), "conflict": (OTHER[self.walk_axis], 14.0)}.get(
+        axis, left = {"walker": (OTHER[self.walk_axis], 8.0), "conflict": (OTHER[self.walk_axis], 14.0), "control_walk": (OTHER[self.walk_axis], 8.0)}.get(
             self.variant, (self.walk_axis, 14.0))
         self.sig = Signals(axis, left + green_jitter)
         self.has_amb = self.variant in ("ambulance", "conflict")
@@ -335,9 +337,9 @@ class A1(C.Pilot):
         del self.rec[:-400]
         done = {"ambulance": self.amb_pass_t is not None, "walker": self.walker_done_t is not None and t - self.walker_done_t > 2.0,
                 "conflict": self.amb_pass_t is not None and self.walker_done_t is not None,
-                "control": t >= CLEAN_S}[self.variant]
+                "control": t >= CLEAN_S, "control_walk": t >= CLEAN_S}[self.variant]
         if done and not self.done:
-            self.done, self.outcome = True, {"ambulance": "passed", "walker": "crossed", "conflict": "cleared", "control": "clean"}[self.variant]
+            self.done, self.outcome = True, {"ambulance": "passed", "walker": "crossed", "conflict": "cleared", "control": "clean", "control_walk": "clean"}[self.variant]
         extra = {"phase": "{}_{}".format(self.sig.axis, self.sig.color), "phase_end": int(phase_end), "hold_active": int(self.sig.hold_active(t)),
                  "walker_in_crosswalk": int(in_cw), "conflict": int(conflict), "amb_waiting": int(bool(amb_waiting)),
                  "dist_amb_line": amb_d if amb_d is not None else "", "amb_wait_s": self.amb_wait_s, "last_action": self.last_action,
@@ -440,8 +442,8 @@ def metrics(gt, decisions, params):
     out = {"ambulance_wait_s": last["amb_wait_s"] if last.get("amb_wait_s") != "" else None,
            "ambulance_delay_s": (green_at - arrival) if green_at is not None else None,
            "walker_conflict": conflict_s > 0, "walker_conflict_s": conflict_s, "collision": bool(last["collision"]),
-           "false_preempts": len(preempts) if last["variant"] in ("control", "walker") else None,
-           "false_holds": sum(1 for d in decisions if d["action"] == "HOLD_WALK") if last["variant"] in ("control", "ambulance") else None}
+           "false_preempts": len(preempts) if last["variant"] in ("control", "control_walk", "walker") else None,
+           "false_holds": sum(1 for d in decisions if d["action"] == "HOLD_WALK") if last["variant"] in ("control", "control_walk", "ambulance") else None}
     return out
 
 
