@@ -59,34 +59,37 @@ def test_preempt_hold_and_time_to_green():
 
 
 # ---- the contract
-def test_the_built_dict_scene_and_the_fixed_image_side_naming(carla):
+def test_the_built_dict_scene_and_the_pole_view_of_the_walkers_approach(carla):
     ctx, built, rows, out = run("ambulance", ticks=1)
     assert built["pilot"] == "A1" and built["variants"] == ["ambulance", "walker", "control", "conflict"]
     assert built["actions"] == ["KEEP", "HOLD_WALK", "PREEMPT_N", "PREEMPT_E", "PREEMPT_S", "PREEMPT_W"]
     assert set(built["cameras"]) == {"front", "pole"} and set(built["actors"]) == {"ambulance"}
-    pole = built["cameras"]["pole"]
-    assert pole.attributes["image_size_x"] == str(a1.CAM["w"]) and pole.attributes["fov"] == str(a1.CAM["fov"]) and pole.get_transform().rotation.pitch == -90.0
-    scene = built["scene"]
+    params, scene, pole = built["params"], built["scene"], built["cameras"]["pole"]
+    walk, arms = params["walk_arm"], params["arms"]
+    rot = pole.get_transform().rotation
+    assert pole.attributes["image_size_x"] == str(a1.CAM["w"]) and pole.attributes["fov"] == str(a1.CAM["fov"])
+    assert rot.pitch == -a1.CAM_PITCH_DEG and rot.yaw == arms[walk]["yaw"]                  # looks along the controlled vehicle's approach
+    assert params["pole_camera_spec"] == {"height_m": a1.CAM_H, "pitch_deg": a1.CAM_PITCH_DEG, "yaw_deg": arms[walk]["yaw"], "behind_stop_line_m": a1.CAM_BACK_M,
+                                          "right_of_lane_m": a1.CAM_SIDE_M, "fov_deg": a1.CAM_FOV, "width": a1.CAM["w"], "height": a1.CAM["h"]}
     assert set(scene) >= {"approaches", "crosswalk", "phase_end", "red_approaches", "side_to_approach"}
-    assert scene["side_to_approach"] == {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
-    assert built["params"]["side_to_approach"] == scene["side_to_approach"]                 # written to the manifest
-    for name, poly in scene["approaches"].items():
-        assert len(poly) >= 3 and all(0 <= u <= a1.CAM["w"] and 0 <= v <= a1.CAM["h"] for u, v in poly)
-    spec = built["params"]["pole_camera_spec"]
-    assert spec == {"height_m": a1.CAM_H, "fov_deg": a1.CAM_FOV, "width": a1.CAM["w"], "height": a1.CAM["h"]}
-    cam = (0.0, 0.0, a1.CAM_H)
-    for x in (-40.0, 40.0):                                                                 # both stop lines (+-20 m), their crosswalks and 20 m of each approach are in frame, on both axes
-        u, v = a1.project_down(cam, (x, 0.0, 0.0))
-        assert 0 < u < a1.CAM["w"] and 0 < v < a1.CAM["h"]
-        u, v = a1.project_down(cam, (0.0, x, 0.0))
-        assert 0 < u < a1.CAM["w"] and 0 < v < a1.CAM["h"]
-    # N is the +x arm: its strip is in the top half of the image, E (+y) on the right, S the bottom, W the left
-    centre = lambda poly: (sum(u for u, v in poly) / len(poly), sum(v for u, v in poly) / len(poly))
-    assert centre(scene["approaches"]["N"])[1] < a1.CAM["h"] / 2 and centre(scene["approaches"]["S"])[1] > a1.CAM["h"] / 2
-    assert centre(scene["approaches"]["E"])[0] > a1.CAM["w"] / 2 and centre(scene["approaches"]["W"])[0] < a1.CAM["w"] / 2
-    assert scene["crosswalk"] and json.dumps(built["params"], default=str)
+    sides = scene["side_to_approach"]
+    assert params["side_to_approach"] == sides and sorted(sides.values()) == ["E", "N", "S", "W"]    # written to the manifest
+    assert sides["BOTTOM"] == walk and sides["TOP"] == a1.OPPOSITE[walk]                    # its own approach is the near one
+    inside = lambda poly: len(poly) >= 3 and all(0 <= u <= a1.CAM["w"] and 0 <= v <= a1.CAM["h"] for u, v in poly)
+    assert all(inside(poly) for poly in scene["approaches"].values()) and inside(scene["crosswalk"])     # every approach and the crosswalk are in frame
+    u, v = a1.project(tuple(params["pole_camera"]), arms[walk]["yaw"], arms[walk]["stop"])
+    assert 0 < u < a1.CAM["w"] and 0 < v < a1.CAM["h"]                                      # the stop line is in frame
+    assert json.dumps(params, default=str)
     assert scene["red_approaches"](0.0) and set(scene["red_approaches"](0.0)) <= {"N", "E", "S", "W"} and scene["phase_end"](0.0) in (True, False)
     assert a1.side_of(5, 1) == "TOP" and a1.side_of(-5, 1) == "BOTTOM" and a1.side_of(1, 5) == "RIGHT" and a1.side_of(1, -5) == "LEFT"
+
+
+def test_the_pole_projection_puts_the_walker_tall_and_behind_points_nowhere():
+    cam, yaw = (0.0, 0.0, a1.CAM_H), 0.0
+    assert a1.project(cam, yaw, (-5.0, 0.0, 0.0)) is None
+    (u, v), (_, v_head) = a1.project(cam, yaw, (15.0, 0.0, 0.0)), a1.project(cam, yaw, (15.0, 0.0, 1.7))
+    assert abs(u - a1.CAM["w"] / 2) < 1e-6 and v - v_head >= 30                              # a 1.7 m walker 15 m out is at least 30 px tall
+    assert a1.project_polygon(cam, yaw, [(-10.0, -3.0, 0.0), (-4.0, 3.0, 0.0), (-4.0, -3.0, 0.0)]) == []
 
 
 def test_variants_share_the_scene_of_a_seed_but_stay_separate(carla):
@@ -207,7 +210,8 @@ def test_the_runner_drives_a1_end_to_end_with_a_fake_arm(carla, tmp_path):
     res = R.run_one(ctx, a1, R.make_arm("fake:KEEP"), "fake:KEEP", "control", 1, d, world_mode="async", vers={"t": "1"})
     assert res["outcome"] == "clean" and res["metrics"]["false_preempts"] == 0
     manifest = json.load(open(d + "/manifest.json"))
-    assert manifest["params"]["side_to_approach"] == {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
+    sides = manifest["params"]["side_to_approach"]
+    assert sides["BOTTOM"] == manifest["params"]["walk_arm"] and manifest["params"]["pole_camera_spec"]["pitch_deg"] == a1.CAM_PITCH_DEG
 
 
 def test_the_crosswalk_is_painted_in_every_variant_on_the_walkers_arm(carla):

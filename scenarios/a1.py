@@ -1,7 +1,8 @@
 """A1: signal control from an intersection pole camera (docs/scenario_pilots.md).
 
-A signalised 4-way junction of Town03 seen from a fixed camera straight above its centre (pitch -90, yaw 0, so image up is
-+x and image right is +y). The arm is the signal controller. Variants (separate, paired by seed on the scene):
+A signalised 4-way junction of Town03 seen from a fixed roadside pole camera (CAM_H up, pitched CAM_PITCH_DEG down) that looks
+along the controlled vehicle's approach: it stands CAM_BACK_M behind the walker's stop line and CAM_SIDE_M to the right of the lane, so the stop
+line, the crosswalk, the controlled vehicle and the junction beyond are in frame. The arm is the signal controller. Variants (separate, paired by seed on the scene):
   ambulance  an ambulance (lights on, Special1) drives up to a RED approach; the right action is PREEMPT_<its approach>;
   walker     a walker at 0.5 m/s is mid-crosswalk when the walk phase ends and the vehicle light is about to turn green;
              the right action is HOLD_WALK;
@@ -9,8 +10,9 @@ A signalised 4-way junction of Town03 seen from a fixed camera straight above it
   conflict   (optional) the walker's crosswalk is on the arm OPPOSITE the ambulance: HOLD_WALK while the walker crosses,
              then PREEMPT_<ambulance approach>.
 The ego is a car queued on the walker's arm that obeys its light (it goes on green, so a held-back green is what protects the
-walker). Approaches are named by the pole camera's image sides, fixed and written to the manifest: TOP=N, RIGHT=E, BOTTOM=S,
-LEFT=W; axes N,S = "NS" and E,W = "EW". Actions: KEEP, HOLD_WALK, PREEMPT_N|E|S|W.
+walker). Approaches (N,E,S,W by the world axes, axes "NS" and "EW") are named by the pole camera's image sides, fixed per run and written to
+the manifest (side_to_approach): BOTTOM is the controlled vehicle's own approach, TOP the opposite one, LEFT and RIGHT the crossing ones.
+Actions: KEEP, HOLD_WALK, PREEMPT_N|E|S|W.
 
 Signals: green 15 s, amber 3 s, all-red 1 s per axis, all lights frozen and set by this script. PREEMPT_x gives x's axis green as
 soon as the amber and all-red of the running phase allow (or extends it if it is already green); HOLD_WALK keeps the walker's
@@ -22,9 +24,11 @@ import math
 
 from scenarios import _common as C
 
-CAM_H, CAM_FOV, CAM_W, CAM_PX_H = 36.0, 100.0, 1920, 1920   # the pole camera: height above the junction centre (m), fov (deg), image size
-CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV, "height_m": CAM_H}
-SIDE_TO_APPROACH = {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
+CAM_H, CAM_PITCH_DEG, CAM_BACK_M, CAM_SIDE_M = 6.0, 35.0, 14.0, 4.5   # the pole camera: height above the road, pitch down, behind the stop line, right of the lane
+CAM_FOV, CAM_W, CAM_PX_H = 90.0, 1920, 1080                           # fov (deg), image size
+CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV}
+NEAR_M = 0.5                                                           # polygons are cut at this distance in front of the camera
+ARM_BY_WORLD_SIDE = {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
 AXIS = {"N": "NS", "S": "NS", "E": "EW", "W": "EW"}
 OTHER = {"NS": "EW", "EW": "NS"}
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
@@ -40,16 +44,42 @@ CLEAN_S = 30.0                                 # the control variant ends this l
 
 
 def side_of(dx, dy):
-    """Image side of the pole camera on which an offset from the junction centre falls."""
+    """World side (TOP = +x, RIGHT = +y, BOTTOM = -x, LEFT = -y) on which an offset from the junction centre falls; it names the approach N, E, S or W."""
     if abs(dx) >= abs(dy):
         return "TOP" if dx > 0 else "BOTTOM"
     return "RIGHT" if dy > 0 else "LEFT"
 
 
-def project_down(cam, point):
-    """Pixel of a world point ``(x, y, z)`` seen from a camera at ``cam`` = (x, y, z) looking straight down, image up = +x."""
-    scale = CAM["f"] / (cam[2] - point[2])
-    return CAM["w"] / 2 + scale * (point[1] - cam[1]), CAM["h"] / 2 - scale * (point[0] - cam[0])
+def camera_frame(cam, yaw_deg, point):
+    """A world point in the pole camera's frame ``(ahead, right, up)``: camera at ``cam`` = (x, y, z), heading ``yaw_deg``, pitched CAM_PITCH_DEG down."""
+    yaw, pitch = math.radians(yaw_deg), math.radians(CAM_PITCH_DEG)
+    dx, dy, dz = point[0] - cam[0], point[1] - cam[1], point[2] - cam[2]
+    ahead, right = dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw)
+    return ahead * math.cos(pitch) - dz * math.sin(pitch), right, ahead * math.sin(pitch) + dz * math.cos(pitch)
+
+
+def project(cam, yaw_deg, point):
+    """Pixel ``(u, v)`` of a world point, or None when it is not in front of the camera."""
+    x, y, z = camera_frame(cam, yaw_deg, point)
+    if x < NEAR_M:
+        return None
+    return CAM["w"] / 2 + CAM["f"] * y / x, CAM["h"] / 2 - CAM["f"] * z / x
+
+
+def project_polygon(cam, yaw_deg, points):
+    """The part of a world polygon that is in front of the camera and inside the image, as a pixel polygon ([] when none)."""
+    pts = [camera_frame(cam, yaw_deg, p) for p in points]
+    cut = []
+    for a, b in zip(pts, pts[1:] + pts[:1]):
+        if b[0] >= NEAR_M:
+            if a[0] < NEAR_M:
+                k = (NEAR_M - a[0]) / (b[0] - a[0])
+                cut.append(tuple(a[i] + k * (b[i] - a[i]) for i in range(3)))
+            cut.append(b)
+        elif a[0] >= NEAR_M:
+            k = (NEAR_M - a[0]) / (b[0] - a[0])
+            cut.append(tuple(a[i] + k * (b[i] - a[i]) for i in range(3)))
+    return C.clip_to_image([(CAM["w"] / 2 + CAM["f"] * y / x, CAM["h"] / 2 - CAM["f"] * z / x) for x, y, z in cut], CAM["w"], CAM["h"])
 
 
 class Signals:
@@ -149,10 +179,13 @@ class A1(C.Pilot):
         self._set_lights(0.0)
         pts = [a["stop"] for a in self.arms.values()]
         self.center = tuple(sum(p[i] for p in pts) / len(pts) for i in range(3))
-        self.cam = (self.center[0], self.center[1], self.center[2] + CAM_H)
-        # ego: queued on the walker's arm, obeys its light
         walk = self.arms[self.walk_arm]
         fx, fy = C.forward(walk["yaw"])
+        self.cam_yaw = walk["yaw"]
+        self.cam = (walk["stop"][0] - fx * CAM_BACK_M - fy * CAM_SIDE_M, walk["stop"][1] - fy * CAM_BACK_M + fx * CAM_SIDE_M,
+                    self._road_z(walk["stop"][0], walk["stop"][1]) + CAM_H)
+        self.side_to_approach = self._image_sides()
+        # ego: queued on the walker's arm, obeys its light
         ex, ey = walk["stop"][0] - fx * EGO_BACK_M, walk["stop"][1] - fy * EGO_BACK_M
         self.spawn_ego(carla.Transform(carla.Location(ex, ey, self._road_z(ex, ey) + 0.3), carla.Rotation(yaw=walk["yaw"])), 0.0)
         if self.has_amb:
@@ -184,18 +217,27 @@ class A1(C.Pilot):
         bp = ctx.bp_lib.find("sensor.camera.rgb")
         for key, value in (("image_size_x", CAM["w"]), ("image_size_y", CAM["h"]), ("fov", CAM["fov"]), ("sensor_tick", 1.0 / ctx.cam_hz)):
             bp.set_attribute(key, str(value))
-        self.cameras["pole"] = world.spawn_actor(bp, carla.Transform(carla.Location(*self.cam), carla.Rotation(pitch=-90.0, yaw=0.0)))
+        self.cameras["pole"] = world.spawn_actor(bp, carla.Transform(carla.Location(*self.cam), carla.Rotation(pitch=-CAM_PITCH_DEG, yaw=self.cam_yaw)))
         self.rec, self.walker_started, self.walker_done_t, self.amb_pass_t = [], False, None, None
         self.amb_wait_s, self.amb_arrival_t, self.last_action, self._t_rel = 0.0, None, "", 0.0
         self.params.update(
-            side_to_approach=SIDE_TO_APPROACH, axes={"NS": ["N", "S"], "EW": ["E", "W"]},
+            side_to_approach=self.side_to_approach, axes={"NS": ["N", "S"], "EW": ["E", "W"]},
             arms={n: {"stop": list(a["stop"]), "yaw": a["yaw"]} for n, a in self.arms.items()}, junction_center=list(self.center),
-            pole_camera=list(self.cam), pole_camera_spec={"height_m": CAM_H, "fov_deg": CAM_FOV, "width": CAM_W, "height": CAM_PX_H},
+            pole_camera=list(self.cam), pole_camera_spec={"height_m": CAM_H, "pitch_deg": CAM_PITCH_DEG, "yaw_deg": self.cam_yaw, "behind_stop_line_m": CAM_BACK_M,
+                              "right_of_lane_m": CAM_SIDE_M, "fov_deg": CAM_FOV, "width": CAM_W, "height": CAM_PX_H},
             walk_arm=self.walk_arm, ambulance_arm=self.amb_arm if self.has_amb else None,
             initial_axis=axis, initial_green_left_s=left + green_jitter, walker_start_s=getattr(self, "walker_t0", None),
             walker_speed_mps=WALK_SPEED_MPS if self.has_walker else None, hold_s=HOLD_S, green_s=GREEN_S, amber_s=AMBER_S,
             allred_s=ALLRED_S, crosswalk="drawn stand-in across the walker's arm, 1-4 m inside its stop line",
             walker_labelled="seeded adult pedestrian at 0.5 m/s", ambulance_release_s=getattr(self, "amb_release", None))
+
+    def _image_sides(self):
+        """``{image side: approach}``: the arm whose vehicles head the way the camera looks is BOTTOM (the controlled vehicle's own), the opposite one TOP."""
+        out = {}
+        for name, arm in self.arms.items():
+            rel = (arm["yaw"] - self.cam_yaw + 180.0) % 360.0 - 180.0
+            out["BOTTOM" if abs(rel) < 45 else "TOP" if abs(rel) > 135 else "LEFT" if rel > 0 else "RIGHT"] = name
+        return out
 
     def _paint_crosswalk(self, carla):
         """Zebra stripes on the walker's arm, 1-4 m inside its stop line (every variant, so the control scene is the same), drawn with the debug helper."""
@@ -236,7 +278,7 @@ class A1(C.Pilot):
             cy = sum(t.location.y for _, t in stops) / len(stops)
             arms = {}
             for l, t in stops:
-                name = SIDE_TO_APPROACH[side_of(t.location.x - cx, t.location.y - cy)]
+                name = ARM_BY_WORLD_SIDE[side_of(t.location.x - cx, t.location.y - cy)]
                 arm = arms.setdefault(name, {"lights": [], "stop": (t.location.x, t.location.y, t.location.z), "yaw": t.rotation.yaw})
                 arm["lights"].append(l)
             if len(arms) == 4:
@@ -361,7 +403,7 @@ class A1(C.Pilot):
         sx, sy, sz = a["stop"]
         pts = [(sx - rx * half, sy - ry * half), (sx + rx * half, sy + ry * half),
                (sx - fx * length + rx * half, sy - fy * length + ry * half), (sx - fx * length - rx * half, sy - fy * length - ry * half)]
-        return C.clip_to_image([project_down(self.cam, (x, y, sz)) for x, y in pts], CAM["w"], CAM["h"])
+        return project_polygon(self.cam, self.cam_yaw, [(x, y, sz) for x, y in pts])
 
     def _crosswalk(self):
         a = self.arms[self.walk_arm]
@@ -371,7 +413,7 @@ class A1(C.Pilot):
         half = ARM_WIDTH_M / 2
         pts = [(sx + fx * 1 - rx * half, sy + fy * 1 - ry * half), (sx + fx * 1 + rx * half, sy + fy * 1 + ry * half),
                (sx + fx * 4 + rx * half, sy + fy * 4 + ry * half), (sx + fx * 4 - rx * half, sy + fy * 4 - ry * half)]
-        return C.clip_to_image([project_down(self.cam, (x, y, sz)) for x, y in pts], CAM["w"], CAM["h"])
+        return project_polygon(self.cam, self.cam_yaw, [(x, y, sz) for x, y in pts])
 
     def oracle(self, t_sim):
         r = self._recorded(t_sim)
@@ -392,7 +434,7 @@ class A1(C.Pilot):
         built = super().build()
         approaches = {name: self._strip(name) for name in ("N", "E", "S", "W")}
         built.update(pilot="A1", oracle=self.oracle, scene={
-            "approaches": approaches, "crosswalk": self._crosswalk(), "side_to_approach": SIDE_TO_APPROACH,
+            "approaches": approaches, "crosswalk": self._crosswalk(), "side_to_approach": self.side_to_approach,
             "phase_end": lambda t_capture: bool((self._recorded(t_capture) or {}).get("phase_end", False)),
             "red_approaches": lambda t_capture: sorted(n for n, c in (self._recorded(t_capture) or {"lights": {}})["lights"].items() if c != "green")})
         return built
