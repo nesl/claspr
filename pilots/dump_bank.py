@@ -407,6 +407,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         if s is not seg:
             s.listen(lambda image, s=s: frames.put((s, image)))
     oracle = built.get("oracle") or (lambda t: "")
+    labeller = built.get("label") or oracle                  # a pilot may grade the bank's label (B1) while its oracle drives the arms
     keys = key_actors(ctx.world, pilot, built)
     bev_q, bev_cam, bev_rgb, onset_frame = queue.Queue(), None, None, None
     if bev:
@@ -462,7 +463,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 checked = sky_check(rgb) if checked is None else checked
                 cam_t = getattr(image, "transform", None) or camera.get_transform()
                 ids = seg_ids(seg_frames, getattr(image, "frame", frame_id))
-                record = {"t_rel": row["t_sim"] - t_start, "label": label_text(oracle(row["t_sim"])), "ego_speed": row["ego_speed"],
+                record = {"t_rel": row["t_sim"] - t_start, "label": label_text(labeller(row["t_sim"])), "ego_speed": row["ego_speed"],
                           "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV), "ids": ids,
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick}
                 buffer.append((row["t_sim"], record, rgb))

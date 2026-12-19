@@ -121,3 +121,13 @@ def test_a_route_through_a_junction_is_vetoed(carla):
     assert pilot._curb_clear(wp, 60.0)
     ctx.map.get_waypoint = lambda loc, project_to_road=True, lane_type=None: types.SimpleNamespace(is_junction=loc.x > 40.0, lane_type="Sidewalk")
     assert not pilot._curb_clear(wp, 60.0)
+
+
+def test_the_bank_label_is_graded(carla):
+    _, built, rows, _ = run("step_out", ticks=700)
+    onset = next(r["t_sim"] for r in rows if r["onset"])
+    lane = next(r["t_sim"] for r in rows if r["onset"] == 0 and r["walker_in_lane"] and r["t_sim"] > onset)
+    assert [built["label"](t) for t in (onset - 0.2, onset + 0.1, lane + 0.1)] == ["GO", "SLOW", "BRAKE"]
+    assert built["oracle"](onset + 0.1) == "BRAKE"
+    _, built, _, _ = run("parallel", ticks=700)
+    assert built["label"](10.0) == "GO"

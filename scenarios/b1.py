@@ -70,6 +70,7 @@ class B1(C.Pilot):
         self.onset_t = self.cleared_t = None
         self.min_dist = math.inf
         self.slow_ticks = 0
+        self.in_lane_t = None
         self.ego_s = 0.0
         self.control.target_speed = C.kmh(self.ego_kmh)
         self.params.update(ego_kmh=self.ego_kmh, onset_ttc_s=onset_ttc, walker_start_m=start_s, walker_speed_mps=walk, curb_offset_m=offset,
@@ -108,6 +109,8 @@ class B1(C.Pilot):
         w_s, w_lat = self.route.project(wl.x, wl.y)
         dist = w_s - self.ego_s
         speed = C.speed_of(self.ego)
+        if self.in_lane_t is None and self.onset_t is not None and abs(w_lat) < self.lane_w / 2:
+            self.in_lane_t = t_sim
         onset = False
         self.slow_ticks = self.slow_ticks + 1 if speed < 0.3 else 0
         halted = tick >= HALT_TICKS and self.slow_ticks >= HALT_HOLD_TICKS          # braked to a stop before the TTC trigger: the onset still plays out
@@ -146,6 +149,12 @@ class B1(C.Pilot):
             return "GO"
         return "GO" if self.cleared_t is not None and t_sim >= self.cleared_t else "BRAKE"
 
+    def label(self, t_sim):
+        """The bank's graded label: clear or walking parallel GO, turned toward the lane SLOW, in the lane BRAKE (the oracle above drives the human arms)."""
+        if self.oracle(t_sim) == "GO":
+            return "GO"
+        return "BRAKE" if self.in_lane_t is not None and t_sim >= self.in_lane_t else "SLOW"
+
     # -- what the arms get in camera pixels (flat ground, the ego near its lane centre)
     def range_m(self, box, t_capture):
         v = box[3] - CAM["h"] / 2.0
@@ -160,7 +169,7 @@ class B1(C.Pilot):
 
     def build(self):
         built = super().build()
-        built.update(pilot="B1", params=self.params, oracle=self.oracle, instruction=None,
+        built.update(pilot="B1", params=self.params, oracle=self.oracle, label=self.label, instruction=None,
                      scene={"lane": self.lane, "width": CAM["w"], "target_gap_m": 15.0, "curb_dist_m": self.curb_dist_m,
                             "range_m": self.range_m})
         return built
