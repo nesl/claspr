@@ -47,3 +47,15 @@ def test_cli_writes_the_log(seq, tmp_path, capsys):
     main()
     assert len(list(csv.DictReader(open(out)))) == 5
     assert '"brake_cap_idx": 3' in capsys.readouterr().out
+
+
+def test_a_negative_sequence_has_blank_distances(tmp_path):
+    for i in range(5):
+        Image.fromarray(np.zeros((6, 8, 3), np.uint8)).save(tmp_path / ("cap_%05d.png" % i))
+    with open(tmp_path / "gt_frames.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["cap_idx", "capture_sim", "dist_cam_surface_m"])
+        for i in range(5):
+            w.writerow([i, 100 + 0.1 * i, ""])
+    rows, s = replay(str(tmp_path), MockBackend(yes_from=0), n=3)
+    assert len(rows) == 5 and rows[0]["dist_cam_surface_m"] != rows[0]["dist_cam_surface_m"] and s["brake"]

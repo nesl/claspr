@@ -36,6 +36,11 @@ class MockBackend:
             {"preprocess_ms": 0.0, "prefill_ms": self.latency_ms}
 
 
+def dist_of(row):
+    """``dist_cam_surface_m`` of a gt row; a negative sequence has no actor, so the field is blank: NaN."""
+    return float(row["dist_cam_surface_m"] or "nan")
+
+
 def replay(seq_dir, backend, n=3):
     """Per-answer rows and the brake summary for the sequence in ``seq_dir`` (cap_NNNNN.png + gt_frames.csv)."""
     gt = list(csv.DictReader(open(os.path.join(seq_dir, "gt_frames.csv"))))
@@ -54,11 +59,11 @@ def replay(seq_dir, backend, n=3):
         rows.append({"cap_idx": int(r["cap_idx"]), "t_capture_s": round(t, 4), "yes": int(yes),
                      "ttft_ms": round(tim.get("preprocess_ms", 0.0) + tim.get("prefill_ms", total), 3),
                      "total_ms": round(total, 3), "t_answer_s": round(free, 4),
-                     "dist_cam_surface_m": float(r["dist_cam_surface_m"])})
+                     "dist_cam_surface_m": dist_of(r)})
         streak = streak + 1 if yes else 0
         if streak >= n and brake is None:
             # the ego keeps moving while the answer is on its way: also give the distance at the next frame after it
-            late = next((float(g["dist_cam_surface_m"]) for g in gt if float(g["capture_sim"]) - t0 >= free), None)
+            late = next((dist_of(g) for g in gt if float(g["capture_sim"]) - t0 >= free), None)
             brake = {"brake_cap_idx": rows[-1]["cap_idx"], "brake_dist_m": rows[-1]["dist_cam_surface_m"],
                      "brake_dist_at_answer_m": late}
     return rows, dict({"n_answers": len(rows), "n_frames": len(gt), "n": n, "brake": brake is not None},
