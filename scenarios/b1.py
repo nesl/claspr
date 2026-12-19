@@ -167,9 +167,17 @@ class B1(C.Pilot):
         right = ((box[0] + box[2]) / 2.0 - CAM["w"] / 2.0) * d / CAM["f"]
         return abs(right - (self.lane_w / 2 + CURB_LINE_M))
 
+    def bev_marks(self):
+        """``[(x, y, z, text)]`` for the top-down review shot: the walker where it is now, with its offset from the ego lane's centre (right positive) and its CARLA lane id."""
+        import carla
+
+        wl = self.actors["walker"].get_transform().location
+        lat = self.route.project(wl.x, wl.y)[1]
+        return [(wl.x, wl.y, wl.z + 1.0, "walker %+.1f m lane %d" % (lat, self.ctx.map.get_waypoint(wl, lane_type=carla.LaneType.Any).lane_id))]
+
     def build(self):
         built = super().build()
-        built.update(pilot="B1", params=self.params, oracle=self.oracle, label=self.label, instruction=None,
+        built.update(pilot="B1", bev_marks=self.bev_marks, params=self.params, oracle=self.oracle, label=self.label, instruction=None,
                      scene={"lane": self.lane, "width": CAM["w"], "target_gap_m": 15.0, "curb_dist_m": self.curb_dist_m,
                             "range_m": self.range_m})
         return built
