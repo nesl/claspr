@@ -9,7 +9,9 @@ Queue: $QRUN_HOME (default ~/claspr_queue) with pending/ running/ done/ failed/ 
 wins over the file name; defaults: lane from the name, timed no, max runtime 4 h).
 
 ``tick`` (a user crontab line every 5 minutes, see install-cron; flock'd so ticks never overlap) does, in order:
-  1. reaps finished jobs into done/ (exit 0) or failed/, and kills and fails a job past its max runtime;
+  1. reaps finished jobs into done/ (exit 0) or failed/, and kills and fails a job past its max runtime, and a GPU job whose
+     GPU stays under 5 % for 15 minutes ($QRUN_GPU_IDLE_S, 0 = off; ``# idle_ok: yes`` exempts): its process group is killed
+     and it lands in failed/ as FAILED_STALLED_<job> (log copied, a line in status.txt);
   2. per GPU lane: starts the next pending job (lowest NN) only when no job of ours runs on the lane and the GPU has been
      below 10 % utilisation for 15 minutes, except straight after a job of ours ended there: then the next one starts at the
      next tick if the GPU is under 10 % with no foreign process on it (the 15 minutes are for GPUs others were using); a timed job also needs no foreign process on that GPU, and while it runs
@@ -57,6 +59,8 @@ BUSY_PCT = 10          # below this a GPU counts as idle
 IDLE_S = 15 * 60       # ... for this long before a job starts
 DEFAULT_MAX_S = 4 * 3600
 KILL_GRACE_S = 10
+GPU_IDLE_PCT = 5       # a running GPU job below this ...
+GPU_IDLE_S = 15 * 60   # ... for this long is stalled (``$QRUN_GPU_IDLE_S`` overrides, 0 disables; ``# idle_ok: yes`` exempts)
 
 
 # ---------------------------------------------------------------- GPU sources
@@ -157,9 +161,9 @@ def seconds(text):
 def read_header(path):
     """``{lane, timed, max_s}`` of a job file: its ``# key: value`` comments, else its name, else the defaults."""
     name = os.path.basename(path)
-    meta = {"lane": None, "timed": False, "carla": False, "max_s": DEFAULT_MAX_S}
+    meta = {"lane": None, "timed": False, "carla": False, "idle_ok": False, "max_s": DEFAULT_MAX_S}
     for line in open(path):
-        m = re.match(r"#\s*(lane|timed|carla|max_runtime)\s*:\s*(\S+)", line)
+        m = re.match(r"#\s*(lane|timed|carla|idle_ok|max_runtime)\s*:\s*(\S+)", line)
         if m:
             key, val = m.groups()
             meta["max_s" if key == "max_runtime" else key] = (
@@ -344,31 +348,50 @@ class Queue:
                 self._fail_unreadable(f[:-5])
         for name, meta in self.running():
             exitfile = self.path("running", name + ".exit")
-            code = None
+            code, tag = None, ""
             if os.path.exists(exitfile):
                 code = int(open(exitfile).read().strip() or 255)
             elif self.now() - meta["start"] > meta["max_s"]:
                 self._kill(meta["pid"])
                 code = 124
+            elif self._gpu_stalled(name, meta):
+                self._kill(meta["pid"])
+                code, tag = 124, "FAILED_STALLED_"
             elif not _alive(meta["pid"]):
                 code = 255                       # gone without an exit code: the machine restarted or it was killed
             if code is None:
                 continue
             with open(self.path("logs", name + ".log"), "a") as fh:
-                fh.write("[qrun] exit {}{}\n".format(code, " (past its max runtime)" if code == 124 else ""))
+                fh.write("[qrun] exit {}{}\n".format(code, " (stalled: GPU idle)" if tag else " (past its max runtime)" if code == 124 else ""))
             why = verdict(self.path("running", name + ".sh"), self.path("logs", name + ".log"), self._job_env(name, meta)) if code == 0 else None
             meta["status"] = "exit={} verdict={}".format(code, "FAILED:" + why if why else "OK" if code == 0 else "FAILED")
             _write_json(self.path("running", name + ".meta"), meta)
             for ext in (".sh", ".meta"):
-                shutil.move(self.path("running", name + ext), self.path("done" if code == 0 and not why else "failed", name + ext))
+                shutil.move(self.path("running", name + ext), self.path("done" if code == 0 and not why else "failed", tag + name + ext))
             if os.path.exists(exitfile):
                 os.remove(exitfile)
+            if tag:
+                shutil.copy(self.path("logs", name + ".log"), self.path("logs", tag + name + ".log"))
+                self.state["gpu_stalled"] = "STALLED {} killed at {}: GPU idle".format(name, time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self.now())))
             if why:
                 with open(self.path("logs", name + ".log"), "a") as fh:
                     fh.write("[qrun] FAILED:{}\n".format(why))
             self._changed(meta["lane"])
             if meta["lane"] in GPU_LANES:
                 self.state["own_done"][meta["lane"]] = self.now()
+
+    def _gpu_stalled(self, name, meta):
+        """True when this running job's GPU has been under GPU_IDLE_PCT for the whole idle window; the clock is in the state file."""
+        window = float(os.environ.get("QRUN_GPU_IDLE_S", GPU_IDLE_S))
+        clocks = self.state.setdefault("gpu_idle", {})
+        util = self.gpus.util(meta["lane"]) if meta["lane"] in GPU_LANES and not meta.get("idle_ok") and window else None
+        if util is None or util >= GPU_IDLE_PCT:
+            clocks.pop(meta["lane"], None)
+            return False
+        clock = clocks.setdefault(meta["lane"], {"job": name, "since": self.now()})
+        if clock["job"] != name:
+            clock.update(job=name, since=self.now())
+        return self.now() - clock["since"] >= window
 
     @staticmethod
     def _kill(pid):
@@ -471,6 +494,8 @@ class Queue:
                 stamp(self.state["changed"].get(lane)), warn))
         if self.stall:
             lines.append(self.stall)
+        if "gpu_stalled" in self.state:
+            lines.append(self.state["gpu_stalled"])
         with open(self.path("status.txt"), "w") as fh:
             fh.write("\n".join(lines) + "\n")
 

@@ -37,6 +37,7 @@ class Clock:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("QRUN_GPU_IDLE_S", "0")
     monkeypatch.setenv("QRUN_STALL_S", "0")                         # these tests run on a fake clock against real file times
     gpus, clock = FakeGpus(), Clock()
     q = qrun.Queue(str(tmp_path), gpus, clock, idle_s=900, cpu_jobs=2)
@@ -62,7 +63,7 @@ def settle(q, clock, minutes=16):
 def test_header_name_and_durations(tmp_path):
     f = tmp_path / "03_gpu1_x.sh"
     f.write_text("#!/bin/bash\n# timed: yes\n# max_runtime: 90m\necho hi\n")
-    assert qrun.read_header(str(f)) == {"lane": "gpu1", "timed": True, "carla": False, "max_s": 5400.0}
+    assert qrun.read_header(str(f)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0}
     f.write_text("#!/bin/bash\n# lane: cpu\n")
     assert qrun.read_header(str(f))["lane"] == "cpu" and qrun.seconds("2h") == 7200 and qrun.seconds("45") == 45
     f.write_text("# lane: gpu7\n")
@@ -290,11 +291,11 @@ def test_add_keeps_the_scripts_own_header_unless_a_flag_overrides_it(env):
     assert kept == "01_gpu1_kept.sh"
     head = open(q.path("pending", kept)).read()
     assert "# lane: gpu1\n# timed: yes\n# max_runtime: 90m\n" in head and head.count("# timed:") == 1 and "echo hi" in head
-    assert qrun.read_header(q.path("pending", kept)) == {"lane": "gpu1", "timed": True, "carla": False, "max_s": 5400.0}
+    assert qrun.read_header(q.path("pending", kept)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0}
     over = q.add(script, lane="cpu", timed=False, max_runtime="2h", name="over")
-    assert qrun.read_header(q.path("pending", over)) == {"lane": "cpu", "timed": False, "carla": False, "max_s": 7200.0}
+    assert qrun.read_header(q.path("pending", over)) == {"lane": "cpu", "timed": False, "carla": False, "idle_ok": False, "max_s": 7200.0}
     plain = q.add("echo hi\n", name="plain")                               # no header, no flags: the defaults
-    assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "carla": False, "max_s": 4 * 3600.0}
+    assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "carla": False, "idle_ok": False, "max_s": 4 * 3600.0}
     with pytest.raises(ValueError):
         q.add("echo hi\n", max_runtime="soon", name="bad")
 
@@ -520,3 +521,56 @@ def test_a_job_gets_the_data_root_even_from_cron(monkeypatch):
     assert qrun.Queue._job_env("01_gpu0_j", {"lane": "gpu0"})["CLASPR_SSD"] == qrun.DEFAULT_SSD
     monkeypatch.setenv("CLASPR_SSD", "/data")
     assert qrun.Queue._job_env("01_gpu0_j", {"lane": "gpu0"})["CLASPR_SSD"] == "/data"
+
+
+def start_idle_job(q, gpus, clock, monkeypatch, header="", name="s"):
+    monkeypatch.setenv("QRUN_GPU_IDLE_S", "900")
+    fname = q.add("#!/bin/bash\n" + header + "sleep 60\n", "gpu0", False, "2h", name)
+    job(q, name="next")
+    settle(q, clock)
+    assert [n for n, _ in q.running()] == [fname[:-3]]
+    return fname[:-3]
+
+
+def test_gpu_idle_job_is_killed_to_failed_stalled_and_the_next_starts(env, monkeypatch):
+    q, gpus, clock = env
+    name = start_idle_job(q, gpus, clock, monkeypatch)
+    pid = q.running()[0][1]["pid"]
+    q.tick()                                  # first look at the running job's GPU
+    clock.t += 14 * 60
+    q.tick()
+    assert [n for n, _ in q.running()] == [name]
+    clock.t += 2 * 60
+    q.tick()
+    assert not qrun._alive(pid)
+    assert sorted(os.listdir(q.path("failed"))) == ["FAILED_STALLED_" + name + ".meta", "FAILED_STALLED_" + name + ".sh"]
+    assert os.path.exists(q.path("logs", "FAILED_STALLED_" + name + ".log"))
+    assert "STALLED " + name in open(q.path("status.txt")).read()
+    assert [n for n, _ in q.running()] == ["02_gpu0_next"] or os.path.exists(q.path("done", "02_gpu0_next.meta"))
+
+
+def test_gpu_idle_clock_resets_when_busy_and_skips_idle_ok_and_unreadable(env, monkeypatch):
+    q, gpus, clock = env
+    name = start_idle_job(q, gpus, clock, monkeypatch)
+    q.tick()
+    clock.t += 10 * 60
+    gpus.utils["gpu0"] = 50
+    q.tick()
+    gpus.utils["gpu0"] = 0
+    clock.t += 10 * 60
+    q.tick()
+    gpus.utils["gpu0"] = None                 # nvidia-smi fails: never kill
+    clock.t += 60 * 60
+    q.tick()
+    assert [n for n, _ in q.running()] == [name]
+    qrun.Queue._kill(q.running()[0][1]["pid"])
+
+
+def test_idle_ok_header_exempts_a_job(env, monkeypatch):
+    q, gpus, clock = env
+    name = start_idle_job(q, gpus, clock, monkeypatch, header="# idle_ok: yes\n")
+    q.tick()
+    clock.t += 60 * 60
+    q.tick()
+    assert [n for n, _ in q.running()] == [name]
+    qrun.Queue._kill(q.running()[0][1]["pid"])
