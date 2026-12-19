@@ -330,7 +330,7 @@ def key_boxes(keys, ego, cam_t, width, height, fov=CAM_FOV, range_m=RANGE_M):
         box = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None
         out[name] = {"box": box, "distance_m": dist, "n": len(actors), **pose_in_ego(actors, ego),
                      "ttc_s": path_ttc(actors, ego) if box else None, **({"members": members} if members is not None else {}),
-                     **({"arm_px": arm_px(actors[0], cam_xyz, cam_rot, width, height, fov)} if name == "officer" else {})}
+                     **({"arm_px": arm_px(actors[0], cam_xyz, cam_rot, width, height, fov), "wrist_dz_m": wrist_dz_m(actors[0])} if name == "officer" else {})}
     return out
 
 
@@ -352,6 +352,18 @@ def arm_px(actor, cam_xyz, cam_rot, width, height, fov=CAM_FOV):
     thick = [(dx, dy, dz) for dx in (-ARM_HALF_M, ARM_HALF_M) for dy in (-ARM_HALF_M, ARM_HALF_M) for dz in (-ARM_HALF_M, ARM_HALF_M)]     # a joint has a thickness: no zero-width box
     boxes = [project_vertices([(x + dx, y + dy, z + dz) for x, y, z in pts for dx, dy, dz in thick], cam_xyz, cam_rot, width, height, fov) for pts in sides.values()]
     return max((max(b[2] - b[0], b[3] - b[1]) for b in boxes if b), default=None)
+
+
+def wrist_dz_m(actor):
+    """The arm pose as one number: the higher of the two wrists above its own shoulder, in world z (m); about -0.5 for an arm that hangs, +0.5 for one held up, 0 out sideways.
+    Read from ``get_bones`` after the tick that applied ``set_bones`` (it returns the overridden pose). None without bones or when a wrist or shoulder bone is missing. (``arm_px``
+    cannot tell the two: a hanging and a raised arm have the same length on the image.)"""
+    bones = getattr(actor, "get_bones", None)
+    if bones is None:
+        return None
+    z = {b.name: b.world.location.z for b in bones().bone_transforms}
+    dz = [z["crl_hand__" + side] - z["crl_shoulder__" + side] for side in "RL" if "crl_hand__" + side in z and "crl_shoulder__" + side in z]
+    return max(dz) if dz else None
 
 
 def pose_in_ego(actors, ego):
@@ -399,6 +411,8 @@ def flat_fields(keys):
             out[field if bare else "{}_{}".format(name, field)] = key.get(src)
         if "arm_px" in key:
             out[name + "_arm_px"] = key["arm_px"]
+        if "wrist_dz_m" in key:
+            out[name + "_wrist_dz_m"] = key["wrist_dz_m"]
     return out
 
 

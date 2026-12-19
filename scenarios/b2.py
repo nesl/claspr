@@ -123,6 +123,9 @@ class B2(C.Pilot):
         order = ctx.rng.permutation(len(ctx.spawn_points))           # every draw before the variant is looked at
         lateral = float(ctx.rng.uniform(*OFFICER_LATERAL_M))
         officer_bp = C.pick_walker(ctx)                              # the draw happens for every option, so a seed keeps its scene
+        forced = self.opt("officer_bp", "")                          # scene option officer_bp=<blueprint id>: a re-render with another officer, the scene unchanged
+        if forced:
+            officer_bp = ctx.bp_lib.find(forced)
         opts = dict(OPTIONS)
         self.opts = opts
         start, light, d_line = self._find_start(order)
