@@ -882,7 +882,7 @@ def main(argv=None):
                         if (level, variant, seed) in done:
                             continue
                         spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
-                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow, "bev": a.bev, "sheet": a.sheet, "policy": a.policy, "after_s": a.after_s}
+                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": None if variant in HAZARD[pilot] else borrow, "bev": a.bev, "sheet": a.sheet, "policy": a.policy, "after_s": a.after_s}
                         os.makedirs(out_dir, exist_ok=True)
                         for attempt in range(a.retries + 1):           # a run that hangs or ends without frames or onset is killed and tried again
                             proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
