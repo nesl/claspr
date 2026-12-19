@@ -113,3 +113,33 @@ def test_the_loaded_artifact_and_its_sha256_are_recorded(tmp_path, monkeypatch):
     assert be.artifact == str(tmp_path / "rect" / "yolo26m.engine") and be.model.path == be.artifact
     assert be.artifact_sha256 == hashlib.sha256(b"engine bytes").hexdigest()
     assert B.Backend.artifact == "" and B.sha256_file(be.artifact) == be.artifact_sha256
+
+
+def test_native_and_fp16_suffixes():
+    be = make_backend("yolo26l_pt16n")
+    assert (be.name, be.half, be.imgsz) == ("yolo26l", True, (608, 800))
+    assert make_backend("yolo26l_pt16").imgsz is None and make_backend("yolo26l").half is False
+    r = make_backend("rfdetr_xl_pt16")
+    assert (r.size, r.half, r.use_engine) == ("xl", True, False)
+    assert make_backend("rfdetr_xl").half is False
+
+
+def test_imgsz_is_passed_to_predict():
+    seen = {}
+
+    class M:
+        names = {0: "car"}
+
+        def predict(self, frame, **kw):
+            seen.update(kw)
+            return [type("R", (), {"boxes": [], "speed": None})()]
+
+    be = make_backend("yolo26l_pt16n")
+    be.model = M()
+    be.detect(np.zeros((600, 800, 3), np.uint8))
+    assert seen["imgsz"] == (608, 800) and seen["half"] is True
+    be = make_backend("yolo26l")
+    be.model = M()
+    seen.clear()
+    be.detect(np.zeros((600, 800, 3), np.uint8))
+    assert "imgsz" not in seen

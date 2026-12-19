@@ -3,6 +3,7 @@
     python -m runners.score_det detect SET MODEL [MODEL ...]     SET = frames200 | seq    (untimed; run one model per lock hold)
     python -m runners.score_det export OUT_DIR                  (JSON handoff for score_gt.py)
     python -m runners.score_det negdets NEG_DIR OUT_DIR MODEL [MODEL ...]   (the same dumps on the obstacle-free frames, OUT_DIR/RUN/MODEL_{pt32,pt16,trt}.json)
+    python -m runners.score_det dumpdets FRAMES_DIR OUT_DIR BACKEND [BACKEND ...]   (negdets for named backends, e.g. yolo26l_pt16n, rfdetr_xl_pt16; OUT_DIR/RUN/BACKEND.json)
     python -m runners.score_det report                           (cached detections -> results/summaries/accuracy_*.csv, accuracy.md)
 
 Detections of every model are cached once at the confidence floor 0.1 (0.25 for Grounding DINO / OV-DEIM, whose floor is
@@ -160,24 +161,30 @@ def export_json(out):
 
 def negdets(neg_dir, out, models):
     """Detector dumps of every backend of MODELS on tools.sb_negatives frames, in the export layout (frame_idx = row of the run's gt_frames.csv)."""
+    dumpdets(neg_dir, out, [(TRT_NAME.get(m, m + suf) if b == "trt" else m + suf, "%s_%s" % (m, b)) for m in models for b, suf in BACKENDS.items()])
+
+
+def dumpdets(neg_dir, out, pairs):
+    """OUT/RUN/STEM.json of each (backend name, STEM), e.g. (yolo26l_pt16n, yolo26l_pt16n), on neg_dir's frames."""
     runs = sorted(os.path.basename(os.path.dirname(f)) for f in glob.glob(os.path.join(neg_dir, "SB_*", "gt_frames.csv")))
-    for m in models:
-        for b, suf in BACKENDS.items():
-            be = make_backend(TRT_NAME.get(m, m + suf) if b == "trt" else m + suf).load()
-            be.conf = DUMP_CONF
-            for run in runs:
-                rows = list(csv.DictReader(open(os.path.join(neg_dir, run, "gt_frames.csv"))))
-                res = {}
-                for j, r in enumerate(rows):
-                    img = np.array(Image.open(os.path.join(neg_dir, run, "cap_%05d.png" % int(r["cap_idx"]))).convert("RGB"))
-                    if COLOUR == "true_bgr":
-                        img = img[..., ::-1].copy()
-                    res[str(j)] = [[round(d["x1"], 2), round(d["y1"], 2), round(d["x2"], 2), round(d["y2"], 2), round(d["conf"], 4), SB_CLASSES.index(d["cls"])]
-                                   for d in be.detect(img)[0] if d["cls"] in SB_CLASSES]
-                os.makedirs(os.path.join(out, run), exist_ok=True)
-                json.dump(res, open(os.path.join(out, run, "%s_%s.json" % (m, b)), "w"))
-                open(os.path.join(out, run, "seq_map.txt"), "w").write("\n".join("%d %s/cap_%05d" % (j, run, int(r["cap_idx"])) for j, r in enumerate(rows)) + "\n")
-            print(m, b, flush=True)
+    for name, stem in pairs:
+        be = make_backend(name).load()
+        be.conf = DUMP_CONF
+        if hasattr(be, "thr"):
+            be.thr = DUMP_CONF   # RF-DETR's floor
+        for run in runs:
+            rows = list(csv.DictReader(open(os.path.join(neg_dir, run, "gt_frames.csv"))))
+            res = {}
+            for j, r in enumerate(rows):
+                img = np.array(Image.open(os.path.join(neg_dir, run, "cap_%05d.png" % int(r["cap_idx"]))).convert("RGB"))
+                if COLOUR == "true_bgr":
+                    img = img[..., ::-1].copy()
+                res[str(j)] = [[round(d["x1"], 2), round(d["y1"], 2), round(d["x2"], 2), round(d["y2"], 2), round(d["conf"], 4), SB_CLASSES.index(d["cls"])]
+                               for d in be.detect(img)[0] if d["cls"] in SB_CLASSES]
+            os.makedirs(os.path.join(out, run), exist_ok=True)
+            json.dump(res, open(os.path.join(out, run, stem + ".json"), "w"))
+            open(os.path.join(out, run, "seq_map.txt"), "w").write("\n".join("%d %s/cap_%05d" % (j, run, int(r["cap_idx"])) for j, r in enumerate(rows)) + "\n")
+        print(name, flush=True)
 
 
 def hits(dets, gt, conf, t):
@@ -274,6 +281,8 @@ def report():
 if __name__ == "__main__":
     if sys.argv[1] == "detect":
         detect(sys.argv[2], sys.argv[3:])
+    elif sys.argv[1] == "dumpdets":
+        dumpdets(sys.argv[2], sys.argv[3], [(n, n) for n in sys.argv[4:]])
     elif sys.argv[1] == "negdets":
         negdets(sys.argv[2], sys.argv[3], sys.argv[4:])
     elif sys.argv[1] == "export":

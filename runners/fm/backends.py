@@ -18,6 +18,7 @@ from runners.paths import MODELS as MODELS_DIR
 SB_CLASSES = ["car", "truck", "motorcycle", "bicycle", "person"]
 # classes that count for the SB brake rule (truck is requested from open-vocab models only)
 TARGET_CLASSES = ["car", "motorcycle", "bicycle", "person"]
+NATIVE_IMGSZ = (608, 800)   # rect inference size of 800x600 frames (stride-32 padded), no downscale
 GDINO_PROMPT = "car. truck. person. bicycle. motorcycle."
 
 
@@ -66,6 +67,7 @@ class Backend:
 class UltralyticsBackend(Backend):
     conf = None     # detection confidence floor; None = the library default (0.25)
     half = False    # FP16 PyTorch inference (suffix _pt16)
+    imgsz = None    # inference size (h, w); None = the library default letterbox (suffix _pt16n: native 608x800 rect)
 
     def __init__(self, name, ext=".pt"):
         self.name = self.stem = name
@@ -90,7 +92,7 @@ class UltralyticsBackend(Backend):
     def detect(self, frame):
         _sync()
         t0 = time.perf_counter()
-        res = self.model.predict(frame, verbose=False, half=self.half, **({"conf": self.conf} if self.conf else {}))
+        res = self.model.predict(frame, verbose=False, half=self.half, **({"imgsz": self.imgsz} if self.imgsz else {}), **({"conf": self.conf} if self.conf else {}))
         _sync()
         t1 = time.perf_counter()
         r = res[0]
@@ -143,6 +145,7 @@ class RfdetrBackend(Backend):
         self.size = size
         self.thr = thr
         self.use_engine = engine
+        self.half = False   # FP16 PyTorch predictor (suffix _pt16)
         self.engine_dir = os.path.join(MODELS_DIR, "rfdetr_trt", size)
 
     def load(self):
@@ -159,6 +162,9 @@ class RfdetrBackend(Backend):
             if self.size in ("xl", "2xl"):
                 import rfdetr_plus as rfdetr
             self.model = getattr(rfdetr, "RFDETR" + self.CLASSES[self.size])(device="cuda")
+            if self.half:
+                import torch
+                self.model = self.model.inference(compile=False, dtype=torch.float16)
         return self
 
     def export_engine(self):
@@ -439,7 +445,11 @@ def make_backend(name, **kw):
         from runners.fm import backends_vla
         return {"simlingo": backends_vla.SimLingoBackend, "epona": backends_vla.EponaBackend,
                 "alpamayo15": backends_vla.AlpamayoBackend, "fastworld": backends_vla.FastWorldBackend}[n]()
-    if n.startswith("rfdetr_"):
+    if n.endswith("_pt16n"):
+        be = make_backend(n[:-6])
+        be.half, be.imgsz = True, NATIVE_IMGSZ
+        return be
+    if n.startswith("rfdetr_") and not n.endswith("_pt16"):
         return RfdetrBackend(strip_suffix(n[7:], "_trt"), engine=n.endswith("_trt"))
     if n.endswith("_pt16"):
         be = make_backend(n[:-5])
