@@ -395,7 +395,7 @@ class C1(C.Pilot):
         v = C.speed_of(self.ego)
         dt = self.ctx.dt
         if sel_name is None:
-            target = max(0.0, 0.8 * v)                                # nothing selected: coast down, keep the lane
+            target = C.kmh(EGO_KMH) if self.opt("hold_speed", 0) else max(0.0, 0.8 * v)     # nothing selected: coast down (the bank, with no arm: hold the start speed), keep the lane
         else:
             van = self.vans[sel_name]
             target = van["v"] + KP * (self._gap(van) - TARGET_GAP_M)

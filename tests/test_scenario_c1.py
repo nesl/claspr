@@ -213,3 +213,16 @@ def test_route_offsets_do_not_flip_across_the_yaw_wrap():
     for s in (0.2, 0.5, 0.8):
         x, y, _, _ = route.at(s, 3.5, -1)
         assert y == pytest.approx(3.5, abs=0.05) and x == pytest.approx(s, abs=0.05)      # right of a +x lane is +y, on both sides of the wrap
+
+
+def test_with_hold_speed_and_no_arm_the_ego_keeps_its_speed_instead_of_coasting_down(carla):
+    for hold, expect_moving in ((1, True), (0, False)):
+        ctx = fc.make_ctx(1)
+        ctx.options = {"hold_speed": hold}
+        built = c1.build(ctx, 1, "white")
+        for tick in range(400):
+            ctx.world.tick()
+            c1.step(tick)
+        v = built["ego"].get_velocity()
+        assert ((v.x ** 2 + v.y ** 2) ** 0.5 > 5.0) == expect_moving
+        c1.teardown()
