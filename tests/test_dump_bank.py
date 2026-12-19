@@ -387,3 +387,18 @@ def test_c1_rows_carry_the_ray_test_occlusion_colour_separation_and_the_visibili
     from scenarios import c1
     entry, frames = D.dump_run(fc.make_ctx(1), c1, "c1", "white", 1, str(tmp_path), level="L1")
     assert "ray test" in entry["notes"] and all("target_occluded" in f and "target_bg_dE" in f and "occlusion_method" in f for f in frames)
+
+
+def test_arm_px_is_the_pixel_extent_of_the_posed_arm_bones():
+    from types import SimpleNamespace as NS
+
+    def bone(name, x, y, z):
+        return NS(name=name, world=NS(location=NS(x=x, y=y, z=z)))
+
+    class Walker:
+        def get_bones(self):
+            return NS(bone_transforms=[bone("crl_shoulder__R", 10.0, 0.2, 1.4), bone("crl_hand__R", 10.0, 0.2, 2.4), bone("crl_hand__L", 10.0, -0.2, 1.0), bone("crl_hips__C", 10.0, 0.0, 1.0)])
+
+    px = D.arm_px(Walker(), (0.0, 0.0, 1.0), (0.0, 0.0), 1280, 720)
+    assert px is not None and px > 50                     # 1 m of raised arm at 10 m with a 90 degree fov, 1280 px wide: ~64 px
+    assert D.arm_px(object(), (0.0, 0.0, 1.0), (0.0, 0.0), 1280, 720) is None

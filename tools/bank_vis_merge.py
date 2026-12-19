@@ -3,7 +3,7 @@
     python tools/bank_vis_merge.py --old DIR --new DIR --pilot b3
 
 DIR holds ``bank.jsonl`` and ``<pilot>/manifest.json``. Rows are matched on (level, variant, seed, k). For each key actor the new ``px_h, visible_px, visible_frac,
-occl_frac, visible`` replace the old ones (in the manifest frame and the flat bank-row fields); a row without a match keeps its old values and gets
+occl_frac, visible`` (and the officer's ``arm_px``) replace the old ones (in the manifest frame and the flat bank-row fields); a row without a match keeps its old values and gets
 ``visibility_source = "old"``, a matched row ``"new"``. A matched row whose label differs between the two renders gets ``excluded_render = 1``, and so does its partner (same level, seed and frame index in every other variant). The
 visibility-derived flags (cue_lowcontrast; a belowheight flag is left as it is) are recomputed from the merged rows by ``tools/bank_flags.py``; a summary of the changes is written
 to ``<old>/<pilot>/vis_merge.json`` and the manifest's ``flags_applied``.
@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bank_flags
 from pilots import dump_bank
 
-FIELDS = ("px_h", "visible_px", "visible_frac", "occl_frac", "visible")
+FIELDS = ("px_h", "visible_px", "visible_frac", "occl_frac", "visible", "arm_px")
 FLAGS = ("cue_lowcontrast",)
 
 
@@ -47,7 +47,7 @@ def merge(old_frames, new_frames):
                 continue
             if key.get("visible") != fresh.get("visible"):
                 stats["visible_changed"] += 1
-            key.update({field: fresh.get(field) for field in FIELDS})
+            key.update({field: fresh[field] for field in FIELDS if field in fresh})
     for f in old_frames:
         if (f["level"], f["seed"], f["k"]) in bad:
             f["excluded_render"] = 1

@@ -311,8 +311,29 @@ def key_boxes(keys, ego, cam_t, width, height, fov=CAM_FOV):
         dist = min((math.dist((l.x, l.y, l.z), (e.x, e.y, e.z)) for l in locs), default=None)
         box = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None
         out[name] = {"box": box, "distance_m": dist, "n": len(actors), **pose_in_ego(actors, ego),
-                     "ttc_s": path_ttc(actors, ego) if box else None, **({"members": members} if members is not None else {})}
+                     "ttc_s": path_ttc(actors, ego) if box else None, **({"members": members} if members is not None else {}),
+                     **({"arm_px": arm_px(actors[0], cam_xyz, cam_rot, width, height, fov)} if name == "officer" else {})}
     return out
+
+
+ARM_HALF_M = 0.05
+ARM_BONES = ("crl_shoulder__", "crl_arm__", "crl_foreArm__", "crl_hand__")
+
+
+def arm_px(actor, cam_xyz, cam_rot, width, height, fov=CAM_FOV):
+    """Pixel extent (the longer side of the box, at the dump's image size) of a walker's gesturing arm: its shoulder, arm, forearm and hand joints (each 10 cm thick), the side whose
+    box is larger when both arms are posed. None without bones or when no bone is in view."""
+    bones = getattr(actor, "get_bones", None)
+    if bones is None:
+        return None
+    sides = {}
+    for b in bones().bone_transforms:
+        if b.name.startswith(ARM_BONES):
+            loc = b.world.location
+            sides.setdefault(b.name[-1], []).append((loc.x, loc.y, loc.z))
+    thick = [(dx, dy, dz) for dx in (-ARM_HALF_M, ARM_HALF_M) for dy in (-ARM_HALF_M, ARM_HALF_M) for dz in (-ARM_HALF_M, ARM_HALF_M)]     # a joint has a thickness: no zero-width box
+    boxes = [project_vertices([(x + dx, y + dy, z + dz) for x, y, z in pts for dx, dy, dz in thick], cam_xyz, cam_rot, width, height, fov) for pts in sides.values()]
+    return max((max(b[2] - b[0], b[3] - b[1]) for b in boxes if b), default=None)
 
 
 def pose_in_ego(actors, ego):
@@ -358,6 +379,8 @@ def flat_fields(keys):
                            ("visible", "visible"), ("dist_m", "distance_m"), ("ttc_s", "ttc_s")):
             bare = name == "child" and field not in ("px_h", "dist_m")
             out[field if bare else "{}_{}".format(name, field)] = key.get(src)
+        if "arm_px" in key:
+            out[name + "_arm_px"] = key["arm_px"]
     return out
 
 
