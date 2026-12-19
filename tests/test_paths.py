@@ -1,13 +1,14 @@
 import importlib
 import sys
 
-import pytest
 
 
 def load(monkeypatch, getuser):
     import getpass
     monkeypatch.setattr(getpass, "getuser", getuser)
-    monkeypatch.delenv("ORIN_USER", raising=False)
+    monkeypatch.setenv("ORIN_USER", "x")
+    monkeypatch.delenv("ORIN_USER")                          # recorded: whatever the module sets by default is removed again at the end
+    monkeypatch.setenv("CLASPR_ENV", "/nonexistent/claspr_env")   # not this machine's ~/.claspr/env, which may define ORIN_USER
     sys.modules.pop("runners.paths", None)
     return importlib.import_module("runners.paths")
 

@@ -291,7 +291,7 @@ def test_the_child_keeps_bare_visibility_names():
     assert "child_visible_frac" not in flat and "prop_visible_frac" in flat
 
 
-def test_the_top_down_mark_lands_on_the_projected_pixel():
+def test_the_top_down_mark_lands_on_the_projected_pixel(carla):
     import carla
     rgb = np.zeros((D.BEV_H, D.BEV_W, 3), np.uint8)
     cam = carla.Transform(carla.Location(0.0, 0.0, 45.0), carla.Rotation(pitch=-90.0, yaw=-90.0))          # looking down, image right = world +x
