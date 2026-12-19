@@ -439,3 +439,9 @@ def test_footprint_gap_is_the_distance_from_the_ego_rectangle_to_the_nearest_cen
     assert D.footprint_gap([actor(1.0, 0.2)], ego) == pytest.approx(-0.8)            # inside: minus the depth to the nearest side
     assert D.footprint_gap([actor(0.0, 4.0)], actor(0.0, 0.0, 90.0, (2.0, 1.0))) == pytest.approx(2.0)      # facing +y: the nose reaches y = 2
     assert D.footprint_gap([], ego) is None
+
+
+def test_pole_transform_reads_a2_and_a1_params():
+    assert D.pole_transform({"pole_camera": [1.0, 2.0, 8.0, 30.0, -15.0]}) == (1.0, 2.0, 8.0, -15.0, 30.0)
+    assert D.pole_transform({"pole_camera": [1.0, 2.0, 6.0], "pole_camera_spec": {"pitch_deg": 20.0, "yaw_deg": 90.0}}) == (1.0, 2.0, 6.0, -20.0, 90.0)
+    assert D.pole_transform({}) is None

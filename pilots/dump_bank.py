@@ -437,8 +437,20 @@ def flat_fields(keys):
     return out
 
 
-def spawn_seg(ctx, camera):
-    """An instance-segmentation camera with the pose, size, fov and tick of ``camera`` (a camera with a parent is the ego's front camera: the seg camera gets its mount, as the transforms of a just spawned sensor are not yet the mounted ones)."""
+def pole_transform(params):
+    """The world pose of a pilot's pole camera from its params (A2: ``pole_camera`` = x, y, z, yaw, pitch; A1: x, y, z plus the spec's yaw and pitch), as ``(x, y, z, pitch, yaw)``;
+    None for a pilot without one. A just spawned sensor reports a zero transform until the next tick, so the seg camera is placed from this."""
+    cam = params.get("pole_camera")
+    if not cam:
+        return None
+    if len(cam) >= 5:
+        return cam[0], cam[1], cam[2], cam[4], cam[3]
+    spec = params.get("pole_camera_spec") or {}
+    return cam[0], cam[1], cam[2], -spec["pitch_deg"], spec["yaw_deg"]
+
+
+def spawn_seg(ctx, camera, pose=None):
+    """An instance-segmentation camera with the pose, size, fov and tick of ``camera`` (a camera with a parent is the ego's front camera: the seg camera gets its mount, as the transforms of a just spawned sensor are not yet the mounted ones; a pole camera is placed at ``pose`` = (x, y, z, pitch, yaw), as its transform is not known either)."""
     import carla
 
     bp = ctx.bp_lib.find("sensor.camera.instance_segmentation")
@@ -447,6 +459,8 @@ def spawn_seg(ctx, camera):
             bp.set_attribute(key, camera.attributes[key])
     parent = getattr(camera, "parent", None)
     if parent is None:
+        if pose is not None:
+            return ctx.world.spawn_actor(bp, carla.Transform(carla.Location(*pose[:3]), carla.Rotation(pitch=pose[3], yaw=pose[4])))
         return ctx.world.spawn_actor(bp, camera.get_transform())
     return ctx.world.spawn_actor(bp, carla.Transform(carla.Location(x=FRONT_CAMERA_X_M, z=FRONT_CAMERA_Z_M)), attach_to=parent)
 
@@ -515,7 +529,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
     built = module.build(ctx, seed, variant)
     camera_name = CAMERA.get(pilot, "front")
     camera = built["cameras"][camera_name]
-    seg, seg_frames = spawn_seg(ctx, camera), queue.Queue()
+    seg, seg_frames = spawn_seg(ctx, camera, pole_transform(built["params"]) if camera_name == "pole" else None), queue.Queue()
     seg.listen(seg_frames.put)
     listening = [s for s in built["cameras"].values()] + [seg]
     for s in listening:
