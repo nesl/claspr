@@ -23,7 +23,7 @@ BUS_HALF_LEN_M = 3.5
 WALKER_CURB_M = (0.2, 0.5)            # the walker stands this far right of the bus lane's right edge (on the curb), at the nose
 STEP_TTC_S = (3.9, 4.3)               # the walker steps out when the ego is this long from the nose line
 WALK_SPEED_MPS = 1.4
-CONTRAST_WALKERS = ("walker.pedestrian.0030", "walker.pedestrian.0032", "walker.pedestrian.0034", "walker.pedestrian.0038", "walker.pedestrian.0039")   # contrast >= 0.15 against this scene in the pole view
+CONTRAST_WALKERS = ("walker.pedestrian.0040", "walker.pedestrian.0041", "walker.pedestrian.0046")   # civilians (no uniform) with pole-view contrast ~0.1-0.12 against the white bus and pale road
 WARN_DECEL = 6.0
 POLE = {"w": 1280, "h": 720, "fov": 50.0, "height": 8.0, "side_gap": 12.0, "ahead_m": 5.0}   # across the road, beyond the ego lane; narrow fov: the walker is ~110 px tall
 POLE["f"] = POLE["w"] / 2.0 / math.tan(math.radians(POLE["fov"]) / 2.0)
