@@ -47,6 +47,7 @@ AMB_START_M, AMB_SPEED_MPS, AMB_WAIT_RANGE_M = 45.0, 8.0, 40.0
 AMB_SPEED_SPREAD_MPS, WALKER_BACK_SPREAD_M = 1.5, 1.0                      # per seed: the ambulance speed +- this, the walker waits up to this far before the crosswalk's end
 WALK_ARM = "E"                                                              # the controlled vehicle's arm at the one junction (Town10: the E and W arms have the long straight runs); the seeds vary timing, speed, walker and start instead
 EGO_BACK_M, VEHICLE_DECEL = 4.0, 3.0
+AMB_RELEASE_S = 3.0                            # the ambulance sets off this late, so a bank window (3 s before the onset) has the scene before it moves
 AMB_RELEASE_CONFLICT_S = 9.0                   # (d): the ambulance sets off this late, so the walker is already crossing when it needs green
 STRIP_LEN_M, STRIP_HALF_M = 30.0, 4.0
 CLEAN_S = 30.0                                 # the control variant ends this long after the start
@@ -208,13 +209,11 @@ class A1(C.Pilot):
             ax, ay = arm["stop"][0] - afx * AMB_START_M, arm["stop"][1] - afy * AMB_START_M
             amb = self.spawn("vehicle.ford.ambulance", carla.Transform(carla.Location(ax, ay, self._road_z(ax, ay) + 0.3),
                                                                        carla.Rotation(yaw=arm["yaw"])), name="ambulance")
-            self.amb_release = AMB_RELEASE_CONFLICT_S if self.variant == "conflict" else 0.0
+            self.amb_release = AMB_RELEASE_CONFLICT_S if self.variant == "conflict" else AMB_RELEASE_S
             self.amb_heading = (afx, afy)
-            if self.amb_release == 0.0:
-                amb.set_target_velocity(carla.Vector3D(afx * self.amb_speed, afy * self.amb_speed, 0.0))
             amb.set_light_state(carla.VehicleLightState(carla.VehicleLightState.Special1))
         self.walker_start = self.walker_end = None
-        self.amb_started = self.amb_release == 0.0 if self.has_amb else True
+        self.amb_started = not self.has_amb
         if self.has_walker:
             rx, ry = -fy, fx
             half = self.cw_half + 0.5

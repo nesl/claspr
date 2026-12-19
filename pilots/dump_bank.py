@@ -487,7 +487,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
     if bev:
         bev_cam = spawn_bev(ctx, built["ego"])
         bev_cam.listen(bev_q.put)
-    t_start, onset_t, source, entries, end_t, checked, got_last = None, None, None, [], None, None, False
+    t_start, onset_t, source, entries, end_t, checked, last_cam = None, None, None, [], None, None, None
     early = {}          # grid index -> (distance from the grid time, t, record, rgb): the nearest frame of each 0.25 s step of the early window
     wall0 = time.monotonic()
     try:
@@ -522,16 +522,18 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
             if onset_t is not None and onset_frame is None:
                 onset_frame = frame_id
             image = None
-            wait = 0.0 if got_last else CAMERA_WAIT_S           # the camera runs at every other world tick: wait for it only when the last tick had none
+            due = last_cam is None or tick - last_cam >= max(1, ctx.tick_hz // ctx.cam_hz)      # the camera's turn: its frame can reach the client a tick or more after world.tick() returns (a big pole image), so wait for it
+            deadline = time.monotonic() + (CAMERA_WAIT_S if due else 0.0)
             while True:
+                left = deadline - time.monotonic()
                 try:
-                    sensor, img = frames.get(timeout=wait) if wait else frames.get_nowait()
+                    sensor, img = frames.get(timeout=left) if left > 0 else frames.get_nowait()
                 except queue.Empty:
                     break
-                wait = 0.0
                 if sensor is camera and (frame_id is None or getattr(img, "frame", frame_id) >= frame_id):
                     image = img
-            got_last = image is not None
+                    break
+            last_cam = tick if image is not None else last_cam
             if image is not None:
                 bgr = R.to_bgr(image) if hasattr(image, "raw_data") else image
                 rgb = to_rgb(bgr)
