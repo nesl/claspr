@@ -200,3 +200,12 @@ Why: on the night of 2026-12-17 the A/B matrix never started. It waited on one s
 2. Standing rule 3 in the decision log is updated, and a row records approval (a PROPOSED edit sent through the lead).
 3. It is sent to every agent. Each confirms it before its next commit or run.
 4. Files that break section 4 are cleaned in a separate reviewed change (done for tracked summaries on 2026-12-16).
+
+## Autonomy (standing, Pragya Dec 19)
+
+1. Never wait for a "go" on work that is part of the approved plan: scoring new outputs, queuing the next pipeline step, refills, re-renders, reruns after a fix. Do it, then report.
+2. Ask only for design changes (what a pilot tests, metrics, thresholds) or spending/irreversible actions outside the SOP.
+3. "Stop updates" means stop messages, never stop work.
+4. Every lane keeps 6+ real hours queued; dependent steps are chained as jobs.
+5. Self-wake every 2 h: top up, pull inputs, send one token (ok/idle/block).
+6. When idle, look for inputs from producers yourself before saying idle.
