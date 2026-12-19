@@ -541,7 +541,8 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(labeller(row["t_sim"])), "ego_speed": row["ego_speed"],
                           "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV), "ids": ids,
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"]),
-                          "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV)}
+                          "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV),
+                          "gt": {k: row[k] for k in getattr(module, "FRAME_GT", ()) if k in row}}
                 if pilot in EARLY:
                     record["both"] = {"white": row.get("region_white"), "grey_left": row.get("region_g2")}
                     lo, hi = EARLY[pilot]

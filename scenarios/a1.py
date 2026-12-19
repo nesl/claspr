@@ -31,6 +31,7 @@ CAM_H, CAM_PITCH_DEG, CAM_BACK_M, CAM_SIDE_M = 6.0, 30.0, 10.0, 3.0   # the pole
 CAM_TURN_DEG = 20.0                                                     # it also turns this far toward the side street whose ambulance it must see
 CAM_FOV, CAM_W, CAM_PX_H = 90.0, 1920, 1080                            # fov (deg), image size
 CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV}
+FRAME_GT = ("phase", "light_N", "light_E", "light_S", "light_W", "walker_x", "walker_y", "walker_cross_s", "walker_in_crosswalk", "dist_amb_line")   # kept per bank frame
 NEAR_M = 0.5                                                           # polygons are cut at this distance in front of the camera
 ARM_BY_WORLD_SIDE = {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
 AXIS = {"N": "NS", "S": "NS", "E": "EW", "W": "EW"}
