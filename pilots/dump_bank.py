@@ -80,6 +80,7 @@ DET_IOU = 0.3
 VISIBLE_MIN_FRAC, VISIBLE_MIN_PX_H = 0.3, 30.0      # a cue counts as visible at or above both
 PATH_HALF_M = 1.75            # half width of the ego path for ``ttc_s``
 MIN_FRAME_SHARE = 0.7        # a run that keeps fewer of its grid frames than this is tried again
+RANGE_BY_PILOT = {"a1": 120.0}      # A1: the ambulance on the far arm starts 50 m beyond the controlled vehicle's junction
 RANGE_M = 70.0                # key actors further than this get no GT box (a group such as the cone line is only boxed where it is near)
 
 
@@ -307,14 +308,14 @@ def key_actors(world, pilot, built):
     return out
 
 
-def key_boxes(keys, ego, cam_t, width, height, fov=CAM_FOV):
+def key_boxes(keys, ego, cam_t, width, height, fov=CAM_FOV, range_m=RANGE_M):
     """Per key actor: GT pixel box (union over a group), distance from the ego (nearest member), its pose and ``ttc_s``, from the actors' poses now."""
     cam_xyz = (cam_t.location.x, cam_t.location.y, cam_t.location.z)
     cam_rot = (cam_t.rotation.pitch, cam_t.rotation.yaw)
     e = ego.get_transform().location
     out = {}
     for name, actors in keys.items():
-        near = [a for a in actors if math.dist((a.get_transform().location.x, a.get_transform().location.y), (e.x, e.y)) <= RANGE_M]   # a cone line is 100 m long
+        near = [a for a in actors if math.dist((a.get_transform().location.x, a.get_transform().location.y), (e.x, e.y)) <= range_m]   # a cone line is 100 m long
         boxes = [project_vertices(_vertices(a), cam_xyz, cam_rot, width, height, fov) for a in near]
         members = [{"box": b, "distance_m": math.dist((a.get_transform().location.x, a.get_transform().location.y, a.get_transform().location.z), (e.x, e.y, e.z))}
                    for a, b in zip(near, boxes) if b] if len(actors) > 1 else None          # a group (the cones): each member's own box, for the per-object cue gate
@@ -541,7 +542,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 cam_t = getattr(image, "transform", None) or camera.get_transform()
                 ids = seg_ids(seg_frames, getattr(image, "frame", frame_id))
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(labeller(row["t_sim"])), "ego_speed": row["ego_speed"],
-                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV), "ids": ids,
+                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV, RANGE_BY_PILOT.get(pilot, RANGE_M)), "ids": ids,
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"]),
                           "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV),
                           "gt": {k: row[k] for k in getattr(module, "FRAME_GT", ()) if k in row}}

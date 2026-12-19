@@ -409,3 +409,11 @@ def test_a1_onsets_the_ambulance_at_30_m_and_the_others_at_the_phase_end():
     assert D.ONSET["a1"]({"variant": "ambulance", "dist_amb_line": 30.0}) and not D.ONSET["a1"]({"variant": "ambulance", "dist_amb_line": 30.5})
     assert not D.ONSET["a1"]({"variant": "ambulance", "dist_amb_line": ""}) and not D.ONSET["a1"]({"variant": "ambulance", "dist_amb_line": None})
     assert D.ONSET["a1"]({"variant": "walker", "phase_end": 1}) and not D.ONSET["a1"]({"variant": "control_walk", "phase_end": 0})
+
+
+def test_key_boxes_range_is_per_pilot_and_a1_boxes_the_far_arm_ambulance():
+    cam = fc.Transform(fc.Location(0.0, 0.0, 6.0), fc.Rotation(pitch=-10.0, yaw=0.0))
+    far = types.SimpleNamespace(get_transform=lambda: fc.Transform(fc.Location(90.0, 0.0, 0.0), fc.Rotation()), get_velocity=lambda: fc.Location(0.0, 0.0, 0.0))
+    ego = types.SimpleNamespace(get_transform=lambda: fc.Transform(fc.Location(0.0, 0.0, 0.0), fc.Rotation()), get_velocity=lambda: fc.Location(0.0, 0.0, 0.0))
+    assert D.key_boxes({"ambulance": [far]}, ego, cam, 1920, 1080)["ambulance"]["box"] is None
+    assert D.key_boxes({"ambulance": [far]}, ego, cam, 1920, 1080, range_m=D.RANGE_BY_PILOT["a1"])["ambulance"]["box"] is not None
