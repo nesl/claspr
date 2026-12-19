@@ -439,6 +439,8 @@ def main(argv=None):
     if not a.id or not a.arm or not a.variant:
         ap.error("--id, --arm and --variant are required")
     a.max_wall = max_wall_for(a.id, a.max_wall)
+    if any(o.startswith("oracle_approach_m=") for o in a.opt) and not all(n == "oracle" or n.startswith("det_human") for n in a.arm.split(",")):
+        ap.error("--opt oracle_approach_m is for the oracle reference arm and DET+HUMAN only (a model arm chooses when to merge itself)")
     module = module_of(a.id)
     try:
         apply_options(module, a.opt)

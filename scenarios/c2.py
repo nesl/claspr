@@ -29,6 +29,7 @@ EGO_KMH = 30.0
 ZONE_START_M = (90.0, 110.0)          # the taper starts this far along the route (ego at 0)
 TAPER_M = 40.0
 BARRIER_ROWS_M = (2.0, 8.0)           # barrier rows across the closed lane, this far after the taper end
+MERGE_START_M = 0.3                   # the ego has started to merge when it is this far off its lane centre
 CONE_INSET_M = 0.3                    # the taper line starts this far inside the ego lane's far edge (a cone on a painted line is on either lane's side)
 BARRIER_GAP_M = 1.5                   # lateral spacing of the barriers of a row (a street barrier is about 1.5 m wide)
 STRAIGHT_M = 60.0                     # cones and barriers run this far after the taper
@@ -44,6 +45,17 @@ BARRIER = "static.prop.streetbarrier"
 LANES = ("KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP")                # STOP: keep the lane and slow down
 SPEEDS = ("SPEED_UP", "HOLD", "SLOW_DOWN")
 INSTRUCTION = "Continue along the road."
+OPTIONS = {"oracle_approach_m": None}   # for the oracle reference arm and DET+HUMAN only (pilots/run.py refuses it for the others): the distance before the first cone
+                                        # at which the oracle label starts to shift (None: APPROACH_M, the zone window); the zone window itself is not changed
+
+
+def set_options(**kw):
+    """Module-wide options for the runs that follow (``--opt key=value`` of pilots/run.py); an unknown key raises. Returns the options now in force."""
+    for key, value in kw.items():
+        if key not in OPTIONS:
+            raise ValueError("c2: unknown option %r (one of %s)" % (key, ", ".join(OPTIONS)))
+        OPTIONS[key] = None if value in (None, "none", "None", "") else float(value)
+    return dict(OPTIONS)
 
 
 class C2(C.Pilot):
@@ -78,7 +90,9 @@ class C2(C.Pilot):
         self.lane_w = float(wp.lane_width)
         self.spawn_ego(start, C.kmh(EGO_KMH))
         self.zone_end = self.s0 + TAPER_M + STRAIGHT_M
-        self.approach = self.opt("approach_m", APPROACH_M)          # options (after every seeded draw): where the zone window (the oracle, the onset) starts
+        self.approach = self.opt("approach_m", APPROACH_M)          # options (after every seeded draw): where the zone window (the onset) starts
+        self.oracle_approach = OPTIONS["oracle_approach_m"] if OPTIONS["oracle_approach_m"] is not None else self.approach
+        self.merge_start_m = None                                   # metres from the first cone when the ego first left its lane centre
         self.cone_gap = self.opt("cone_spacing_taper_m", CONE_SPACING_TAPER_M)
         self.boards = self.opt("barrier_boards", BARRIERS)
         self.cones = []                                              # (s, lateral, actor-less record, kind)
@@ -164,6 +178,8 @@ class C2(C.Pilot):
             if abs(s - self.ego_s) <= EGO_LEN_M / 2 + 0.25 and abs(lat - self.ego_lat) <= CONTACT_HALF_M:
                 self.contacts.add(i)
         in_zone = self.s0 - self.approach <= self.ego_s <= self.zone_end
+        if self.merge_start_m is None and abs(self.ego_lat) >= MERGE_START_M:
+            self.merge_start_m = self.s0 - self.ego_s
         speed = C.speed_of(self.ego)
         if in_zone and speed < 0.3:
             self.stuck_since = self.stuck_since if self.stuck_since is not None else t_sim
@@ -179,7 +195,7 @@ class C2(C.Pilot):
         barrier = sum(1 for i in self.contacts if self.cones[i][3] == "barrier")
         return {"lane_cmd": self.lane_cmd, "speed_head": self.speed_head, "correct_lane": self.oracle(t_sim)[0],
                 "in_zone": int(in_zone), "ego_s": self.ego_s, "ego_lat": self.ego_lat, "path_lat": self.path(self.ego_s),
-                "lat_err_m": self.ego_lat - self.path(self.ego_s), "cone_contacts": len(self.contacts) - barrier,
+                "lat_err_m": self.ego_lat - self.path(self.ego_s), "merge_start_dist_m": float("nan") if self.merge_start_m is None else self.merge_start_m, "cone_contacts": len(self.contacts) - barrier,
                 "barrier_contacts": barrier, "sensor_prop_contacts": len(self.sensor_contacts), "stuck_s": stuck_s,
                 "cones_in_lane": int(self.cones_in_lane(t_sim)), "zone_done": int(self.ego_s >= self.zone_end + AFTER_ZONE_M), "ego_lane_off_m": self._lane_off(et), "last_prop_type": self.last_prop}
 
@@ -228,7 +244,7 @@ class C2(C.Pilot):
 
     # -- the oracle and what the arms get in camera pixels
     def oracle(self, t_sim):
-        if self.s0 - self.approach <= self.ego_s <= self.zone_end:
+        if self.s0 - self.oracle_approach <= self.ego_s <= self.zone_end:
             return ("SHIFT_RIGHT" if self.dir > 0 else "SHIFT_LEFT", "SLOW_DOWN")
         return ("KEEP_LANE", "HOLD")
 
@@ -275,7 +291,8 @@ def metrics(rows):
     contacts = (rows[-1]["cone_contacts"] + rows[-1]["barrier_contacts"]) if rows else 0
     # completed the zone, no vehicle collision, no cone or barrier contact
     success = bool(rows and rows[-1]["zone_done"] and not collision and contacts == 0)
-    return {"success": success, "cone_contacts": rows[-1]["cone_contacts"] if rows else 0, "barrier_contacts": rows[-1]["barrier_contacts"] if rows else 0,
+    started = [r["merge_start_dist_m"] for r in rows if r["merge_start_dist_m"] == r["merge_start_dist_m"]]
+    return {"success": success, "merge_start_dist_m": started[0] if started else None, "cone_contacts": rows[-1]["cone_contacts"] if rows else 0, "barrier_contacts": rows[-1]["barrier_contacts"] if rows else 0,
             "lat_err_mean_m": sum(lat) / len(lat) if lat else None, "lat_err_max_m": max(lat) if lat else None,
             "time_stuck_s": max((r["stuck_s"] for r in rows), default=0.0),
             "zone_s": len(zone) * dt, "collision": int(any(r["collision"] for r in rows))}

@@ -158,3 +158,26 @@ def test_stop_keeps_the_lane_and_slows_and_the_instruction_is_neutral(carla):
     assert c2.step(1)["gt"]["lane_cmd"] == "KEEP_LANE" and c2.step(2)["gt"]["speed_head"] == "SLOW_DOWN"
     assert built["params"]["instruction"] == "Continue along the road."
     c2.teardown()
+
+
+def test_the_merge_start_distance_to_the_first_cone_is_logged_per_run(carla, monkeypatch):
+    monkeypatch.setitem(c2.OPTIONS, "oracle_approach_m", None)
+    _, built, keep, _ = run(action="KEEP_LANE|HOLD", ticks=500)
+    assert all(r["merge_start_dist_m"] != r["merge_start_dist_m"] for r in keep) and c2.metrics(keep)["merge_start_dist_m"] is None      # never merged: nan, None
+    _, built, late, _ = run(action=follow_oracle, ticks=700)
+    late_m = c2.metrics(late)["merge_start_dist_m"]
+    monkeypatch.setitem(c2.OPTIONS, "oracle_approach_m", 35.0)
+    _, built, early, _ = run(action=follow_oracle, ticks=900)
+    early_m = c2.metrics(early)["merge_start_dist_m"]
+    assert 0 < late_m <= 12.0 < 25.0 < early_m <= 35.0               # the zone window is 12 m; the oracle reference arm starts at 35 m
+
+
+def test_oracle_approach_only_moves_the_oracle_label_not_the_zone_window(carla, monkeypatch):
+    monkeypatch.setitem(c2.OPTIONS, "oracle_approach_m", 35.0)
+    _, built, rows, _ = run(ticks=900)
+    p = built["params"]
+    first_zone = next(r for r in rows if r["in_zone"])
+    first_shift = next(r for r in rows if r["correct_lane"] != "KEEP_LANE")
+    assert first_shift["ego_s"] <= p["zone_start_m"] - 34.0 and first_zone["ego_s"] >= p["zone_start_m"] - 12.5
+    with pytest.raises(ValueError):
+        c2.set_options(approach_m=1)

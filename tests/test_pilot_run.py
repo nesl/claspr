@@ -216,3 +216,9 @@ def test_the_bridge_gpu_is_recorded_in_outcome_and_manifest(carla, tmp_path, mon
     monkeypatch.setenv("BRIDGE_GPU", "3090Ti")
     d, res, _ = go(tmp_path, "fake:GO")
     assert res["bridge_gpu"] == "3090Ti" and json.load(open(os.path.join(d, "manifest.json")))["bridge_gpu"] == "3090Ti"
+
+
+def test_oracle_approach_is_refused_for_a_model_arm(tmp_path):
+    for arm in ("fm4b", "det", "det_human0,fm9b"):
+        with pytest.raises(SystemExit):
+            R.main(["--id", "c2", "--arm", arm, "--variant", "taper", "--out", str(tmp_path), "--opt", "oracle_approach_m=35"])
