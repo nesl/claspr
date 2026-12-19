@@ -51,7 +51,7 @@ EGO_POLICY = "constant speed, lane keeping, no arm: nobody brakes before or afte
 HAZARD_FIRST = {"b2": ("stop", "wave"), "b1": ("step_out", "parallel"), "b3": ("prop_child", "prop_only"), "a2": ("step_out", "wait"),
                 "a1": ("ambulance", "walker", "conflict", "control"), "c1": ("white", "grey_left"), "c2": ("taper",)}
 CAMERA = {"a1": "pole", "a2": "pole"}
-KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["walker"], "a1": ["ambulance", "walker"], "c1": ["@correct_van"],
+KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["walker", "$ego"], "a1": ["ambulance", "walker"], "c1": ["@correct_van"],
         "c2": ["group:static.prop.constructioncone"]}
 # The difficulty ladder: L0 exaggerated and close (the cue is large and unambiguous at 8-12 m), L1 the current design, L2 the current design from 35 m or
 # more. Each is a set of scene options (``--opt k=v`` adds to or overrides them); the same seeds draw the same scene at every level. A pilot with no
@@ -234,6 +234,8 @@ def key_actors(world, pilot, built):
             name = built["params"][spec[1:]]
             if name in built["actors"]:
                 out[name] = [built["actors"][name]]
+        elif spec == "$ego":
+            out["ego"] = [built["ego"]]                      # the car that drives past: labelled in the pole view (A2)
         elif spec.startswith("group:"):
             out["cones"] = [a for a in world.get_actors().filter(spec[6:]) if not getattr(a, "destroyed", False)]
         elif spec in built["actors"]:
