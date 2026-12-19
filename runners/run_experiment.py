@@ -13,17 +13,13 @@ import time
 
 import yaml
 from runners.paths import HF
+from runners.util import md5, git_info as _git_info
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def git_info():
-    def g(*a):
-        try:
-            return subprocess.check_output(["git", "-C", ROOT] + list(a), text=True, stderr=subprocess.DEVNULL).strip()
-        except Exception:
-            return None
-    return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
+    return _git_info(ROOT)
 
 
 class RemoteServer:
@@ -51,24 +47,6 @@ class RemoteServer:
 FM_RUNGS = {"yoloworld": "claspr-det", "gdino_tiny": "claspr-det", "gdino_base": "claspr-det", "detr": "claspr-det",
             "qwen3b_grounding": "claspr-vlm", "qwen3b_decision": "claspr-vlm",
             "qwen7b_decision": "claspr-vlm"}
-
-
-def md5(path):
-    import hashlib
-    return hashlib.md5(open(path, "rb").read()).hexdigest()
-
-
-def wait_port(host, port, timeout=120):
-    import socket
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        s = socket.socket()
-        s.settimeout(0.5)
-        try:
-            s.connect((host, port)); s.close(); return True
-        except OSError:
-            time.sleep(0.5)
-    return False
 
 
 def main():

@@ -16,33 +16,12 @@ import numpy as np
 import pandas as pd
 
 from runners.trigger import Trigger
+from runners.util import first_run, iou, pct
 
 TARGET = {"car", "truck", "motorcycle", "bicycle", "person", "vehicle"}
 IOU_THR = 0.3
 CONF_THR = 0.3          # server default; per-rung override below
 CONF_BY_MODEL = {"detr": 0.3, "gdino_tiny": 0.3, "gdino_base": 0.3}
-
-
-def iou(a, b):
-    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
-    i = ix * iy
-    u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i
-    return i / u if u > 0 else 0.0
-
-
-def first_run(flags, k):
-    run = 0
-    for i, f in enumerate(flags):
-        run = run + 1 if f else 0
-        if run >= k:
-            return i - k + 1
-    return None
-
-
-def pct(x, q):
-    x = np.asarray([v for v in x if v is not None and not np.isnan(v)], float)
-    return float(np.percentile(x, q)) if len(x) else float("nan")
 
 
 def load_frame_table(csvp, tim_keys):

@@ -14,36 +14,14 @@ import time
 
 import yaml
 from runners.paths import ORIN_HOST, ORIN_SSH
+from runners.util import md5, git_info as _git_info
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ORIN = ORIN_SSH
 
 
 def git_info():
-    def g(*a):
-        try:
-            return subprocess.check_output(["git", "-C", ROOT] + list(a), text=True, stderr=subprocess.DEVNULL).strip()
-        except Exception:
-            return None
-    return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
-
-
-def md5(path):
-    import hashlib
-    return hashlib.md5(open(path, "rb").read()).hexdigest()
-
-
-def wait_port(host, port, timeout=120):
-    import socket
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        s = socket.socket()
-        s.settimeout(0.5)
-        try:
-            s.connect((host, port)); s.close(); return True
-        except OSError:
-            time.sleep(0.5)
-    return False
+    return _git_info(ROOT)
 
 
 ORIN_STATIC = {"board": "NVIDIA Jetson AGX Orin Developer Kit", "l4t": "R36 rev 5.0 (nvidia-l4t-core 36.5.0), JetPack 6.x", "cuda": "12.6", "tensorrt": "10.3.0.30",

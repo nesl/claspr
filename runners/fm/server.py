@@ -19,13 +19,9 @@ import numpy as np
 from runners.framing import pack, recv_msg, send_msg, unpack
 from runners.fm.backends import make_backend
 from runners.trigger import Trigger
+from runners.util import load_samples
 
 EXTRA = ["preprocess_ms", "model_ms", "postprocess_ms", "prefill_ms", "decode_ms", "out_tokens"]
-
-
-def load_samples(path):
-    with open(path) as fh:
-        return [float(x) for x in fh.read().split()]
 
 
 def is_hit(dets, targets, roi, conf):

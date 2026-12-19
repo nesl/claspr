@@ -16,17 +16,13 @@ import numpy as np
 import yaml
 from runners.depth_codec import MODES
 from runners.paths import ORIN_HOST
+from runners.util import git_info as _git_info
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def git_info():
-    def g(*a):
-        try:
-            return subprocess.check_output(["git", "-C", ROOT] + list(a), text=True, stderr=subprocess.DEVNULL).strip()
-        except Exception:
-            return None
-    return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
+    return _git_info(ROOT)
 
 
 def main():

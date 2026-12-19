@@ -22,13 +22,9 @@ import numpy as np
 
 from runners.trigger import Trigger
 from runners.framing import pack, recv_msg, send_msg, unpack
+from runners.util import load_samples
 
 TARGET_CLASSES = ["car", "motorcycle", "bicycle", "person"]
-
-
-def load_samples(path):
-    with open(path) as fh:
-        return [float(x) for x in fh.read().split()]
 
 
 def main():

@@ -28,6 +28,7 @@ from runners.sd.policies import make_policy, uses_orin
 from runners.paths import ORIN_HOST, ORIN_USER
 from runners.sd.resources import collect, write as write_resources
 from runners.trigger import Trigger
+from runners.util import git_info as _git_info
 
 POLICIES = ["arbiter", "always_edge", "always_device", "static_phase"]
 TARGET_RANGE_M = {"yolo11n": 20.0, "yolo11m": 30.0, "yolo11x": 30.0, "yoloworld": 40.0, "gdino_tiny": 60.0}   # fake: person-like r50 (phantom_brake.md)
@@ -76,12 +77,7 @@ def a6000_lock(enabled, path="/tmp/claspr_a6000.lock", prio=None):
 
 
 def git_info():
-    def g(*a):
-        try:
-            return subprocess.check_output(["git", "-C", ROOT] + list(a), text=True, stderr=subprocess.DEVNULL).strip()
-        except Exception:
-            return None
-    return {"hash": g("rev-parse", "HEAD"), "dirty": bool(g("status", "--porcelain"))}
+    return _git_info(ROOT)
 
 
 def episode_order(policies, reps):

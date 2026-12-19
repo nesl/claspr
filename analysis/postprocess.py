@@ -6,22 +6,9 @@ import os
 import numpy as np
 
 from runners.route import along_dist
+from runners.util import read_csv as _read, as_float as _f
 
 MPH = 0.44704
-
-
-def _read(path):
-    if not os.path.exists(path):
-        return []
-    with open(path, newline="") as fh:
-        return list(csv.DictReader(fh))
-
-
-def _f(x, default=None):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
-        return default
 
 
 def _pct(xs, q):
