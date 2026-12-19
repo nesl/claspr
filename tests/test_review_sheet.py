@@ -37,3 +37,14 @@ def test_the_full_size_top_down_row_and_the_extra_rows(tmp_path):
     path = str(tmp_path / "manifest.json")
     sheet = S.build(path, "L1", 1, cell=128, extras=["{},hazard,-4:0:2:4:8,again".format(path)], full_bev=True)
     assert sheet.shape == (2 * 72 + 72 + 72, 6 * 128, 3)
+
+
+def test_an_actor_that_has_passed_the_ego_is_not_a_visible_cue(tmp_path):
+    def frame(k, t, dist, box):
+        return {"level": "L1", "variant": "hazard", "seed": 1, "k": k, "file": "f.png", "t_from_onset_s": t, "tick_s": 5.0,
+                "keys": {"prop": {"distance_m": dist, "box": box}}, "lanes": {"ego": -1, "prop": -1}}
+    k0, k1 = S.COLUMNS[0], S.COLUMNS[-1]
+    frames = [frame(k0, 1.0, 12.0, [0, 0, 40, 40]), frame(k1, 2.0, -0.5, None)]
+    (tmp_path / "manifest.json").write_text(json.dumps({"runs": [], "frames": frames}))
+    out = S.frames_json(str(tmp_path / "manifest.json"), "L1", 1)["frames"]
+    assert [f["cue_visible"] for f in out] == [True, False]

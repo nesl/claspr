@@ -87,6 +87,12 @@ def build(manifest, level, seed, cell=640, extras=(), full_bev=False):
     return sheet
 
 
+def passed(key, min_dist=1.0):
+    """True once the actor is level with or behind the ego: no projected box, or distance at or below ``min_dist`` m."""
+    d = key.get("distance_m")
+    return key.get("box") is None and d is not None and d <= min_dist or d is not None and d <= 0
+
+
 def frames_json(manifest, level, seed, cue="prop", visible_from=0.5, min_px=10):
     """Records for ``tools/sheet_selfcheck.py``: one per sheet frame, the cue actor ``cue`` as the key actor (must be in view from ``visible_from`` s on)."""
     data = json.load(open(manifest))
@@ -99,7 +105,7 @@ def frames_json(manifest, level, seed, cue="prop", visible_from=0.5, min_px=10):
         t = f["t_from_onset_s"]
         out.append({"path": os.path.join(base, f["file"]), "tick": f.get("tick", 0), "sim_time": f["tick_s"], "t_req": t, "series": f["variant"], "view": "front",
                     "ego_lane": f["lanes"].get("ego"), "actor_lanes": [f["lanes"][cue]] if cue in f["lanes"] else [], "bbox": key.get("box"),
-                    "dist": key.get("distance_m"), "cue_visible": t >= visible_from, "min_px": min_px})
+                    "dist": key.get("distance_m"), "cue_visible": t >= visible_from and not passed(key), "min_px": min_px})
     return {"frames": out}
 
 
