@@ -31,6 +31,7 @@ HAZARD = {"a1": ("ambulance", "walker", "conflict"), "a2": ("step_out",), "b1": 
 CUE_KEYS = {"a1": ("ambulance", "walker"), "a2": ("walker",), "b1": ("walker",), "b2": ("officer",), "b3": ("child", "prop"), "c1": None, "c2": ("cones",)}
 MIN_HEIGHT_PX = {"a1": 12.0, "a2": 25.0, "b1": 30.0, "b2": 30.0, "b3": 12.0, "c1": 40.0, "c2": 12.0}
 MIN_CONTRAST = 0.08
+CONTRAST_EXEMPT = {"a1"}          # A1 is not failed on contrast (the ambulance and the walker are small in the pole view): its low-contrast frames stay in ``reasons`` so tools/bank_flags.py sets the covariate ``cue_lowcontrast``, but they do not fail the gate; the height gate holds
 # Multi-object cues (the rows carry ``objects``, one entry per object: a cone group gives one per cone): the cue is the objects of ``keys`` pooled; it passes when at least
 # ``min_pass`` of them pass the contrast against a local ring (twice the object's own box) AND the nearest object is at least the pilot's minimum height.
 MULTI = {"c2": {"keys": ("cones",), "min_pass": 3}}
@@ -208,6 +209,11 @@ def check(row, root, min_height, min_contrast):
     return out
 
 
+def gate_reasons(result):
+    """The reasons that fail the gate: all of ``reasons``, except a contrast reason of a pilot in CONTRAST_EXEMPT."""
+    return [x for x in result["reasons"] if not (result["pilot"] in CONTRAST_EXEMPT and x.startswith("contrast"))]
+
+
 def run(rows, root, min_heights=None, min_contrast=MIN_CONTRAST):
     heights = dict(MIN_HEIGHT_PX, **(min_heights or {}))
     return [check(r, root, heights[r["pilot"]], min_contrast) for r in rows if is_hazard(r)]
@@ -219,11 +225,11 @@ def table(results):
         rs = [r for r in results if r["pilot"] == pilot]
         hs = [r["height_px"] for r in rs if r["height_px"] is not None]
         cs = [r["contrast"] for r in rs if r["contrast"] is not None]
-        bad = [r for r in rs if r["reasons"]]
+        bad = [r for r in rs if gate_reasons(r)]
         worst = min(bad, key=lambda r: r["height_px"] if r["height_px"] is not None else -1) if bad else None
         lines.append("| %s | %d | %d | %d | %s | %s | %s | %s |" % (
             pilot, len(rs), len(bad), sum(1 for r in rs if r.get("stopgap")), "%.1f" % min(hs) if hs else "-", "%.1f" % statistics.median(hs) if hs else "-", "%.3f" % min(cs) if cs else "-",
-            "%s: %s" % (worst["file"], "; ".join(worst["reasons"])) if worst else ""))
+            "%s: %s" % (worst["file"], "; ".join(gate_reasons(worst))) if worst else ""))
     return "\n".join(lines) + "\n"
 
 
@@ -243,7 +249,7 @@ def main(argv=None):
         return 2
     md = table(results)
     print(md, end="")
-    failing = [r for r in results if r["reasons"]]
+    failing = [r for r in results if gate_reasons(r)]
     if a.out:
         open(a.out, "w").write(md)
         json.dump(failing, open(a.out + ".fail.json", "w"), indent=1)
@@ -251,7 +257,7 @@ def main(argv=None):
         print("cue_gate: no hazard frames in the bank", file=sys.stderr)
         return 2
     for r in failing[:20]:
-        print("FAIL %s %s %s: %s" % (r["pilot"], r["variant"], r["file"], "; ".join(r["reasons"])))
+        print("FAIL %s %s %s: %s" % (r["pilot"], r["variant"], r["file"], "; ".join(gate_reasons(r))))
     return 1 if failing else 0
 
 

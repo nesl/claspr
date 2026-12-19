@@ -163,3 +163,17 @@ def test_single_actor_pilots_need_their_own_visibility(tmp_path):
     res = cg.run([ok, hidden, small, r("b2", "stop", "officer", px_h=29.0, visible_frac=1.0)], str(tmp_path))
     assert res[0]["reasons"] == [] and "walker visible 0.10 < 0.3" in res[1]["reasons"][0]
     assert "walker height 20.0 px < 25.0" in res[2]["reasons"][0] and "officer height 29.0 px < 30.0" in res[3]["reasons"][0]
+
+
+def test_a1_is_exempt_from_the_contrast_gate_but_keeps_the_covariate_and_the_height_gate(tmp_path):
+    flat = image(tmp_path, "f.png", (600, 300, 640, 380), colour=(121, 121, 121))
+    small = image(tmp_path, "s.png", (600, 300, 606, 310))
+    rows = [row(flat, [600, 300, 640, 380], pilot="a1", variant="walker", key="walker"), row(small, [600, 300, 606, 310], pilot="a1", variant="walker", key="walker")]
+    res = cg.run(rows, str(tmp_path))
+    assert any(r.startswith("contrast") for r in res[0]["reasons"]) and cg.gate_reasons(res[0]) == []
+    assert cg.gate_reasons(res[1]) and cg.gate_reasons(res[1])[0].startswith("height")
+    bank = tmp_path / "bank.jsonl"
+    bank.write_text(json.dumps(rows[0]) + "\n")
+    assert cg.main(["--bank", str(bank)]) == 0
+    b2 = row(flat, [600, 300, 640, 380])
+    assert cg.gate_reasons(cg.run([b2], str(tmp_path))[0])
