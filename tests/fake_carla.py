@@ -214,7 +214,7 @@ class Blueprint:
 
 class BpLib:
     def __init__(self):
-        walkers = [Blueprint("walker.pedestrian.%04d" % i, age="child" if i % 5 == 0 else "adult") for i in range(1, 16)]
+        walkers = [Blueprint("walker.pedestrian.%04d" % i, age="child" if i % 5 == 0 else "adult") for i in range(1, 41)]
         self.bps = {b.id: b for b in walkers}
         for i in ("vehicle.tesla.model3", "vehicle.mercedes.sprinter", "vehicle.ford.ambulance", "sensor.camera.rgb", "sensor.camera.instance_segmentation",
                   "sensor.other.collision", "static.prop.box01", "static.prop.constructioncone", "static.prop.trafficcone01", "vehicle.dodge.charger_police_2020",

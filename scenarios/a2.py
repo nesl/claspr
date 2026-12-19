@@ -23,12 +23,13 @@ BUS_HALF_LEN_M = 3.5
 WALKER_CURB_M = (0.2, 0.5)            # the walker stands this far right of the bus lane's right edge (on the curb), at the nose
 STEP_TTC_S = (3.9, 4.3)               # the walker steps out when the ego is this long from the nose line
 WALK_SPEED_MPS = 1.4
+CONTRAST_WALKERS = ("walker.pedestrian.0030", "walker.pedestrian.0032", "walker.pedestrian.0034", "walker.pedestrian.0038", "walker.pedestrian.0039")   # contrast >= 0.15 against this scene in the pole view
 WARN_DECEL = 6.0
 POLE = {"w": 1280, "h": 720, "fov": 50.0, "height": 8.0, "side_gap": 12.0, "ahead_m": 5.0}   # across the road, beyond the ego lane; narrow fov: the walker is ~110 px tall
 POLE["f"] = POLE["w"] / 2.0 / math.tan(math.radians(POLE["fov"]) / 2.0)
 LANE_BEFORE_M, LANE_AFTER_M = 20.0, 15.0     # the ego-lane polygon around the nose line
 MAX_S = 40.0
-STEER_LOOKAHEAD_M = 8.0
+STEER_LOOKAHEAD_M = 14.0
 HALT_S = 1.0                          # the ego has stopped (below 0.3 m/s) this long after the start: the walker steps out anyway
 STEP_DEADLINE_S = 30.0                # ... and at the latest this long after the start
 STOPPED_HOLD_S = 3.0                  # a run ends this long after the ego has stopped
@@ -80,7 +81,7 @@ class A2(C.Pilot):
         step_ttc = float(ctx.rng.uniform(*STEP_TTC_S))
         step_ttc = self.opt("step_ttc_s", step_ttc)                     # options (after every seeded draw): where the walker steps out; halfout_m: it starts that far out from the bus
         halfout = self.opt("halfout_m", 0.0)
-        walker_bp = C.pick_walker(ctx)
+        walker_bp = ctx.bp_lib.find(CONTRAST_WALKERS[int(ctx.rng.integers(len(CONTRAST_WALKERS)))])      # the pole view needs a walker that stands out from the white bus and the pale road
         two_lane = []                                                    # spawn points with a same-direction driving lane on their left
         for index in order:
             wp = ctx.map.get_waypoint(ctx.spawn_points[int(index)].location)
