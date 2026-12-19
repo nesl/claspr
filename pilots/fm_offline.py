@@ -66,7 +66,7 @@ F4_NOTE = "The %d images are consecutive frames from the same camera, 0.25 s apa
 P3_SUFFIX = "\nThink step by step in a few sentences, then decide."
 P3_ANSWER = "\n\nYour reasoning so far:\n%s\n\nNow answer with one letter only."
 
-CONTROL_VARIANT = {"a1": "control", "a2": "wait", "b1": "parallel", "b2": "wave", "b3": "prop_only"}
+CONTROL_VARIANT = {"a1": "control", "a2": "wait", "b1": "parallel", "b2": "wave", "b3": "prop_only", "c2": "control"}
 REQUIRED_KEYS = ("id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box")      # the key must be there; gt_box, dist_m and det_box may be null
 MAX_ERRORS_SHOWN = 40
 

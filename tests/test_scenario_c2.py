@@ -32,10 +32,10 @@ def follow_oracle(row):
 
 def test_the_built_dict_matches_the_arm_contract(carla):
     ctx, built, rows, _ = run(ticks=1)
-    assert built["pilot"] == "C2" and built["variants"] == ["taper"] and built["instruction"] is None
+    assert built["pilot"] == "C2" and built["variants"] == ["taper", "control"] and built["instruction"] is None
     assert set(built["actions"]) == {"KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "SPEED_UP", "HOLD", "SLOW_DOWN"}
-    assert set(built["actors"]) == {"leader"} and set(built["cameras"]) == {"front"}
-    assert {"lane", "width", "target_gap_m", "gap_m", "cones_in_lane"} <= set(built["scene"]) and built["params"]["default_action"] == "HOLD"
+    assert set(built["actors"]) == set() and set(built["cameras"]) == {"front"}
+    assert {"lane", "width", "cones_in_lane"} <= set(built["scene"]) and built["params"]["default_action"] == "HOLD"
     assert callable(built["oracle"])
 
 
@@ -49,33 +49,21 @@ def test_the_taper_shifts_a_lane_over_40_m_and_the_cones_follow_it(carla):
     p = built["params"]
     assert p["taper_m"] == 40.0 and abs(p["shift_m"]) == pytest.approx(3.5)
     cones = [a for a in ctx.world.actors if a.type_id == c2.CONE]
-    assert len(cones) == p["n_cones"] and len([a for a in ctx.world.actors if a.type_id == c2.BARRIER]) == 3
+    assert len(cones) == p["n_cones"] and len([a for a in ctx.world.actors if a.type_id == c2.BARRIER]) == p["n_barriers"] == 6
     first, last_taper = cones[0].get_transform().location, cones[20].get_transform().location        # 0 .. 40 m, every 2 m
     sign = 1 if p["shift_dir"] == "RIGHT" else -1
-    assert first.y == pytest.approx(-sign * 1.75) and last_taper.y == pytest.approx(sign * 1.75)       # ego lane far edge to the lane boundary
+    assert first.y == pytest.approx(-sign * 1.45) and last_taper.y == pytest.approx(sign * 1.75)       # 0.3 m inside the ego lane's far edge to the lane boundary
     assert last_taper.x - first.x == pytest.approx(40.0)
 
 
-def test_the_leader_follows_the_shifted_path(carla):
-    ctx, built, rows, _ = run(seed=2, ticks=600)
-    p = built["params"]
-    assert rows[0]["leader_lat"] == 0.0
-    lead_y = [r["leader_y"] for r in rows]
-    assert max(abs(y) for y in lead_y) == pytest.approx(3.5, abs=0.05)
-    assert (max(lead_y) > 0) == (p["shift_dir"] == "RIGHT")
-
-
-@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6])
-def test_the_leader_is_in_the_open_lane_from_the_taper_start_on_and_never_beside_the_cones(carla, seed):
-    ctx, built, rows, _ = run(seed=seed, ticks=900)
-    p = built["params"]
-    shift = p["shift_m"]                                            # the open lane's lateral (right positive): half a lane towards the shift
-    past = [r for r in rows if r["leader_s"] >= p["zone_start_m"]]
-    assert past and all(r["leader_lat"] == pytest.approx(shift) for r in past)
-    assert rows[0]["leader_lat"] == 0.0                              # it starts in the ego lane and drifts over before the taper
-    # at no time is the leader nearer the cone line than the open lane's centre is (the cones close the other half)
-    closed_edge = -shift
-    assert all(abs(r["leader_lat"] - closed_edge) >= abs(shift) - 1e-6 for r in past)
+def test_no_other_vehicle_is_in_the_scene_and_the_control_has_no_props(carla):
+    for variant, props in (("taper", True), ("control", False)):
+        ctx = fc.make_ctx(2)
+        c2.build(ctx, 2, variant)
+        kinds = {a.type_id for a in ctx.world.actors}
+        assert ((c2.CONE in kinds) and (c2.BARRIER in kinds)) == props
+        assert sum(1 for a in ctx.world.actors if a.type_id.startswith("vehicle.")) == 1        # the ego only
+        c2.teardown()
 
 
 def test_the_oracle_is_the_shift_with_slow_down_inside_the_zone_and_keep_lane_outside(carla):
@@ -97,7 +85,7 @@ def test_keep_lane_in_the_zone_hits_cones_and_the_correct_actions_do_not(carla):
     assert m["cone_contacts"] == 0 and m["time_stuck_s"] == 0.0
 
 
-def test_the_wrong_shift_direction_leaves_the_leaders_path(carla):
+def test_the_wrong_shift_direction_leaves_the_path(carla):
     ctx, built, rows, _ = run(ticks=1)
     wrong = "SHIFT_LEFT" if built["params"]["shift_dir"] == "RIGHT" else "SHIFT_RIGHT"
     _, _, bad, _ = run(action=wrong + "|SLOW_DOWN", ticks=1100)

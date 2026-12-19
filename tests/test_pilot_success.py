@@ -90,5 +90,4 @@ def test_c2(carla):
     assert m["success"] is False and (m["cone_contacts"] + m["barrier_contacts"] > 0 or rows[-1]["zone_done"] == 0)
     _, rows = play(c2, "taper", oracle)
     assert c2.metrics([dict(r, collision=1) if r is rows[-1] else r for r in rows])["success"] is False
-    assert c2.metrics([dict(r, gap_m=2.0) for r in rows])["success"] is False
     assert c2.metrics(rows[:50])["success"] is False                               # the zone was not completed

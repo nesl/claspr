@@ -160,7 +160,7 @@ def _speed(lead, scene):
     """The PID owns the gap: HOLD, SPEED_UP only when the target pulls away, SLOW_DOWN for a close target or a work zone."""
     if scene.get("cones_in_lane"):
         return "SLOW_DOWN"
-    if lead is None:
+    if lead is None or "gap_m" not in scene:           # no leader, or a scene with no gap function (C2 has no other vehicle)
         return "HOLD"
     ratio = scene["gap_m"](lead["box"]) / scene.get("target_gap_m", 15.0)
     return "SLOW_DOWN" if ratio < 0.8 else "SPEED_UP" if ratio > 1.2 else "HOLD"

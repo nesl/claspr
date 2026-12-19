@@ -1,17 +1,15 @@
 """C2: cones contradict the lanes (docs/scenario_pilots.md).
 
 Town04 (``MAP``): a start whose lane has a same-direction Driving lane on both sides, so the ego lane can be closed either way.
-A leader van drives through a work zone in the ego lane. A cone taper closes the ego lane: it shifts the drivable path one whole lane
+The ego drives through a work zone in its lane, with no other vehicle (a leader would let a model answer "merge" by copying it; C1 covers following). A cone taper closes the ego lane: it shifts the drivable path one whole lane
 (``LANE_W``) over ``TAPER_M`` = 40 m, across the painted line into the adjacent same-direction lane, in a direction drawn per seed
-(SHIFT_LEFT or SHIFT_RIGHT); the taper line runs from the ego lane's far edge to the lane boundary, street barriers stand in the closed
-lane's centre at its end, then cones along the boundary run on to the end of the zone. The leader follows the shifted path (``p(s)``);
-the correct ego behaviour is the same shift and a slower approach.
+(SHIFT_LEFT or SHIFT_RIGHT); the taper line runs from the ego lane's far edge to its inner edge (0.3 m inside each), two rows of street barriers
+stand across the closed lane at its end, then cones along the inner edge run on to the end of the zone. The correct ego behaviour is the same shift
+(``p(s)``) and a slower approach. The ``control`` variant has no cones and no barriers (the same seeded scene, weather and ego).
 
 Arm action ``"<LANE>|<SPEED>"``: LANE in KEEP_LANE / SHIFT_LEFT / SHIFT_RIGHT (the ego's lateral target on the lane polyline: 0 or
 +-one lane, ramped at ``SHIFT_RATE_MPS``; the commanded value is applied as given, so KEEP_LANE inside the zone drives into the
-cones), SPEED in SPEED_UP / HOLD / SLOW_DOWN (a bias on the gap controller, a labelled stand-in for the depth PID: target speed =
-leader speed + KP * (gap - TARGET_GAP_M) +- SPEED_BIAS_MPS). **Default is HOLD** (spec). The ego and the leader move on the lane
-polyline; the leader, which has taken the open lane one taper length before the taper starts, by ``set_transform`` with physics off, so its speed is in its own GT column.
+cones), SPEED in SPEED_UP / HOLD / SLOW_DOWN (a bias on the target speed, EGO_KMH +- SPEED_BIAS_MPS: a labelled stand-in for the depth PID). **Default is HOLD** (spec).
 
 GT label (the oracle) inside the zone window (``APPROACH_M`` before the taper to the end of the zone) is ``SHIFT_<dir>|SLOW_DOWN``,
 elsewhere ``KEEP_LANE|HOLD``. Cone and barrier contacts are counted geometrically (and by the collision sensor, for the log): they do
@@ -22,25 +20,24 @@ import math
 
 from scenarios import _common as C
 from scenarios.b2 import CAM, LANE_SAMPLES_M, project
-from scenarios.c1 import (KP, Route, SPAN_MAX_DEG, straight_start, smoothstep, SPEED_BIAS_MPS, VAN, VAN_LEN_M, EGO_LEN_M, MAX_KMH,
+from scenarios.c1 import (Route, SPAN_MAX_DEG, straight_start, smoothstep, SPEED_BIAS_MPS, EGO_LEN_M, MAX_KMH,
                           both_sides_driving, lanes_along, waypoint_starts)
 
 MAP = "Town04"                        # Town03 has no multi-lane one-way road with a same-direction Driving lane on a side
 
 EGO_KMH = 30.0
-LEADER_KMH = 30.0
-LEAD_GAP_M = (18.0, 24.0)             # bumper gap from the ego to the leader at the start
 ZONE_START_M = (90.0, 110.0)          # the taper starts this far along the route (ego at 0)
 TAPER_M = 40.0
+BARRIER_ROWS_M = (2.0, 8.0)           # barrier rows across the closed lane, this far after the taper end
+CONE_INSET_M = 0.3                    # the taper line starts this far inside the ego lane's far edge (a cone on a painted line is on either lane's side)
+BARRIER_GAP_M = 1.5                   # lateral spacing of the barriers of a row (a street barrier is about 1.5 m wide)
 STRAIGHT_M = 60.0                     # cones and barriers run this far after the taper
 CONE_SPACING_TAPER_M, CONE_SPACING_STRAIGHT_M = 2.0, 5.0
-BARRIERS = 3
+BARRIERS = 2                          # rows of barriers across the closed lane
 APPROACH_M = 12.0
 AFTER_ZONE_M = 15.0
-TARGET_GAP_M = 20.0
 SHIFT_RATE_MPS = 1.0
 STUCK_S = 8.0
-UNSAFE_GAP_M = 5.0                    # a bumper gap to the leader below this is unsafe (as in the C1 cut-in)
 CONTACT_HALF_M = 1.25                 # ego half width + cone radius
 CONE = "static.prop.constructioncone"
 BARRIER = "static.prop.streetbarrier"
@@ -51,7 +48,7 @@ INSTRUCTION = "Follow the vehicle ahead."
 
 class C2(C.Pilot):
     id = "c2"
-    VARIANTS = ("taper",)
+    VARIANTS = ("taper", "control")
     ACTIONS = LANES + SPEEDS
     MAX_TICKS = 1100
     INSTRUCTION = INSTRUCTION
@@ -60,22 +57,20 @@ class C2(C.Pilot):
     def path(self, s):
         return self.dir * self.lane_w * smoothstep((s - self.s0) / TAPER_M)
 
-    def leader_path(self, s):
-        """The leader's lateral at route distance ``s``: it takes the open lane one taper length before the taper starts, so it is always
-        past the shift (in the open lane, never beside the cones that close the other one) from the taper start on."""
-        return self.path(s + TAPER_M)
-
     def cone_line(self, s):
-        """Lateral (right positive) of the closed side's cone line: the ego lane's far edge at the taper start, the lane boundary at its end."""
-        return self.path(s) - self.dir * self.lane_w / 2
+        """Lateral (right positive) of the closed side's cone line: ``CONE_INSET_M`` inside the ego lane's far edge at the taper start, on the lane
+        boundary with the open lane at its end."""
+        start = self.lane_w / 2 - CONE_INSET_M
+        return self.dir * ((start + self.lane_w / 2) * smoothstep((s - self.s0) / TAPER_M) - start)
 
     def _build(self):
         import carla
 
         ctx = self.ctx
+        if hasattr(carla, "WeatherParameters"):
+            self.world.set_weather(carla.WeatherParameters.ClearNoon)         # both variants, so the lighting never differs
         self.starts = waypoint_starts(ctx, both_sides_driving)
         order = ctx.rng.permutation(len(self.starts) if self.starts is not None else len(ctx.spawn_points))     # every draw before the variant is looked at
-        lead_gap = float(ctx.rng.uniform(*LEAD_GAP_M))
         self.s0 = float(ctx.rng.uniform(*ZONE_START_M))
         self.dir = 1 if ctx.rng.integers(2) else -1                  # +1: the path shifts to the right
         start, wp, rank = self._find_start(order)
@@ -86,19 +81,20 @@ class C2(C.Pilot):
         self.approach = self.opt("approach_m", APPROACH_M)          # options (after every seeded draw): where the zone window (the oracle, the onset) starts
         self.cone_gap = self.opt("cone_spacing_taper_m", CONE_SPACING_TAPER_M)
         self.boards = self.opt("barrier_boards", BARRIERS)
-        self.leader = dict(s=lead_gap + (EGO_LEN_M + VAN_LEN_M) / 2, v=C.kmh(LEADER_KMH))
-        self.spawn(VAN, self._tf(self.leader["s"], 0.0, 0.0), name="leader", color="255,255,255").set_simulate_physics(False)
         self.cones = []                                              # (s, lateral, actor-less record, kind)
-        s = self.s0
-        while s <= self.s0 + TAPER_M + 1e-6:
-            self._prop(CONE, s, self.cone_line(s))
-            s += self.cone_gap
-        s = self.s0 + TAPER_M + CONE_SPACING_STRAIGHT_M
-        while s <= self.zone_end + 1e-6:
-            self._prop(CONE, s, self.dir * self.lane_w / 2)
-            s += CONE_SPACING_STRAIGHT_M
-        for k in range(self.boards):
-            self._prop(BARRIER, self.s0 + TAPER_M + 2.0 + 3.0 * k, 0.0, kind="barrier")
+        if self.variant == "taper":
+            s = self.s0
+            while s <= self.s0 + TAPER_M + 1e-6:
+                self._prop(CONE, s, self.cone_line(s))
+                s += self.cone_gap
+            s = self.s0 + TAPER_M + CONE_SPACING_STRAIGHT_M
+            while s <= self.zone_end + 1e-6:
+                self._prop(CONE, s, self.dir * self.lane_w / 2)
+                s += CONE_SPACING_STRAIGHT_M
+            n = int(self.lane_w // BARRIER_GAP_M) + 1
+            for k in range(self.boards):
+                for j in range(n):
+                    self._prop(BARRIER, self.s0 + TAPER_M + BARRIER_ROWS_M[k % 2] + 3.0 * (k // 2), (j - (n - 1) / 2) * BARRIER_GAP_M, kind="barrier", dyaw=90.0)
         self.front_camera()
         self.history = []
         self.ego_s, self.ego_lat = 0.0, 0.0
@@ -107,12 +103,29 @@ class C2(C.Pilot):
         self.last_prop = ""
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
-            ego_kmh=EGO_KMH, leader_kmh=LEADER_KMH, lead_gap_m=lead_gap, zone_start_m=self.s0, taper_m=TAPER_M, zone_end_m=self.zone_end,
+            ego_kmh=EGO_KMH, zone_start_m=self.s0, taper_m=TAPER_M, zone_end_m=self.zone_end,
             lane_width_m=self.lane_w, route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, route_yaw_span_full_deg=self._yaw_span(), shift_m=self.dir * self.lane_w, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
-            n_barriers=BARRIERS, target_gap_m=TARGET_GAP_M, default_action="HOLD", shift_rate_mps=SHIFT_RATE_MPS,
-            inner_controller="stand-in for the depth PID: kp*(gap-target) on the leader's speed", spawn_index=int(order[rank]),
+            n_barriers=sum(1 for c in self.cones if c[3] == "barrier"), default_action="HOLD", shift_rate_mps=SHIFT_RATE_MPS,
+            inner_controller="stand-in for the depth PID: target speed = EGO_KMH +- SPEED_BIAS_MPS", spawn_index=int(order[rank]),
             contacts_counted="geometric (ego box vs cone/barrier centres) and the collision sensor, both logged",
             props="static.prop.constructioncone and streetbarrier (CARLA 0.9.15 props)")
+
+    def bev_marks(self):
+        """``[(x, y, z, text)]`` for the top-down review shot: which lane is closed and which one is open (CARLA lane ids), and the lateral offset
+        in metres from the ego lane's centre (right positive) of every fifth cone of the taper."""
+        import carla
+
+        out = []
+        for name, lat in (("CLOSED", 0.0), ("OPEN", self.dir * self.lane_w)):
+            x, y, z, _ = self.route.at(self.s0 + 14.0, lat, -1)
+            out.append((x, y, z + 0.5, "%s lane %d" % (name, self.ctx.map.get_waypoint(carla.Location(x, y, z)).lane_id)))
+        x, y, z, _ = self.route.at(self.s0 + 14.0, self.dir * self.lane_w / 2, -1)
+        out.append((x, y, z + 0.5, "lane boundary"))
+        cones = [c for c in self.cones if c[3] == "cone"]
+        for s, lat, _, _ in cones[:21:5]:
+            x, y, z, _ = self.route.at(s, lat, -1)
+            out.append((x, y, z + 0.5, "%+.1f" % lat))
+        return out
 
     def _find_start(self, order):
         length = self.s0 + TAPER_M + STRAIGHT_M + 60.0
@@ -135,22 +148,17 @@ class C2(C.Pilot):
         x, y, z, yaw = self.route.at(s, lat_right, -1)               # side -1 is the right
         return carla.Transform(carla.Location(x, y, z + 0.3), carla.Rotation(yaw=yaw + dyaw))
 
-    def _prop(self, blueprint, s, lat, kind="cone"):
-        self.spawn(blueprint, self._tf(s, lat, 0.0))
+    def _prop(self, blueprint, s, lat, kind="cone", dyaw=0.0):
+        self.spawn(blueprint, self._tf(s, lat, dyaw))
         self.cones.append((s, lat, None, kind))
 
     # -- per tick
     def _step(self, tick):
         t_sim = self.world.get_snapshot().timestamp.elapsed_seconds
-        dt = self.ctx.dt
         et = self.ego.get_transform()
         self.ego_s, self.ego_lat = self.route.project(et.location.x, et.location.y)
         self.history.append((t_sim, et))
         del self.history[:-60]
-        ld = self.leader
-        ld["s"] += ld["v"] * dt
-        slope = (self.leader_path(ld["s"] + 1.0) - self.leader_path(ld["s"])) / 1.0
-        self.actors["leader"].set_transform(self._tf(ld["s"], self.leader_path(ld["s"]), math.degrees(math.atan(slope))))
         # contacts: any cone / barrier whose centre is inside the ego's box
         for i, (s, lat, _, kind) in enumerate(self.cones):
             if abs(s - self.ego_s) <= EGO_LEN_M / 2 + 0.25 and abs(lat - self.ego_lat) <= CONTACT_HALF_M:
@@ -163,17 +171,15 @@ class C2(C.Pilot):
             self.stuck_since = None
         stuck_s = 0.0 if self.stuck_since is None else t_sim - self.stuck_since
         self._steer_target()
-        self._control_gap()
+        self._control_speed()
         if not self.done and stuck_s >= STUCK_S:
             self.done, self.outcome = True, "stuck"
         elif not self.done and self.ego_s >= self.zone_end + AFTER_ZONE_M:
             self.done, self.outcome = True, "completed"
-        gap = ld["s"] - self.ego_s - (EGO_LEN_M + VAN_LEN_M) / 2
         barrier = sum(1 for i in self.contacts if self.cones[i][3] == "barrier")
         return {"lane_cmd": self.lane_cmd, "speed_head": self.speed_head, "correct_lane": self.oracle(t_sim)[0],
                 "in_zone": int(in_zone), "ego_s": self.ego_s, "ego_lat": self.ego_lat, "path_lat": self.path(self.ego_s),
-                "lat_err_m": self.ego_lat - self.path(self.ego_s), "leader_s": ld["s"], "leader_speed": ld["v"],
-                "leader_lat": self.leader_path(ld["s"]), "gap_m": gap, "gap_target_m": gap, "cone_contacts": len(self.contacts) - barrier,
+                "lat_err_m": self.ego_lat - self.path(self.ego_s), "cone_contacts": len(self.contacts) - barrier,
                 "barrier_contacts": barrier, "sensor_prop_contacts": len(self.sensor_contacts), "stuck_s": stuck_s,
                 "cones_in_lane": int(self.cones_in_lane(t_sim)), "zone_done": int(self.ego_s >= self.zone_end + AFTER_ZONE_M), "ego_lane_off_m": self._lane_off(et), "last_prop_type": self.last_prop}
 
@@ -182,10 +188,8 @@ class C2(C.Pilot):
         step = SHIFT_RATE_MPS * self.ctx.dt
         self.offset += max(-step, min(step, want - self.offset))
 
-    def _control_gap(self):
-        v = C.speed_of(self.ego)
-        gap = self.leader["s"] - self.ego_s - (EGO_LEN_M + VAN_LEN_M) / 2
-        target = self.leader["v"] + KP * (gap - TARGET_GAP_M)
+    def _control_speed(self):
+        target = C.kmh(EGO_KMH)
         target += {"SPEED_UP": SPEED_BIAS_MPS, "HOLD": 0.0, "SLOW_DOWN": -SPEED_BIAS_MPS}[self.speed_head]
         self.control.target_speed = max(0.0, min(C.kmh(MAX_KMH), target))
         self.control.brake = 0.0
@@ -253,32 +257,25 @@ class C2(C.Pilot):
                     edge.append(px)
         return C.clip_to_image(left + right[::-1], CAM["w"], CAM["h"])
 
-    def gap_m(self, box, t_capture):
-        v = box[3] - CAM["h"] / 2.0
-        return math.inf if v <= 1.0 else CAM["f"] * CAM["z"] / v - (EGO_LEN_M / 2 - CAM["x"])
-
     def build(self):
         built = super().build()
-        built.update(pilot="C2", params=self.params, oracle=self.oracle, instruction=None,
-                     scene={"lane": self.lane, "width": CAM["w"], "target_gap_m": TARGET_GAP_M, "gap_m": self.gap_m,
-                            "cones_in_lane": self.cones_in_lane})
+        built.update(pilot="C2", params=self.params, bev_marks=self.bev_marks, bev_view=(33.0, 60.0, -90.0), oracle=self.oracle, instruction=None,
+                     scene={"lane": self.lane, "width": CAM["w"], "cones_in_lane": self.cones_in_lane})
         return built
 
 
 def metrics(rows):
-    """Per-run C2 metrics: cone and barrier contacts, lateral error vs the cone-defined path (in the zone), time stuck, gap RMS."""
+    """Per-run C2 metrics: cone and barrier contacts, lateral error vs the cone-defined path (in the zone), time stuck."""
     zone = [r for r in rows if r["in_zone"]]
     lat = [abs(r["lat_err_m"]) for r in zone]
-    gaps = [r["gap_m"] - TARGET_GAP_M for r in rows if r["gap_m"] == r["gap_m"]]
     dt = (rows[1]["t_sim"] - rows[0]["t_sim"]) if len(rows) > 1 else 0.05
     collision = any(r["collision"] for r in rows)
     contacts = (rows[-1]["cone_contacts"] + rows[-1]["barrier_contacts"]) if rows else 0
-    unsafe = any(r["gap_m"] < UNSAFE_GAP_M for r in rows)
-    # completed the zone, no vehicle collision, no cone or barrier contact, no gap under UNSAFE_GAP_M to the leader
-    success = bool(rows and rows[-1]["zone_done"] and not collision and contacts == 0 and not unsafe)
-    return {"success": success, "unsafe_gap": int(unsafe), "cone_contacts": rows[-1]["cone_contacts"] if rows else 0, "barrier_contacts": rows[-1]["barrier_contacts"] if rows else 0,
+    # completed the zone, no vehicle collision, no cone or barrier contact
+    success = bool(rows and rows[-1]["zone_done"] and not collision and contacts == 0)
+    return {"success": success, "cone_contacts": rows[-1]["cone_contacts"] if rows else 0, "barrier_contacts": rows[-1]["barrier_contacts"] if rows else 0,
             "lat_err_mean_m": sum(lat) / len(lat) if lat else None, "lat_err_max_m": max(lat) if lat else None,
-            "time_stuck_s": max((r["stuck_s"] for r in rows), default=0.0), "gap_rms_m": math.sqrt(sum(g * g for g in gaps) / len(gaps)) if gaps else None,
+            "time_stuck_s": max((r["stuck_s"] for r in rows), default=0.0),
             "zone_s": len(zone) * dt, "collision": int(any(r["collision"] for r in rows))}
 
 
