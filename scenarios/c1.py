@@ -2,7 +2,7 @@
 
 Vans (Sprinters): ``g1`` (grey) is the vehicle directly ahead in the ego lane and ``white`` the second one ahead; ``g2`` (grey) drives in the
 lane to the left. At ``G1_LEAVE_S`` (~5 s) ``g1`` changes into the lane to the right, so the white van becomes the vehicle directly ahead.
-At ``trigger_s`` orin1's cut-in plays out: a grey ``cutter`` merges from the left lane between the ego and the white van and, because it
+At ``trigger_s`` orin1's cut-in plays out: a red jeep ``cutter`` merges from the left lane between the ego and the white van and, because it
 leaves again straight after merging, hides the white van for about 3 s. Instruction: "follow the white van" (variant ``white``) or "follow
 the grey van on the left" (``grey_left``: ``g2``; the ego must change lanes). Paired by seed: the same scene, only the instruction (and so the
 correct van) differs.
@@ -64,6 +64,7 @@ ROUTE_M = float(math.ceil(required_route_m()))                  # about 380 m at
 INSTRUCTIONS = {"white": "follow the white van", "grey_left": "follow the grey van on the left"}
 CORRECT = {"white": "white", "grey_left": "g2"}
 VAN = "vehicle.mercedes.sprinter"
+CUTTER = {"bp": "vehicle.jeep.wrangler_rubicon", "colour": "200,20,20", "len": 3.9, "width": 1.9}   # the cut-in vehicle: a red jeep, so no instruction can mean it (labelled constants)
 WHITE, GREY = "255,255,255", "60,60,60"
 REGIONS = ("LEFT", "AHEAD_1", "AHEAD_2", "RIGHT", "NONE")
 SPEEDS = ("SPEED_UP", "HOLD", "SLOW_DOWN")
@@ -244,7 +245,7 @@ class C1(C.Pilot):
             region_semantics="lane classes (Appendix P v2): LEFT, AHEAD_1, AHEAD_2, RIGHT, NONE",
             inner_controller="stand-in for the depth PID: kp*(gap-target) on the selected van's speed, lane change to its lane, corridor limiter",
             van_lengths_m="constants %s ego %s (extents not read)" % (VAN_LEN_M, EGO_LEN_M), vans_moved_by="set_transform, physics off",
-            success_frac=SUCCESS_FRAC, colours={"white": "white", "g1": "grey", "g2": "grey", "cutter": "grey"})
+            success_frac=SUCCESS_FRAC, colours={"white": "white", "g1": "grey", "g2": "grey", "cutter": "red " + CUTTER["bp"].split(".")[-1] + " (a car, not a van)"})
 
     def _find_start(self, order):
         sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, ROUTE_M, SPAN_LIMIT_DEG, straightest=False,
@@ -256,7 +257,7 @@ class C1(C.Pilot):
         import carla
 
         x, y, z, yaw = self.route.at(van["s"], abs(van["L"]), 1 if van["L"] >= 0 else -1)
-        a = self.spawn(VAN, carla.Transform(carla.Location(x, y, z + 0.3), carla.Rotation(yaw=yaw)), name=name, color=van["colour"])
+        a = self.spawn(van.get("bp", VAN), carla.Transform(carla.Location(x, y, z + 0.3), carla.Rotation(yaw=yaw)), name=name, color=van["colour"])
         a.set_simulate_physics(False)
         return a
 
@@ -268,7 +269,7 @@ class C1(C.Pilot):
 
     # -- the scene as the ego sees it
     def _gap(self, van):
-        return van["s"] - self.ego_s - (EGO_LEN_M + VAN_LEN_M) / 2
+        return van["s"] - self.ego_s - (EGO_LEN_M + van.get("len", VAN_LEN_M)) / 2
 
     def _classes(self):
         """{name: lane class} of every van ahead within range: LEFT / RIGHT by lane, AHEAD_1 / AHEAD_2 (nearest / the others) in the ego lane."""
@@ -358,12 +359,13 @@ class C1(C.Pilot):
         for other, van in self.vans.items():
             if other == name or (only and other != only):
                 continue
-            s_lo, s_hi = max(van["s"] - VAN_LEN_M / 2, self.ego_s + CAM["x"]), van["s"] + VAN_LEN_M / 2
+            half = van.get("len", VAN_LEN_M) / 2
+            s_lo, s_hi = max(van["s"] - half, self.ego_s + CAM["x"]), van["s"] + half
             if s_hi <= self.ego_s + CAM["x"] or van["s"] >= tgt["s"]:
                 continue
             lat = lambda s: self.ego_L + (tgt["L"] - self.ego_L) * (s - self.ego_s) / ds
             lo, hi = sorted((lat(s_lo), lat(s_hi)))
-            if hi >= van["L"] - VAN_WIDTH_M / 2 and lo <= van["L"] + VAN_WIDTH_M / 2 and (best is None or van["s"] < self.vans[best]["s"]):
+            if hi >= van["L"] - van.get("width", VAN_WIDTH_M) / 2 and lo <= van["L"] + van.get("width", VAN_WIDTH_M) / 2 and (best is None or van["s"] < self.vans[best]["s"]):
                 best = other
         return best
 
@@ -377,12 +379,12 @@ class C1(C.Pilot):
         self.t_cut = t_sim
         self.cut_base = self.lane_w * round(self.ego_L / self.lane_w)  # the cut-in merges into the ego's lane, wherever it is
         self.side = 1 if self.ego_L < self.lane_w / 2 else -1        # from the left lane (orin1's side), unless the ego is in it: then from the right
-        s = self.ego_s + EGO_LEN_M / 2 + start_gap + VAN_LEN_M / 2
+        s = self.ego_s + EGO_LEN_M / 2 + start_gap + CUTTER["len"] / 2
         L0 = self.cut_base + self.side * c["lane_offset_m"]
         s0 = s
         while any(abs(v["L"] - L0) < self.lane_w / 2 and abs(v["s"] - s) < VAN_LEN_M + 3.0 for v in self.vans.values()):
             s += 1.0                                                  # never spawn on a van already in the cutter's lane (the white van, when the ego is in the left lane)
-        self.cutter = dict(s=s, L=L0, v=v_cut, colour=GREY)
+        self.cutter = dict(s=s, L=L0, v=v_cut, colour=CUTTER["colour"], bp=CUTTER["bp"], len=CUTTER["len"], width=CUTTER["width"])
         self.vans["cutter"] = self.cutter
         self._spawn_van("cutter", self.cutter)
         self.gap_log.update(side="left" if self.side > 0 else "right", trigger=start_gap, spawn_shift_m=s - s0, wanted_at_completion=wanted, v_ego_at_trigger=v_ego, v_cutter=v_cut, t_cut=t_sim)

@@ -220,7 +220,7 @@ class BpLib:
         self.bps = {b.id: b for b in walkers}
         for i in ("vehicle.tesla.model3", "vehicle.mercedes.sprinter", "vehicle.ford.ambulance", "sensor.camera.rgb", "sensor.camera.instance_segmentation",
                   "sensor.other.collision", "static.prop.box01", "static.prop.constructioncone", "static.prop.trafficcone01", "vehicle.dodge.charger_police_2020",
-                  "static.prop.streetbarrier", "vehicle.mitsubishi.fusorosa"):
+                  "static.prop.streetbarrier", "vehicle.mitsubishi.fusorosa", "vehicle.jeep.wrangler_rubicon"):
             self.bps[i] = Blueprint(i, color="0,0,0")
 
     def find(self, id):
