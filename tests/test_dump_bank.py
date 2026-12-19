@@ -445,3 +445,24 @@ def test_pole_transform_reads_a2_and_a1_params():
     assert D.pole_transform({"pole_camera": [1.0, 2.0, 8.0, 30.0, -15.0]}) == (1.0, 2.0, 8.0, -15.0, 30.0)
     assert D.pole_transform({"pole_camera": [1.0, 2.0, 6.0], "pole_camera_spec": {"pitch_deg": 20.0, "yaw_deg": 90.0}}) == (1.0, 2.0, 6.0, -20.0, 90.0)
     assert D.pole_transform({}) is None
+
+
+def test_actors_3d_lists_vehicles_and_walkers_with_their_boxes_and_the_walkers_bones():
+    import types
+    ns = types.SimpleNamespace
+    xyz = lambda x, y, z: ns(x=x, y=y, z=z)
+
+    def actor(i, type_id, loc, extent, bones=None):
+        a = ns(id=i, type_id=type_id, get_transform=lambda: ns(location=xyz(*loc), rotation=ns(pitch=0.0, yaw=90.0, roll=0.0)), bounding_box=ns(extent=xyz(*extent), location=xyz(0.0, 0.0, 1.0)))
+        if bones is not None:
+            a.get_bones = lambda: ns(bone_transforms=[ns(name=n, world=ns(location=xyz(*p))) for n, p in bones.items()])
+        return a
+
+    class Actors(list):
+        def filter(self, pattern):
+            return [a for a in self if a.type_id.startswith(pattern.rstrip("*"))]
+
+    world = ns(get_actors=lambda: Actors([actor(1, "vehicle.mitsubishi.fusorosa", (1.0, 2.0, 0.0), (5.0, 1.2, 1.6)), actor(2, "walker.pedestrian.0040", (3.0, 4.0, 0.0), (0.2, 0.2, 0.9), {"crl_hand__R": (3.0, 4.0, 1.5)}), actor(3, "static.prop.box", (0.0, 0.0, 0.0), (1.0, 1.0, 1.0))]))
+    out = D.actors_3d(world)
+    assert [o["id"] for o in out] == [1, 2] and out[0]["extent"] == [5.0, 1.2, 1.6] and out[0]["bbox_loc"] == [0.0, 0.0, 1.0] and out[0]["rot"] == [0.0, 90.0, 0.0]
+    assert out[1]["bones"] == {"crl_hand__R": [3.0, 4.0, 1.5]} and "bones" not in out[0]

@@ -437,6 +437,20 @@ def flat_fields(keys):
     return out
 
 
+def actors_3d(world, with_bones=True):
+    """``[{id, type, loc, rot, extent, bbox_loc[, bones]}]`` of every vehicle and walker now: world position ``loc`` and rotation ``rot`` (pitch, yaw, roll degrees) of the actor, the half sizes ``extent`` and
+    the offset ``bbox_loc`` of its bounding box centre from the actor origin (in the actor's frame); a walker also lists its ``bones`` as ``{name: [x, y, z]}`` world positions."""
+    out = []
+    for a in list(world.get_actors().filter("vehicle.*")) + list(world.get_actors().filter("walker.*")):
+        t, box = a.get_transform(), a.bounding_box
+        rec = {"id": a.id, "type": a.type_id, "loc": [t.location.x, t.location.y, t.location.z], "rot": [t.rotation.pitch, t.rotation.yaw, t.rotation.roll],
+               "extent": [box.extent.x, box.extent.y, box.extent.z] if box is not None else None, "bbox_loc": [box.location.x, box.location.y, box.location.z] if box is not None else None}
+        if with_bones and a.type_id.startswith("walker.") and hasattr(a, "get_bones"):
+            rec["bones"] = {b.name: [b.world.location.x, b.world.location.y, b.world.location.z] for b in a.get_bones().bone_transforms}
+        out.append(rec)
+    return out
+
+
 def pole_transform(params):
     """The world pose of a pilot's pole camera from its params (A2: ``pole_camera`` = x, y, z, yaw, pitch; A1: x, y, z plus the spec's yaw and pitch), as ``(x, y, z, pitch, yaw)``;
     None for a pilot without one. A just spawned sensor reports a zero transform until the next tick, so the seg camera is placed from this."""
@@ -517,7 +531,7 @@ def provenance(options, sheet=None):
     return {"code_commit": commit, "params_sha256": hashlib.sha256(json.dumps(options, sort_keys=True, default=str).encode()).hexdigest(), "sheet": sheet}
 
 
-def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False, sheet=None, policy="constant", after_override=None):
+def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False, sheet=None, policy="constant", after_override=None, gt3d=False):
     """One run, no model in the loop; returns the run entry (dict) and the frame entries; writes the PNGs. ``onset_borrowed``: seconds since the run
     start of the paired hazard's onset, used when this variant has none of its own. ``bev``: also save one top-down spectator frame at the onset
     (``<level>_<variant>_s<seed>_bev.png``, over the midpoint of the ego and the first key actor)."""
@@ -600,6 +614,8 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"]),
                           "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV),
                           "gt": {k: row[k] for k in getattr(module, "FRAME_GT", ()) if k in row}}
+                if gt3d:
+                    record.setdefault("extra_fields", {})["gt3d"] = actors_3d(ctx.world)
                 if pilot in EARLY:
                     record["both"] = {"white": row.get("region_white"), "grey_left": row.get("region_g2")}
                     lo, hi = EARLY[pilot]
@@ -607,7 +623,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                     if 0 <= i <= round((hi - lo) / EVERY_S) and abs(record["t_rel"] - (lo + i * EVERY_S)) < early.get(i, (9.0,))[0]:
                         early[i] = (abs(record["t_rel"] - (lo + i * EVERY_S)), row["t_sim"], record, rgb)
                 first = next((k for k in record["keys"].values() if k["box"]), None)
-                record["extra_fields"] = {"target_bg_dE": target_bg_dE(rgb, first["box"] if first else None)}
+                record.setdefault("extra_fields", {})["target_bg_dE"] = target_bg_dE(rgb, first["box"] if first else None)
                 if "target_occluded" in row:
                     record["extra_fields"].update(target_occluded=row["target_occluded"], occluder=row["occluder"] or None, occlusion_method="line-of-sight ray test, camera to target centre against every other actor's footprint (not pixel visibility)")
                 buffer.append((row["t_sim"], record, rgb))
@@ -871,7 +887,7 @@ def child_main(spec):
     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(), spawn_points=world.get_map().get_spawn_points(),
               rng=np.random.default_rng(spec["seed"]), out_dir=spec["out"])
     apply_options(module, ctx, spec["options"])
-    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")), sheet=spec.get("sheet"), policy=spec.get("policy", "constant"), after_override=spec.get("after_s"))
+    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")), sheet=spec.get("sheet"), policy=spec.get("policy", "constant"), after_override=spec.get("after_s"), gt3d=bool(spec.get("gt3d")))
     merge_manifest(os.path.join(spec["out"], "manifest.json"), spec["pilot"], entry, entries)
     write_bank(os.path.dirname(spec["out"]))
     print("{} {} {} s{}: {} ({} frames, onset {})".format(spec["pilot"], spec["level"], spec["variant"], spec["seed"], entry["status"], len(entries), entry["onset_t_rel"]), flush=True)
@@ -897,6 +913,7 @@ def main(argv=None):
     ap.add_argument("--det", action="store_true", help="add DET boxes to the dumped banks (needs --weights; no CARLA)")
     ap.add_argument("--weights", help="YOLO26m .pt for --det")
     ap.add_argument("--bev", action="store_true", help="also save a top-down spectator frame at the onset of each run")
+    ap.add_argument("--gt3d", action="store_true", help="also store every vehicle's and walker's world pose and oriented 3D box (and the key walkers' bones) per frame, as gt3d")
     ap.add_argument("--sheet", default=None, help="the signed-off sheet these runs reproduce (e.g. b3_v5_L0), recorded in each run's provenance")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--child", help=argparse.SUPPRESS)
@@ -940,7 +957,7 @@ def main(argv=None):
                         if (level, variant, seed) in done:
                             continue
                         spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
-                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": None if variant in HAZARD[pilot] else borrow, "bev": a.bev, "sheet": a.sheet, "policy": a.policy, "after_s": a.after_s}
+                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": None if variant in HAZARD[pilot] else borrow, "bev": a.bev, "sheet": a.sheet, "policy": a.policy, "after_s": a.after_s, "gt3d": a.gt3d}
                         os.makedirs(out_dir, exist_ok=True)
                         for attempt in range(a.retries + 1):           # a run that hangs or ends without frames or onset is killed and tried again
                             proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
