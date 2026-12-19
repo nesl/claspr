@@ -691,6 +691,7 @@ def main(argv=None):
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=2600)
     ap.add_argument("--max-wall", type=float, default=240.0)
+    ap.add_argument("--retries", type=int, default=2, help="extra attempts for a run that hangs, fails or ends without an onset or frames")
     ap.add_argument("--hard-grace", type=float, default=30.0)
     ap.add_argument("--det", action="store_true", help="add DET boxes to the dumped banks (needs --weights; no CARLA)")
     ap.add_argument("--weights", help="YOLO26m .pt for --det")
@@ -739,19 +740,25 @@ def main(argv=None):
                         spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
                                 "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow, "bev": a.bev, "sheet": a.sheet, "policy": a.policy, "after_s": a.after_s}
                         os.makedirs(out_dir, exist_ok=True)
-                        proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
-                        try:
-                            code = proc.wait(timeout=a.max_wall + a.hard_grace)
-                        except subprocess.TimeoutExpired:
-                            R.kill_group(proc)
-                            code = "killed by the wall-clock limit"
+                        for attempt in range(a.retries + 1):           # a run that hangs or ends without frames or onset is killed and tried again
+                            proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
+                            try:
+                                code = proc.wait(timeout=a.max_wall + a.hard_grace)
+                            except subprocess.TimeoutExpired:
+                                R.kill_group(proc)
+                                code = "killed by the wall-clock limit"
+                            run = None
+                            if code == 0:
+                                data = json.load(open(os.path.join(out_dir, "manifest.json")))
+                                run = next((r for r in data["runs"] if (r["level"], r["variant"], r["seed"]) == (level, variant, seed)), None)
+                                if run and run["status"] == "ok":
+                                    break
+                            print("{} {} {} s{}: attempt {} gave {}".format(pilot, level, variant, seed, attempt + 1, code if code != 0 else (run or {}).get("status")), flush=True)
                         if code != 0:
                             failed += 1
                             open(os.path.join(out_dir, "error_{}_{}_s{}.txt".format(level, variant, seed)), "w").write("exit: %s\n" % (code,))
                             print("{} {} {} s{}: FAILED ({})".format(pilot, level, variant, seed, code), flush=True)
                             continue
-                        data = json.load(open(os.path.join(out_dir, "manifest.json")))
-                        run = next((r for r in data["runs"] if (r["level"], r["variant"], r["seed"]) == (level, variant, seed)), None)
                         if run and run["onset_t_rel"] is not None and borrow is None:
                             borrow = run["onset_t_rel"]
     finally:

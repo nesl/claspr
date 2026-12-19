@@ -37,7 +37,7 @@ def test_swap_frozen_actor_lane(tmp_path):
     msgs = [m for _, m in S.run(fr, {"actor_in_ego_lane": "1"})]
     assert any("tick 13 repeated at +0/+0.5" in m for m in msgs)
     assert any("identical" in m for m in msgs)
-    assert any("BGR/RGB" in m for m in msgs)
+    assert any("sky region is orange" in m for m in msgs)
     assert any("10 px tall" in m for m in msgs)
     assert any("differs from ego lane" in m for m in msgs)
 
@@ -86,3 +86,16 @@ def test_a_magenta_patch_in_a_front_frame_fails_but_not_in_the_top_down_view(tmp
     Image.fromarray(a).save(p)
     assert any("magenta" in m for _, m in S.run([rec(p, 1, 0)]))
     assert not any("magenta" in m for _, m in S.run([rec(p, 1, 0, view="bev")]))
+
+
+def test_a_building_dominated_top_is_not_a_swap_but_an_orange_sky_is(tmp_path):
+    def front(top):
+        a = np.random.RandomState(0).randint(0, 40, (90, 200, 3)).astype(np.uint8)
+        a[:30] = top
+        p = str(tmp_path / ("%s.png" % abs(hash(top))))
+        Image.fromarray(a).save(p)
+        return p
+
+    ok = lambda p: not any("sky region" in m for _, m in S.run([rec(p, 1, 0)]))
+    assert ok(front((200, 180, 160))) and ok(front((235, 235, 240))) and ok(front((80, 120, 220)))      # beige facade, white sky, blue sky
+    assert not ok(front((220, 120, 80)))

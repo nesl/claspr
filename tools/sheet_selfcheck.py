@@ -28,7 +28,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from pilots.dump_bank import sky_check  # noqa: E402
+
 
 MAGENTA_MAX = 0.002   # share of pixels near (255, 0, 255) above which a front/pole frame has a missing texture (or a debug marker) in view
 MAGENTA_TOL = 60
@@ -40,6 +40,7 @@ def check_magenta(rgb):
     return "texture: %.2f%% of the pixels are magenta (missing texture or a debug marker in view)" % (100 * share) if share > MAGENTA_MAX else None
 
 
+ORANGE_MIN, ORANGE_SKY_MAX = 60, 0.2      # a pixel is orange when red exceeds blue by this; a frame fails above this fraction of its bright top pixels
 DIFF_MIN = 1.0   # mean abs pixel difference (0-255) below which two frames count as the same image
 
 
@@ -63,9 +64,18 @@ def check_colour(rec, rgb):
         if patch.size and patch[:, :, 1].mean() <= patch[:, :, 2].mean():
             return "colour order: grass patch not green-dominant (BGR/RGB swap?)"
         return None
-    if rec.get("view", "front") == "front" and sky_check(rgb) < -10:          # a white or overexposed sky is neutral; only a clearly warm sky is wrong
-        return "colour order: top rows red-dominant (BGR/RGB swap?)"
+    if rec.get("view", "front") == "front" and orange_sky_fraction(rgb) > ORANGE_SKY_MAX:
+        return "colour order: the sky region is orange (BGR/RGB swap?)"
     return check_magenta(rgb)
+
+
+def orange_sky_fraction(rgb):
+    """Fraction of the bright pixels in the top third that are strongly orange (red far above blue): a swapped blue sky is, while a white sky, beige
+    facades and brick are not; yellow label text is left out. A frame with no bright pixels there (a wall fills the top) counts as 0."""
+    top = rgb[: max(1, rgb.shape[0] // 3)].astype(int)
+    r, g, b = top[:, :, 0], top[:, :, 1], top[:, :, 2]
+    bright = (r + g + b > 360) & ~((g > 200) & (b < 100))
+    return float((bright & (r - b > ORANGE_MIN)).sum()) / max(1, int(bright.sum()))
 
 
 def check_tint(rgb):

@@ -299,3 +299,31 @@ def test_a_group_key_carries_each_members_box_and_the_bank_row_lists_the_objects
     assert len(out["cones"]["members"]) == 3 and out["cones"]["members"][0]["distance_m"] == pytest.approx(10.0125, abs=0.01) and "members" not in out["leader"]
     objs = D.objects_of(out)
     assert [o["key"] for o in objs] == ["cones", "cones", "cones", "leader"] and all(o["box"] for o in objs)
+
+
+def test_a_hung_run_is_killed_and_retried(carla, monkeypatch, tmp_path, capsys):
+    import subprocess
+
+    from tools import colour_probe
+
+    world = types.SimpleNamespace(get_settings=lambda: None, apply_settings=lambda s: None)
+    monkeypatch.setattr(R, "connect", lambda host, port, target: (None, world))
+    monkeypatch.setattr(colour_probe, "probe", lambda client, world: None)
+    monkeypatch.setattr(R, "kill_group", lambda proc: None)
+    calls = []
+
+    class Child:
+        def __init__(self, cmd, **kw):
+            self.spec = json.loads(cmd[-1])
+            calls.append(len(calls) + 1)
+
+        def wait(self, timeout=None):
+            if len(calls) == 1:
+                raise subprocess.TimeoutExpired("child", timeout)         # the first attempt hangs
+            path = os.path.join(self.spec["out"], "manifest.json")
+            json.dump({"runs": [{"level": self.spec["level"], "variant": self.spec["variant"], "seed": self.spec["seed"], "status": "ok", "onset_t_rel": 1.0}]}, open(path, "w"))
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", Child)
+    assert D.main(["--pilot", "b1", "--level", "L1", "--seeds", "1", "--variant", "step_out", "--out", str(tmp_path), "--max-wall", "1", "--hard-grace", "1"]) == 0
+    assert len(calls) == 2 and "attempt 1 gave killed by the wall-clock limit" in capsys.readouterr().out
