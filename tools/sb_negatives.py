@@ -1,0 +1,316 @@
+"""SB frame sequences without the obstacle, on the ego path of the recorded positive runs.
+
+    python -m tools.sb_negatives render  --out DIR [--port 2670] [--seq NAME ...]
+    python -m tools.sb_negatives check   --out DIR --seq NAME [--port 2670]
+    python -m tools.sb_negatives sheets  --out DIR
+
+The SB runs are one closed-loop drive each (static obstacle, Town05, no traffic), so the only run-to-run state is
+the ego path. Each negative replays the recorded camera pose of every captured frame (gt_frames.csv) in synchronous
+mode with the obstacle never spawned and every other actor kept; nothing in the scene depends on a seed.
+neg/<seq>/gt_frames.csv carries the SB columns (obstacle blank) plus actors_json: per frame the box, lane id,
+in-ego-path flag and dist_cam_surface_m of every other actor. actors.csv (cap_idx, actor_id, x1..y2, dist_m, lane_id, in_ego_path) is the scorer's per-actor GT; pos_gt/<seq>/ holds
+the same file with the obstacle added plus obstacle_gt.csv (box height in px, ray-cast visibility). check renders one
+sequence with and without the obstacle and compares both with the saved frames.
+"""
+import argparse
+import csv
+import glob
+import json
+import os
+import queue
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from runners import geometry as geo
+from runners.paths import ROOT
+
+SEQ_GT = "/mnt/ssd/claspr/handoff/gt_for_orin2/seq_gt"
+FRAMES = "/mnt/ssd/claspr/results_media/main/frames"
+WARMUP_TICKS = 60
+TICKS_PER_FRAME = 2
+DT = 0.05
+SHEET_COLS = 6
+ACTORS_OUT = "cap_idx,actor_id,x1,y1,x2,y2,dist_m,lane_id,in_ego_path".split(",")
+GT_OUT = ("cap_idx,dist_cam_surface_m,gt_x1,gt_y1,gt_x2,gt_y2,box_h_px,box_h_raw_px,geom_visible,"
+          "ray_visible_frac,ray_visible,actors_json").split(",")
+
+
+def sequences():
+    return sorted(os.path.basename(os.path.dirname(f)) for f in glob.glob(os.path.join(SEQ_GT, "SB_*", "gt_frames.csv")))
+
+
+def read_poses(seq):
+    return list(csv.DictReader(open(os.path.join(SEQ_GT, seq, "gt_frames.csv"))))
+
+
+def pose_tf(row, prefix):
+    from carla import Location, Rotation, Transform
+    k = lambda n: float(row[prefix + n])                                       # noqa: E731
+    cam = prefix == "cam_"
+    return Transform(Location(x=k("x"), y=k("y"), z=k("z")),
+                     Rotation(pitch=k("pitch") if cam else 0.0, yaw=k("yaw"), roll=k("roll") if cam else 0.0))
+
+
+def cam_matrix(row):
+    return geo.tf_matrix(*[float(row["cam_" + n]) for n in ("x", "y", "z")], pitch=float(row["cam_pitch"]),
+                         yaw=float(row["cam_yaw"]), roll=float(row["cam_roll"]))
+
+
+def obstacle_item(row):
+    m = geo.tf_matrix(float(row["obs_x"]), float(row["obs_y"]), float(row["obs_z"]), yaw=float(row["obs_yaw"]))
+    return {"id": "obstacle", "type": "obstacle", "matrix": m, "bb_loc": [float(row["obs_bb_c" + a]) for a in "xyz"],
+            "bb_ext": [float(row["obs_ext_" + a]) for a in "xyz"]}
+
+
+def sample_points(corners):
+    """The 8 corners, the centre and the 6 face centres of a box."""
+    faces = [corners[list(f)].mean(axis=0) for f in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 4, 5),
+                                                    (2, 3, 6, 7), (0, 3, 4, 7), (1, 2, 5, 6))]
+    return np.vstack([corners, corners.mean(axis=0), faces])
+
+
+def ray_visible_frac(world, cam_xyz, points, margin=0.5):
+    """Share of the points whose line from the camera hits no static geometry before the point."""
+    import carla
+    cam = carla.Location(*[float(c) for c in cam_xyz])
+    ok = 0
+    for p in points:
+        hits = world.cast_ray(cam, carla.Location(*[float(c) for c in p]))
+        d = float(np.linalg.norm(p - np.asarray(cam_xyz)))
+        ok += all(h.location.distance(cam) > d - margin for h in hits)
+    return ok / len(points)
+
+
+def lane_info(world, ego_row, item):
+    """(road_id, lane_id, in_ego_path): same lane as the ego and ahead of it."""
+    import carla
+    m = world.get_map()
+    wp = m.get_waypoint(carla.Location(*[float(c) for c in item["matrix"][:3, 3]]))
+    ew = m.get_waypoint(carla.Location(float(ego_row["ego_x"]), float(ego_row["ego_y"]), float(ego_row["ego_z"])))
+    fwd = geo.rot_matrix(0.0, float(ego_row["ego_yaw"]), 0.0)[:, 0]
+    ahead = float(np.dot(item["matrix"][:3, 3] - [float(ego_row["ego_" + a]) for a in "xyz"], fwd)) > 0
+    return wp.road_id, wp.lane_id, int(ahead and wp.road_id == ew.road_id and wp.lane_id == ew.lane_id)
+
+
+def actor_records(world, row, items, cam_cfg):
+    """Per actor: projected box, lane id, in-ego-path flag and distance from the camera to the box surface."""
+    cam_m = cam_matrix(row)
+    out = []
+    for it in items:
+        corners = geo.bbox_corners_world(it["matrix"], it["bb_loc"], it["bb_ext"])
+        pj = geo.project_box(corners, cam_m, cam_cfg["width"], cam_cfg["height"], cam_cfg["fov"])
+        d, _ = geo.point_to_box_distance(cam_m[:3, 3], it["matrix"], it["bb_loc"], it["bb_ext"])
+        road, lane, in_path = lane_info(world, row, it)
+        out.append({"id": it["id"], "type": it["type"], "road_id": road, "lane_id": lane, "in_ego_path": in_path,
+                    "visible": int(pj["visible"]), "x1": pj["x1"], "y1": pj["y1"], "x2": pj["x2"], "y2": pj["y2"],
+                    "dist_cam_surface_m": d,
+                    "ray_visible_frac": ray_visible_frac(world, cam_m[:3, 3], sample_points(corners))})
+    return out
+
+
+def gt_row(row, cam_cfg, obstacle_rec):
+    it = obstacle_item(row)
+    pj = geo.project_box(geo.bbox_corners_world(it["matrix"], it["bb_loc"], it["bb_ext"]), cam_matrix(row),
+                         cam_cfg["width"], cam_cfg["height"], cam_cfg["fov"])
+    frac = obstacle_rec["ray_visible_frac"]
+    return {"cap_idx": row["cap_idx"], "dist_cam_surface_m": row["dist_cam_surface_m"],
+            "gt_x1": pj["x1"], "gt_y1": pj["y1"], "gt_x2": pj["x2"], "gt_y2": pj["y2"],
+            "box_h_px": (pj["y2"] - pj["y1"]) if pj["visible"] else 0.0,
+            "box_h_raw_px": (pj["y2_raw"] - pj["y1_raw"]) if pj["in_front"] else 0.0,
+            "geom_visible": int(pj["visible"]), "ray_visible_frac": frac, "ray_visible": int(frac > 0.5)}
+
+
+def actor_csv_rows(cap_idx, records):
+    return [{"cap_idx": cap_idx, "actor_id": r["id"], "x1": r["x1"], "y1": r["y1"], "x2": r["x2"], "y2": r["y2"],
+             "dist_m": r["dist_cam_surface_m"], "lane_id": r["lane_id"], "in_ego_path": r["in_ego_path"]} for r in records]
+
+
+def negative_row(row, columns, actors):
+    r = {c: row[c] for c in columns}
+    r.update({c: "" for c in columns if c.startswith(("gt_x", "gt_y", "obs_"))})
+    r.update(gt_in_front=0, gt_visible=0, gt_area_px=0.0, gt_area_raw_px=0.0, gt_truncated_frac="",
+             dist_cam_surface_m="", dist_cam_centre_m="", bumper_gap_m="", sent_frame_id=-1,
+             actors_json=json.dumps(actors))
+    return r
+
+
+class Scene:
+    """CARLA in synchronous mode with the SB map and weather; the ego is a physics-free actor moved to each pose."""
+
+    def __init__(self, port, with_obstacle):
+        import carla
+        import yaml
+        self.carla = carla
+        self.scn = yaml.safe_load(open(os.path.join(ROOT, "configs/scenarios/SB.yaml")))
+        client = carla.Client("127.0.0.1", port)
+        client.set_timeout(120.0)
+        self.world = world = client.load_world(self.scn["carla"]["map"])
+        s = world.get_settings()
+        s.synchronous_mode, s.fixed_delta_seconds = True, DT
+        world.apply_settings(s)
+        w = self.scn["carla"]["weather"]
+        world.set_weather(carla.WeatherParameters(
+            cloudiness=w["cloudiness"], precipitation=w["precipitation"], wind_intensity=w["wind"],
+            sun_altitude_angle=w["sun_altitude"], sun_azimuth_angle=w["sun_azimuth"]))
+        lib = world.get_blueprint_library()
+        self.others = [a for a in world.get_actors() if "vehicle" in a.type_id or "walker" in a.type_id]
+        self.ego = world.spawn_actor(lib.find("vehicle.audi.tt"), carla.Transform(carla.Location(0, 0, 50)))
+        self.ego.set_simulate_physics(False)
+        self.obstacle = None
+        if with_obstacle:
+            o = self.scn["obstacle"]
+            bp = lib.filter(o["car"])[0]
+            bp.set_attribute("color", "255,0,0")
+            sp = o["spawn"]
+            self.obstacle = world.spawn_actor(bp, carla.Transform(
+                carla.Location(x=sp["x"], y=sp["y"], z=sp["z"]), carla.Rotation(yaw=sp["yaw"])))
+            self.obstacle.set_simulate_physics(False)
+        cam = self.scn["camera"]
+        bp = lib.find("sensor.camera.rgb")
+        for k, v in (("image_size_x", cam["width"]), ("image_size_y", cam["height"]), ("fov", cam["fov"])):
+            bp.set_attribute(k, str(v))
+        self.camera = world.spawn_actor(bp, carla.Transform(carla.Location(0, 0, 50)))
+        self.images = queue.Queue()
+        self.camera.listen(self.images.put)
+
+    def other_items(self):
+        return [{"id": a.id, "type": a.type_id, "matrix": np.array(a.get_transform().get_matrix()),
+                 "bb_loc": [a.bounding_box.location.x, a.bounding_box.location.y, a.bounding_box.location.z],
+                 "bb_ext": [a.bounding_box.extent.x, a.bounding_box.extent.y, a.bounding_box.extent.z]}
+                for a in self.others]
+
+    def tick(self):
+        frame = self.world.tick()
+        while True:
+            img = self.images.get(timeout=60)
+            if img.frame == frame:
+                return img
+
+    def place(self, row):
+        self.ego.set_transform(pose_tf(row, "ego_"))
+        self.camera.set_transform(pose_tf(row, "cam_"))
+
+    def warmup(self, row):
+        self.place(row)
+        for _ in range(WARMUP_TICKS):
+            self.tick()
+
+    def render(self, row):
+        """BGR array of the frame at the recorded camera pose."""
+        for _ in range(TICKS_PER_FRAME):
+            self.place(row)
+            img = self.tick()
+        want, got = pose_tf(row, "cam_").location, img.transform.location
+        if abs(got.x - want.x) + abs(got.y - want.y) > 0.02:
+            raise RuntimeError("camera not at the recorded pose in frame %s" % row["cap_idx"])
+        return np.frombuffer(img.raw_data, dtype=np.uint8).reshape((img.height, img.width, 4))[:, :, :3].copy()
+
+    def close(self):
+        self.camera.stop()
+        for a in (self.camera, self.ego, self.obstacle):
+            if a is not None:
+                a.destroy()
+        s = self.world.get_settings()
+        s.synchronous_mode, s.fixed_delta_seconds = False, None
+        self.world.apply_settings(s)
+
+
+def write_csv(path, fields, rows):
+    with open(path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def render(a):
+    import cv2
+    seqs = a.seq or sequences()
+    scene = Scene(a.port, with_obstacle=False)
+    cam = scene.scn["camera"]
+    json.dump({"width": cam["width"], "height": cam["height"], "fov_deg": cam["fov"], "camera_mount": cam["pose"],
+               "obstacle_type": None, "vlm_input": "the saved frame, %dx%d" % (cam["width"], cam["height"]),
+               "image_format": "lossless PNG, BGR on disk (cv2.imread gives the array the SB runs saved)"},
+              open(os.path.join(a.out, "frames_meta.json"), "w"), indent=1)
+    try:
+        for n, seq in enumerate(seqs, 1):
+            poses = read_poses(seq)
+            d = os.path.join(a.out, "neg", seq)
+            os.makedirs(d, exist_ok=True)
+            scene.warmup(poses[0])
+            neg_rows, pos_rows, neg_actors, pos_actors = [], [], [], []
+            others = scene.other_items()
+            for r in poses:
+                cv2.imwrite(os.path.join(d, "cap_%05d.png" % int(r["cap_idx"])), scene.render(r), [cv2.IMWRITE_PNG_COMPRESSION, 1])
+                rec = actor_records(scene.world, r, [obstacle_item(r)] + others, cam)
+                neg_rows.append(negative_row(r, list(poses[0]), rec[1:]))
+                pos_rows.append({**gt_row(r, cam, rec[0]), "actors_json": json.dumps(rec)})
+                neg_actors += actor_csv_rows(r["cap_idx"], rec[1:])
+                pos_actors += actor_csv_rows(r["cap_idx"], rec)
+            write_csv(os.path.join(d, "gt_frames.csv"), list(poses[0]) + ["actors_json"], neg_rows)
+            os.makedirs(os.path.join(a.out, "pos_gt", seq), exist_ok=True)
+            write_csv(os.path.join(d, "actors.csv"), ACTORS_OUT, neg_actors)
+            write_csv(os.path.join(a.out, "pos_gt", seq, "obstacle_gt.csv"), GT_OUT, pos_rows)
+            write_csv(os.path.join(a.out, "pos_gt", seq, "actors.csv"), ACTORS_OUT, pos_actors)
+            print("[%d/%d] %s %d frames" % (n, len(seqs), seq, len(poses)), flush=True)
+    finally:
+        scene.close()
+
+
+def check(a):
+    poses = read_poses(a.seq)
+    out = {}
+    for name, with_obs in (("pos", True), ("neg", False)):
+        sc = Scene(a.port, with_obstacle=with_obs)
+        try:
+            sc.warmup(poses[0])
+            out[name] = [sc.render(r) for r in poses]
+            cam = sc.scn["camera"]
+        finally:
+            sc.close()
+    orig = [np.array(Image.open(os.path.join(FRAMES, a.seq, "cap_%05d.png" % int(r["cap_idx"]))).convert("RGB"))[:, :, ::-1]
+            for r in poses]
+    lines = ["# SB negative check: %s (%d frames)" % (a.seq, len(poses)), "",
+             "| frame | pos vs saved: mean abs | pos vs saved: share > 8 | neg vs pos away from box: mean abs | box h px |",
+             "|---|---|---|---|---|"]
+    for i in range(0, len(poses), max(1, len(poses) // 12)):
+        p, n, o = (x[i].astype(int) for x in (out["pos"], out["neg"], orig))
+        r = poses[i]
+        pj = geo.project_box(geo.bbox_corners_world(*[obstacle_item(r)[k] for k in ("matrix", "bb_loc", "bb_ext")]),
+                             cam_matrix(r), cam["width"], cam["height"], cam["fov"])
+        away = np.ones(p.shape[:2], bool)
+        if pj["visible"]:
+            away[max(0, int(pj["y1"]) - 20):int(pj["y2"]) + 20, max(0, int(pj["x1"]) - 20):int(pj["x2"]) + 20] = False
+        d_so = np.abs(p - o).max(axis=2)
+        lines.append("| %s | %.2f | %.4f | %.2f | %.1f |" % (r["cap_idx"], d_so.mean(), (d_so > 8).mean(),
+                                                           np.abs(n - p).max(axis=2)[away].mean(),
+                                                           (pj["y2"] - pj["y1"]) if pj["visible"] else 0.0))
+    os.makedirs(a.out, exist_ok=True)
+    open(os.path.join(a.out, "determinism.md"), "w").write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+def sheets(a):
+    names = sorted(os.listdir(os.path.join(a.out, "neg")))
+    w, h = 320, 240
+    for k in range(0, len(names), 12):
+        part = names[k:k + 12]
+        sheet = Image.new("RGB", (w * SHEET_COLS, h * -(-len(part) // SHEET_COLS)))
+        for j, seq in enumerate(part):
+            frames = sorted(glob.glob(os.path.join(a.out, "neg", seq, "cap_*.png")))
+            im = Image.open(frames[len(frames) // 2]).convert("RGB").resize((w, h))
+            ImageDraw.Draw(im).text((4, 4), "%s #%d" % (seq.replace("SB_", ""), len(frames) // 2), fill=(255, 255, 0))
+            sheet.paste(im, ((j % SHEET_COLS) * w, (j // SHEET_COLS) * h))
+        sheet.save(os.path.join(a.out, "contact_neg_%d.jpg" % (k // 12 + 1)), quality=85)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=("render", "check", "sheets"))
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--port", type=int, default=2670)
+    ap.add_argument("--seq", nargs="*")
+    a = ap.parse_args()
+    if a.cmd == "check":
+        a.seq = a.seq[0]
+    {"render": render, "check": check, "sheets": sheets}[a.cmd](a)
