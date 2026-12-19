@@ -39,10 +39,10 @@ analysis and all result post-processing stay on flash. Everything below lives in
 On the H100:
 
 ```bash
-git clone https://github.com/nesl/claspr && bash claspr/deploy/h100/setup.sh
+git clone <repo url> claspr && bash claspr/deploy/h100/setup.sh
 ```
 
-If the repo is private: either `ssh -A user@h100` and clone `git@github.com:nesl/claspr.git`, or
+If the repo is private: either `ssh -A user@h100` and clone the repo over ssh, or
 `export GITHUB_TOKEN=...` (read access) before running; the script uses it only as an http header for
 `git fetch`, never writes it to disk. If the H100 cannot reach GitHub at all, on flash:
 

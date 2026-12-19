@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pilot results tables and the spec's pass verdict, from the run directories (CPU only, stdlib only).
 
-    python tools/pilot_table.py [--root /mnt/ssd/claspr/pilots] [--out results/summaries/pilots] [--seeds 5]
+    python tools/pilot_table.py [--root $CLASPR_DATA/pilots] [--out results/summaries/pilots] [--seeds 5]
 
 Reads ``<root>/<pilot>/<arm>/<variant>/<run>/`` (a run dir has outcome.json, and decisions.csv for the AoI). A run dir, or any
 directory above it, whose name contains INVALID_, _aborted or CONTENDED, or that holds a file named so, is not counted: it is
@@ -22,6 +22,9 @@ import os
 import re
 import statistics
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from runners.paths import DATA  # noqa: E402
 
 SKIP_TOKENS = ("INVALID_", "_aborted", "CONTENDED")
 HAZARD = {"a1": ("ambulance", "walker", "conflict"), "a2": ("step_out",), "b1": ("step_out",), "b2": ("stop",), "b3": ("prop_child",),
@@ -254,7 +257,7 @@ def markdown(cells, verdict, skipped, unfinished, seeds):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--root", default="/mnt/ssd/claspr/pilots")
+    ap.add_argument("--root", default=os.path.join(DATA, "pilots"))
     ap.add_argument("--out", default=None, help="prefix of the .md and .csv to write (default: print only)")
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--low-false", type=float, default=0.2)

@@ -27,6 +27,7 @@ for _k, _v in {"CLASPR_RESULTS": os.path.join(ROOT, "results"), "CLASPR_WT": ROO
     os.environ.setdefault(_k, _v)
 RESULTS, WT, MODELS, HF, SSD = (os.environ[k] for k in ("CLASPR_RESULTS", "CLASPR_WT", "CLASPR_MODELS", "HF_HOME", "CLASPR_SSD"))
 ORIN_USER = os.environ["ORIN_USER"]
+DATA = os.environ.get("CLASPR_DATA") or "/mnt/ssd/claspr"      # the data disk: pilot runs, banks, media (jobs get it as CLASPR_SSD)
 ORIN_SSH = os.environ.get("ORIN_SSH") or ORIN_USER + "@" + os.environ["ORIN_HOST"]
 ORIN_HOST = ORIN_SSH.split("@")[-1]
 LOG = os.path.join(ROOT, "docs/internal/overnight_log.md")

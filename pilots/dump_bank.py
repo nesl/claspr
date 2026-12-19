@@ -1,6 +1,6 @@
 """The frame bank for offline FM evaluation (docs: prompts/fm_offline_plan.md, step 1).
 
-    python -m pilots.dump_bank --pilot b2,c2,b3 [--level L0,L1,L2] [--opt k=v] [--seeds 1-3] [--variant all] [--out /mnt/ssd/claspr/pilots/bank] [--host H --port P]
+    python -m pilots.dump_bank --pilot b2,c2,b3 [--level L0,L1,L2] [--opt k=v] [--seeds 1-3] [--variant all] [--out $CLASPR_DATA/pilots/bank] [--host H --port P]
     python -m pilots.dump_bank --det --weights yolo26m.pt --pilot b2         # no CARLA: add the DET box to a dumped bank
 
 Difficulty ladder (``--level``, L0 first for every pilot; see LEVELS): L0 exaggerated and close (8-12 m), L1 the design, L2 the design from 35 m or
@@ -81,11 +81,12 @@ from pilots.bank_rows import (  # noqa: F401
     write_bank,
     write_lanes_px)
 from pilots import run as R
+from runners.paths import DATA
 from runners import fm_loop as fl
 from scenarios._common import FRONT_CAMERA_X_M, FRONT_CAMERA_Z_M
 from scenarios.ctx import Ctx
 
-BANK_ROOT = os.environ.get("PILOT_BANK", "/mnt/ssd/claspr/pilots/bank")
+BANK_ROOT = os.environ.get("PILOT_BANK") or os.path.join(DATA, "pilots", "bank")
 AFTER_S_LEVEL = {("b3", "L2"): 3.5, ("c1", "L1"): 6.0}      # a longer window where the child only shows late (hidden at +2 s from 45 m); C1: the cutter merges at +3 s and leaves again by +6 s
 EARLY = {"c1": (0.5, 10.0)}      # C1: the scene before the cut-in is the same whatever the instruction, so these frames (0.5-10 s into the run, the lane-change decision window) are dumped once, carrying both instructions' truth
 REGION_TEXT = {"LEFT": "left lane", "AHEAD_1": "our lane directly ahead", "AHEAD_2": "our lane further ahead behind another vehicle", "RIGHT": "right lane", "NONE": "not in view"}

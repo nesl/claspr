@@ -1,7 +1,7 @@
 """Offline evaluator for the FM arms on a labelled frame bank (prompts/fm_offline_plan.md, step 2).
 
-    python -m pilots.fm_offline --check-bank --bank /mnt/ssd/claspr/bank      # first, always
-    python -m pilots.fm_offline --bank /mnt/ssd/claspr/bank --out /mnt/ssd/claspr/offline/run1 \\
+    python -m pilots.fm_offline --check-bank --bank $CLASPR_DATA/bank      # first, always
+    python -m pilots.fm_offline --bank $CLASPR_DATA/bank --out $CLASPR_DATA/offline/run1 \\
         --model qwen35_9b=/models/Qwen3.5-9B --pilots b2,c2 --framings F1,F2,F3 --modes P1,P2
 
 One CELL is (pilot, head, model, framing, prompt mode). Per cell: balanced accuracy (hazard vs control frames), mean logprob margin of the correct

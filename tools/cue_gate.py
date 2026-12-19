@@ -1,6 +1,6 @@
 """Cue gate: an automatic pre-check on the frame bank before a person looks at the contact sheets.
 
-    python tools/cue_gate.py --bank /mnt/ssd/claspr/pilots/bank/bank.jsonl [--root DIR] [--min-height b2=30 --min-contrast 0.08] [--out table.md]
+    python tools/cue_gate.py --bank $CLASPR_DATA/pilots/bank/bank.jsonl [--root DIR] [--min-height b2=30 --min-contrast 0.08] [--out table.md]
 
 Reads the bank rows (JSON lines; or a pilots/dump_bank.py ``manifest.json``) and, for every HAZARD frame, takes the hazard cue's GT pixel box,
 measures its pixel height and its contrast against the background (the mean luminance difference between the box and a ring around it, 0-1, and

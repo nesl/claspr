@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-command setup of the CLASPR cloud tier on an H100 host.
-#   git clone https://github.com/nesl/claspr && bash claspr/deploy/h100/setup.sh
+#   git clone <repo url> claspr && bash claspr/deploy/h100/setup.sh
 # Idempotent: every stage checks its result first and skips when it is already done.
 #
 #   --check             dry run: verify prerequisites, print what each stage would do, change nothing
@@ -111,7 +111,7 @@ gitx() {
   else git "$@"; fi
 }
 stage_repo() {
-  say "[repo] $CLASPR_ROOT (origin $CLASPR_REPO_URL, branch main)"
+  say "[repo] $CLASPR_ROOT (origin ${CLASPR_REPO_URL:-as cloned}, branch main)"
   if [ -e "$CLASPR_ROOT/.git" ]; then
     if [ -n "$(git -C "$CLASPR_ROOT" status --porcelain --untracked-files=no)" ]; then
       warn "working tree has local changes: not touching it"; return

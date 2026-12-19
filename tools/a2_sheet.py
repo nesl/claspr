@@ -1,6 +1,6 @@
 """A2 review sheet: pole view, ego view and a top-down shot at the same ticks, hazard and control (docs/prompts/render_acceptance.md).
 
-    python -m tools.a2_sheet --seed 1 --port 2610 --out /mnt/ssd/claspr/pilots/qa2/A2/sheet --jpg review/a2_v1.jpg [--opt k=v]
+    python -m tools.a2_sheet --seed 1 --port 2610 --out $CLASPR_DATA/pilots/qa2/A2/sheet --jpg review/a2_v1.jpg [--opt k=v]
 
 Columns: onset -1, 0, +0.5, +1, +2 s (the control borrows the onset time of the hazard run of the same seed). Rows: pole, ego (front camera); a last
 row holds the top-down view at the onset. Each frame is labelled with its tick, the distance ego to walker (centre to centre), the ego lane id, the

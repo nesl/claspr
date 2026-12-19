@@ -25,10 +25,10 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from runners import geometry as geo
-from runners.paths import ROOT
+from runners.paths import DATA, ROOT
 
-SEQ_GT = "/mnt/ssd/claspr/handoff/gt_for_orin2/seq_gt"
-FRAMES = "/mnt/ssd/claspr/results_media/main/frames"
+SEQ_GT = os.path.join(DATA, "handoff/gt_for_orin2/seq_gt")
+FRAMES = os.path.join(DATA, "results_media/main/frames")
 WARMUP_TICKS = 60
 TICKS_PER_FRAME = 2
 DT = 0.05

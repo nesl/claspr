@@ -38,9 +38,10 @@ import time
 
 import numpy as np
 
+from runners.paths import DATA
 from scenarios.ctx import Ctx
 
-OUT_ROOT = os.environ.get("PILOT_OUT", "/mnt/ssd/claspr/pilots")
+OUT_ROOT = os.environ.get("PILOT_OUT") or os.path.join(DATA, "pilots")
 DEFAULT_MAX_WALL_S = 300.0
 PILOT_MAX_WALL_S = {"c2": 900.0}   # C2's zone takes longer to drive through than the other pilots' runs (the oracle hit 540 s on a shared GPU)
 HARD_GRACE_S = 20.0           # beyond --max-wall: the run's own check gets this long to end it before the parent kills the group

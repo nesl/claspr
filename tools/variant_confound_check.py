@@ -1,6 +1,6 @@
 """Variant confound check: do the paired variants of a pilot differ ONLY in the declared cue?
 
-    python tools/variant_confound_check.py --bank-root /mnt/ssd/claspr/pilots/bank [--pilots b2,b1] [--out table.md]
+    python tools/variant_confound_check.py --bank-root $CLASPR_DATA/pilots/bank [--pilots b2,b1] [--out table.md]
     python tools/variant_confound_check.py --manifest <bank>/b2/manifest.json
 
 QA found B2's STOP officer facing away from the ego while the wave / idle officers faced it: the variants differed in more than the cue, so a model
