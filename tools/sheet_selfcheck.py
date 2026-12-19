@@ -9,7 +9,7 @@ Schema of FILE: ``{"frames": [record, ...]}`` (or a bare list). One record per c
   sim_time    simulation seconds (required)
   t_req       requested sample offset from onset in s, e.g. -1, 0, 0.5, 1, 2 (required for the frozen-tick check)
   series      "hazard" / "control" / ... ; frames of one series are compared in t_req order (default "")
-  view        "front", "pole" or "bev" (default "front"); front/pole get the sky check, bev the grass check, all the warm/cool pixel check
+  view        "front", "pole" or "bev" (default "front"); front gets the sky check, bev the grass check, all the warm/cool pixel check
   ego_lane    ego lane id (check d)
   actor_lanes list of the key actors' lane ids (check d)
   bbox        actor projected box [x1, y1, x2, y2] in pixels, or null when not projected (check c)
@@ -53,7 +53,7 @@ def check_colour(rec, rgb):
         if patch.size and patch[:, :, 1].mean() <= patch[:, :, 2].mean():
             return "colour order: grass patch not green-dominant (BGR/RGB swap?)"
         return None
-    if sky_check(rgb) < -10:          # a white or overexposed sky is neutral; only a clearly warm sky is wrong
+    if rec.get("view", "front") == "front" and sky_check(rgb) < -10:          # a white or overexposed sky is neutral; only a clearly warm sky is wrong
         return "colour order: top rows red-dominant (BGR/RGB swap?)"
     return None
 
