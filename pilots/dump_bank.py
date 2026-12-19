@@ -166,11 +166,16 @@ def project_vertices(vertices, cam_xyz, cam_rot, width, height, fov=CAM_FOV):
     return [x1, y1, x2, y2] if x2 > x1 and y2 > y1 else None
 
 
-def instance_ids(raw, width, height):
+PEDESTRIAN_TAG = 12                 # CARLA's semantic tag of walkers: the R channel of an instance-segmentation image
+
+
+def instance_ids(raw, width, height, only_tag=None):
     """Instance ids of a CARLA instance-segmentation image (BGRA bytes): R is the semantic label, G the low and B the high byte of the id (0: none).
-    They are ids of the rendered instance, not actor ids: ``calibrate`` finds the id of an actor."""
+    They are ids of the rendered instance, not actor ids: ``calibrate`` finds the id of an actor. With ``only_tag`` the ids of the pixels of
+    that semantic tag only (the rest 0)."""
     px = np.frombuffer(raw, np.uint8).reshape(height, width, 4)
-    return px[:, :, 1].astype(np.int32) + 256 * px[:, :, 0].astype(np.int32)
+    ids = px[:, :, 1].astype(np.int32) + 256 * px[:, :, 0].astype(np.int32)
+    return ids if only_tag is None else np.where(px[:, :, 2] == only_tag, ids, 0)
 
 
 def visible_px(ids, box, instance):
@@ -540,9 +545,9 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 rgb = to_rgb(bgr)
                 checked = sky_check(rgb) if checked is None else checked
                 cam_t = getattr(image, "transform", None) or camera.get_transform()
-                ids = seg_ids(seg_frames, getattr(image, "frame", frame_id))
+                ids, ped_ids = seg_ids(seg_frames, getattr(image, "frame", frame_id)) or (None, None)
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(labeller(row["t_sim"])), "ego_speed": row["ego_speed"],
-                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV, RANGE_BY_PILOT.get(pilot, RANGE_M)), "ids": ids,
+                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV, RANGE_BY_PILOT.get(pilot, RANGE_M)), "ids": ids, "ped_ids": ped_ids,
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick, "lanes_px": lanes_px(built, row["t_sim"]),
                           "pose": frame_pose(built["ego"], cam_t, image.width, image.height, built["params"].get("pole_fov", CAM_FOV) if camera_name == "pole" else CAM_FOV),
                           "gt": {k: row[k] for k in getattr(module, "FRAME_GT", ()) if k in row}}
@@ -587,6 +592,9 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         os.makedirs(out_dir, exist_ok=True)
         instance = {name: calibrate([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]])
                     for name, actors in keys.items() if len(actors) == 1}
+        for name, actors in keys.items():            # a walker that is hidden or never mid-box (A2: behind the bus) is found among the pedestrian pixels
+            if instance.get(name) is None and len(actors) == 1 and actors[0].type_id.startswith("walker."):
+                instance[name] = calibrate([(r["ped_ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r.get("ped_ids") is not None and r["keys"][name]["box"]])
         fill = {name: reference_fill([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]], instance[name])
                 for name in instance if instance[name] is not None}
         entry["visibility_fill"], entry["seg_instance"] = fill, {n: i for n, i in instance.items() if i is not None}      # so a later change of the rule needs no re-render
@@ -623,14 +631,14 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
 
 
 def seg_ids(seg_frames, frame, timeout=2.0):
-    """Instance ids of the segmentation image of tick ``frame`` (older ones are dropped); None if it does not arrive."""
+    """Instance ids of the segmentation image of tick ``frame`` (older ones are dropped), and those of its pedestrian pixels only; None if it does not arrive."""
     while True:
         try:
             image = seg_frames.get(timeout=timeout)
         except queue.Empty:
             return None
         if image.frame >= frame:
-            return instance_ids(image.raw_data, image.width, image.height) if image.frame == frame else None
+            return (instance_ids(image.raw_data, image.width, image.height), instance_ids(image.raw_data, image.width, image.height, PEDESTRIAN_TAG)) if image.frame == frame else None
 
 
 def frame_pose(ego, cam_t, width, height, fov):

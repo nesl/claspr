@@ -417,3 +417,9 @@ def test_key_boxes_range_is_per_pilot_and_a1_boxes_the_far_arm_ambulance():
     ego = types.SimpleNamespace(get_transform=lambda: fc.Transform(fc.Location(0.0, 0.0, 0.0), fc.Rotation()), get_velocity=lambda: fc.Location(0.0, 0.0, 0.0))
     assert D.key_boxes({"ambulance": [far]}, ego, cam, 1920, 1080)["ambulance"]["box"] is None
     assert D.key_boxes({"ambulance": [far]}, ego, cam, 1920, 1080, range_m=D.RANGE_BY_PILOT["a1"])["ambulance"]["box"] is not None
+
+
+def test_instance_ids_can_keep_only_the_pixels_of_a_semantic_tag():
+    raw = np.array([[[1, 2, 12, 255], [0, 7, 14, 255]]], np.uint8)      # BGRA: B high byte, G low byte, R the semantic tag
+    assert D.instance_ids(raw.tobytes(), 2, 1).tolist() == [[258, 7]]
+    assert D.instance_ids(raw.tobytes(), 2, 1, D.PEDESTRIAN_TAG).tolist() == [[258, 0]]
