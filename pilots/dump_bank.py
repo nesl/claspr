@@ -257,7 +257,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         s.listen(lambda image, s=s: frames.put((s, image)))
     oracle = built.get("oracle") or (lambda t: "")
     keys = key_actors(ctx.world, pilot, built)
-    bev_q, bev_cam, bev_rgb = queue.Queue(), None, None
+    bev_q, bev_cam, bev_rgb, onset_frame = queue.Queue(), None, None, None
     if bev:
         bev_cam = spawn_bev(ctx, built["ego"])
         bev_cam.listen(bev_q.put)
@@ -283,8 +283,10 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 bev_cam.set_transform(bev_transform(built["ego"], keys))
                 while not bev_q.empty():
                     img = bev_q.get_nowait()
-                    if onset_t is not None and bev_rgb is None and getattr(img, "frame", frame_id) >= frame_id:
+                    if onset_frame is not None and bev_rgb is None and getattr(img, "frame", frame_id) >= onset_frame:
                         bev_rgb = to_rgb(R.to_bgr(img))
+            if onset_t is not None and onset_frame is None:
+                onset_frame = frame_id
             image = None
             wait = 0.0 if got_last else 1.0           # the camera runs at every other world tick: wait for it only when the last tick had none
             while True:

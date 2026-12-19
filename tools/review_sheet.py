@@ -19,8 +19,8 @@ COLUMNS = (-4, 0, 2, 4, 8)             # frame index k, in 0.25 s steps from the
 def label_lines(frame):
     keys = frame["keys"]
     lanes = frame.get("lanes", {})
-    lines = ["t={:+.2f}s sim {:.2f}s ego {:.1f} m/s".format(frame["t_from_onset_s"], frame.get("tick_s", float("nan")), frame["ego_speed"]),
-             "ego lane {}".format(lanes.get("ego", "?"))]
+    lines = ["t={:+.2f}s tick {} sim {:.2f}s".format(frame["t_from_onset_s"], frame.get("tick", "?"), frame.get("tick_s", float("nan"))),
+             "ego lane {} speed {:.1f} m/s".format(lanes.get("ego", "?"), frame["ego_speed"])]
     for name, k in keys.items():
         d = k.get("distance_m")
         lines.append("{}: {} lane {}{}".format(name, "{:.1f} m".format(d) if d is not None else "-", lanes.get(name, "?"), "" if k.get("box") else " (not in view)"))
@@ -59,7 +59,7 @@ def build(manifest, level, seed, cell=640):
     return np.vstack(rows)
 
 
-def frames_json(manifest, level, seed, cue="prop", visible_from=0.5):
+def frames_json(manifest, level, seed, cue="prop", visible_from=0.5, min_px=10):
     """Records for ``tools/sheet_selfcheck.py``: one per sheet frame, the cue actor ``cue`` as the key actor (must be in view from ``visible_from`` s on)."""
     data = json.load(open(manifest))
     base = os.path.dirname(os.path.abspath(manifest))
@@ -71,7 +71,7 @@ def frames_json(manifest, level, seed, cue="prop", visible_from=0.5):
         t = f["t_from_onset_s"]
         out.append({"path": os.path.join(base, f["file"]), "tick": f.get("tick", 0), "sim_time": f["tick_s"], "t_req": t, "series": f["variant"], "view": "front",
                     "ego_lane": f["lanes"].get("ego"), "actor_lanes": [f["lanes"][cue]] if cue in f["lanes"] else [], "bbox": key.get("box"),
-                    "dist": key.get("distance_m"), "cue_visible": t >= visible_from})
+                    "dist": key.get("distance_m"), "cue_visible": t >= visible_from, "min_px": min_px})
     return {"frames": out}
 
 

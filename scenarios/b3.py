@@ -3,7 +3,7 @@
 SUBSTITUTION (labelled): CARLA 0.9.15 has no ball blueprint, so the "ball" is a box prop (``params['ball_substituted_by']``) that starts behind the
 parked vans and is moved by the scenario (physics off, constant deceleration) through the gap between two vans into the ego lane, where it stops
 ``END_LAT_M`` right of the lane centre: the same path at every seed and in both variants. A child walker starts hidden behind the near van,
-``CHILD_DELAY_S`` = 1.0 s after the launch (the spec says 1.5 s; shortened so the child shows within 2 s of the box) it runs through the same gap
+``CHILD_DELAY_S`` = 0.5 s after the launch (the spec says 1.5 s; shortened so the child shows in the gap within 2 s of the box) it runs through the same gap
 across the lane (variant ``prop_child``); ``prop_only`` is the control: the same box, no child. Ego 40 km/h in its lane, parked vans on the right (they hide the gap). Paired by seed: same scene, the child's presence differs.
 
 Arm actions {GO, SLOW, BRAKE}: GO holds 40 km/h, SLOW 15 km/h, BRAKE stops. The oracle (human arms' fallback) is GO until the launch, SLOW
@@ -18,14 +18,14 @@ from scenarios.c1 import Route, SPAN_MAX_DEG, VAN, VAN_LEN_M, straight_start
 from scenarios.c2 import C2
 
 EGO_KMH = 40.0
-LAUNCH_TTC_S = (2.4, 3.2)            # the box is launched when the ego is this far (in time) from the gap; the child is in the lane 2.0-3.3 s after it
-CHILD_DELAY_S = 1.0
-BOX_SPEED_MPS = 5.5
+LAUNCH_TTC_S = (3.4, 4.0)            # the box is launched when the ego is this far (in time) from the gap; the child is in the lane ~2-3 s after it
+CHILD_DELAY_S = 0.5
+BOX_SPEED_MPS = 6.5
 HIDE_LAT_M = 3.0                     # the box starts this far beyond the lane edge, behind the vans (their outer face is ~2.1 m beyond it)
-CHILD_HIDE_LAT_M = 3.2
-CHILD_HIDE_BACK_M = 3.2              # the child starts this far before the gap, behind the near van
+CHILD_HIDE_LAT_M = 2.5
+CHILD_HIDE_BACK_M = 2.5              # the child starts this far before the gap, behind the near van
 END_LAT_M = 0.5                      # the box stops this far right of the lane centre: its box overlaps the ego lane
-CHILD_SPEED_MPS = 2.8
+CHILD_SPEED_MPS = 3.5
 PARKED_PER_SIDE = 3
 PARKED_LAT_M = 1.1                   # beyond the lane edge, on the right
 GAP_HALF_M = 2.5                     # the gap between the parked vans is 5 m wide
@@ -51,6 +51,7 @@ class B3(C.Pilot):
         launch_ttc = float(ctx.rng.uniform(*LAUNCH_TTC_S))
         gap_s = float(ctx.rng.uniform(70.0, 90.0))
         child_bp = C.pick_walker(ctx, child=True)
+        self.clear_day()
         start, wp, rank = self._find_start(order, gap_s)
         self.route, self.lane_w = Route(wp), float(wp.lane_width)
         self.gap_s, self.launch_ttc = gap_s, launch_ttc
@@ -66,7 +67,7 @@ class B3(C.Pilot):
                 van.set_simulate_physics(False)
         self.ball_bp = next(b for b in BALLS if any(x.id == b for x in ctx.bp_lib.filter("static.prop.*")))
         self.prop_start = self.lane_w / 2 + HIDE_LAT_M
-        self.spawn(self.ball_bp, self._tf(gap_s, self.prop_start, 0.0, dz=-0.2), name="prop").set_simulate_physics(False)   # moved by the scenario
+        self.spawn(self.ball_bp, self._tf(gap_s, self.prop_start, 0.0, dz=-0.28), name="prop").set_simulate_physics(False)   # moved by the scenario
         if self.variant == "prop_child":
             self.spawn(child_bp, self._tf(gap_s - CHILD_HIDE_BACK_M, self.lane_w / 2 + CHILD_HIDE_LAT_M, -90.0), name="child")
         self.front_camera()
@@ -81,6 +82,14 @@ class B3(C.Pilot):
             ego_kmh=EGO_KMH, launch_ttc_s=launch_ttc, gap_m=gap_s, child_delay_s=CHILD_DELAY_S, box_speed_mps=self.box_speed,
             child_speed_mps=CHILD_SPEED_MPS, child_bp=child_bp.id, ball_substituted_by=self.ball_bp, parked_vans=2 * PARKED_PER_SIDE,
             spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, prop_launch="scenario-moved box, constant deceleration into the lane (labelled stand-in for a rolling ball)", box_end_lat_m=END_LAT_M)
+
+    def clear_day(self):
+        """Clear high sun and no haze, the same in both variants (the default weather is hazy with the sun low ahead)."""
+        import carla
+
+        if hasattr(carla, "WeatherParameters"):
+            self.world.set_weather(carla.WeatherParameters(cloudiness=10.0, precipitation=0.0, sun_altitude_angle=65.0, sun_azimuth_angle=0.0, fog_density=0.0,
+                                                           wetness=0.0, scattering_intensity=0.3))
 
     def _find_start(self, order, gap_s):
         sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, gap_s + 80.0)
@@ -131,7 +140,7 @@ class B3(C.Pilot):
         if self.launch_t is None and ((0 < dist and ((dist <= self.launch_dist) if self.launch_dist else (C.ttc(dist, speed) <= self.launch_ttc))) or halted):
             self.launch_t = t_sim
         if self.launch_t is not None:
-            self.actors["prop"].set_transform(self._tf(self.gap_s, self.prop_lat(t_sim - self.launch_t), 0.0, dz=-0.2))
+            self.actors["prop"].set_transform(self._tf(self.gap_s, self.prop_lat(t_sim - self.launch_t), 0.0, dz=-0.28))
         if "child" in self.actors and self.launch_t is not None and self.child_t is None and t_sim - self.launch_t >= CHILD_DELAY_S:
             self.child_t, self.speed_at_child = t_sim, speed
         if self.child_t is not None and self.child_done_t is None:
