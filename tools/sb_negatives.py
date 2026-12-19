@@ -3,13 +3,14 @@
     python -m tools.sb_negatives render  --out DIR [--port 2670] [--seq NAME ...]
     python -m tools.sb_negatives check   --out DIR --seq NAME [--port 2670]
     python -m tools.sb_negatives sheets  --out DIR
+    python -m tools.sb_negatives regrade --out DIR     (in_ego_path of pos_gt from the recorded poses, no rendering)
 
 The SB runs are one closed-loop drive each (static obstacle, Town05, no traffic), so the only run-to-run state is
 the ego path. Each negative replays the recorded camera pose of every captured frame (gt_frames.csv) in synchronous
 mode with the obstacle never spawned and every other actor kept; nothing in the scene depends on a seed.
 neg/<seq>/gt_frames.csv carries the SB columns (obstacle blank) plus actors_json: per frame the box, lane id,
 in-ego-path flag and dist_cam_surface_m of every other actor. actors.csv (cap_idx, actor_id, x1..y2, dist_m, lane_id, in_ego_path) is the scorer's per-actor GT; pos_gt/<seq>/ holds
-the same file with the obstacle added plus obstacle_gt.csv (box height in px, ray-cast visibility). check renders one
+the same file with the obstacle added plus obstacle_gt.csv (box height in px; no occlusion model, geom_visible is the projection test only). check renders one
 sequence with and without the obstacle and compares both with the saved frames.
 """
 import argparse
@@ -32,8 +33,7 @@ TICKS_PER_FRAME = 2
 DT = 0.05
 SHEET_COLS = 6
 ACTORS_OUT = "cap_idx,actor_id,x1,y1,x2,y2,dist_m,lane_id,in_ego_path".split(",")
-GT_OUT = ("cap_idx,dist_cam_surface_m,gt_x1,gt_y1,gt_x2,gt_y2,box_h_px,box_h_raw_px,geom_visible,"
-          "ray_visible_frac,ray_visible,actors_json").split(",")
+GT_OUT = ("cap_idx,dist_cam_surface_m,gt_x1,gt_y1,gt_x2,gt_y2,box_h_px,box_h_raw_px,geom_visible,actors_json").split(",")
 
 
 def sequences():
@@ -63,34 +63,23 @@ def obstacle_item(row):
             "bb_ext": [float(row["obs_ext_" + a]) for a in "xyz"]}
 
 
-def sample_points(corners):
-    """The 8 corners, the centre and the 6 face centres of a box."""
-    faces = [corners[list(f)].mean(axis=0) for f in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 4, 5),
-                                                    (2, 3, 6, 7), (0, 3, 4, 7), (1, 2, 5, 6))]
-    return np.vstack([corners, corners.mean(axis=0), faces])
+EGO_HALF_WIDTH = 1.0 + 0.5   # ego half-width plus margin, m
 
 
-def ray_visible_frac(world, cam_xyz, points, margin=0.5):
-    """Share of the points whose line from the camera hits no static geometry before the point."""
+def in_ego_path(ego_row, item):
+    """1 when the footprint of the box overlaps the strip the ego sweeps ahead along its heading."""
+    ego = np.array([float(ego_row["ego_" + a]) for a in "xyz"])
+    rot = geo.rot_matrix(0.0, float(ego_row["ego_yaw"]), 0.0)
+    rel = (geo.bbox_corners_world(item["matrix"], item["bb_loc"], item["bb_ext"]) - ego) @ rot
+    ahead, lat = rel[:, 0], rel[:, 1]
+    return int(ahead.max() > 0 and lat.max() > -EGO_HALF_WIDTH and lat.min() < EGO_HALF_WIDTH)
+
+
+def lane_info(world, item):
+    """(road_id, lane_id) of the map waypoint under the actor."""
     import carla
-    cam = carla.Location(*[float(c) for c in cam_xyz])
-    ok = 0
-    for p in points:
-        hits = world.cast_ray(cam, carla.Location(*[float(c) for c in p]))
-        d = float(np.linalg.norm(p - np.asarray(cam_xyz)))
-        ok += all(h.location.distance(cam) > d - margin for h in hits)
-    return ok / len(points)
-
-
-def lane_info(world, ego_row, item):
-    """(road_id, lane_id, in_ego_path): same lane as the ego and ahead of it."""
-    import carla
-    m = world.get_map()
-    wp = m.get_waypoint(carla.Location(*[float(c) for c in item["matrix"][:3, 3]]))
-    ew = m.get_waypoint(carla.Location(float(ego_row["ego_x"]), float(ego_row["ego_y"]), float(ego_row["ego_z"])))
-    fwd = geo.rot_matrix(0.0, float(ego_row["ego_yaw"]), 0.0)[:, 0]
-    ahead = float(np.dot(item["matrix"][:3, 3] - [float(ego_row["ego_" + a]) for a in "xyz"], fwd)) > 0
-    return wp.road_id, wp.lane_id, int(ahead and wp.road_id == ew.road_id and wp.lane_id == ew.lane_id)
+    wp = world.get_map().get_waypoint(carla.Location(*[float(c) for c in item["matrix"][:3, 3]]))
+    return wp.road_id, wp.lane_id
 
 
 def actor_records(world, row, items, cam_cfg):
@@ -101,24 +90,22 @@ def actor_records(world, row, items, cam_cfg):
         corners = geo.bbox_corners_world(it["matrix"], it["bb_loc"], it["bb_ext"])
         pj = geo.project_box(corners, cam_m, cam_cfg["width"], cam_cfg["height"], cam_cfg["fov"])
         d, _ = geo.point_to_box_distance(cam_m[:3, 3], it["matrix"], it["bb_loc"], it["bb_ext"])
-        road, lane, in_path = lane_info(world, row, it)
-        out.append({"id": it["id"], "type": it["type"], "road_id": road, "lane_id": lane, "in_ego_path": in_path,
+        road, lane = lane_info(world, it)
+        out.append({"id": it["id"], "type": it["type"], "road_id": road, "lane_id": lane, "in_ego_path": in_ego_path(row, it),
                     "visible": int(pj["visible"]), "x1": pj["x1"], "y1": pj["y1"], "x2": pj["x2"], "y2": pj["y2"],
-                    "dist_cam_surface_m": d,
-                    "ray_visible_frac": ray_visible_frac(world, cam_m[:3, 3], sample_points(corners))})
+                    "dist_cam_surface_m": d})
     return out
 
 
-def gt_row(row, cam_cfg, obstacle_rec):
+def gt_row(row, cam_cfg):
     it = obstacle_item(row)
     pj = geo.project_box(geo.bbox_corners_world(it["matrix"], it["bb_loc"], it["bb_ext"]), cam_matrix(row),
                          cam_cfg["width"], cam_cfg["height"], cam_cfg["fov"])
-    frac = obstacle_rec["ray_visible_frac"]
     return {"cap_idx": row["cap_idx"], "dist_cam_surface_m": row["dist_cam_surface_m"],
             "gt_x1": pj["x1"], "gt_y1": pj["y1"], "gt_x2": pj["x2"], "gt_y2": pj["y2"],
             "box_h_px": (pj["y2"] - pj["y1"]) if pj["visible"] else 0.0,
             "box_h_raw_px": (pj["y2_raw"] - pj["y1_raw"]) if pj["in_front"] else 0.0,
-            "geom_visible": int(pj["visible"]), "ray_visible_frac": frac, "ray_visible": int(frac > 0.5)}
+            "geom_visible": int(pj["visible"])}
 
 
 def actor_csv_rows(cap_idx, records):
@@ -244,7 +231,7 @@ def render(a):
                 cv2.imwrite(os.path.join(d, "cap_%05d.png" % int(r["cap_idx"])), scene.render(r), [cv2.IMWRITE_PNG_COMPRESSION, 1])
                 rec = actor_records(scene.world, r, [obstacle_item(r)] + others, cam)
                 neg_rows.append(negative_row(r, list(poses[0]), rec[1:]))
-                pos_rows.append({**gt_row(r, cam, rec[0]), "actors_json": json.dumps(rec)})
+                pos_rows.append({**gt_row(r, cam), "actors_json": json.dumps(rec)})
                 neg_actors += actor_csv_rows(r["cap_idx"], rec[1:])
                 pos_actors += actor_csv_rows(r["cap_idx"], rec)
             write_csv(os.path.join(d, "gt_frames.csv"), list(poses[0]) + ["actors_json"], neg_rows)
@@ -255,6 +242,23 @@ def render(a):
             print("[%d/%d] %s %d frames" % (n, len(seqs), seq, len(poses)), flush=True)
     finally:
         scene.close()
+
+
+def regrade(a):
+    """Rewrite in_ego_path of pos_gt from the recorded poses, without rendering (lane ids are kept)."""
+    for seq in sequences():
+        poses = read_poses(seq)
+        d = os.path.join(a.out, "pos_gt", seq)
+        rows = list(csv.DictReader(open(os.path.join(d, "obstacle_gt.csv"))))
+        for r, pose in zip(rows, poses):
+            recs = json.loads(r["actors_json"])
+            for rec in recs:
+                rec.pop("ray_visible_frac", None)
+                rec["in_ego_path"] = in_ego_path(pose, obstacle_item(pose)) if rec["id"] == "obstacle" else rec["in_ego_path"]
+            r["actors_json"] = json.dumps(recs)
+        write_csv(os.path.join(d, "obstacle_gt.csv"), GT_OUT, [{k: r[k] for k in GT_OUT} for r in rows])
+        write_csv(os.path.join(d, "actors.csv"), ACTORS_OUT,
+                  [row for r in rows for row in actor_csv_rows(r["cap_idx"], json.loads(r["actors_json"]))])
 
 
 def check(a):
@@ -306,11 +310,11 @@ def sheets(a):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("render", "check", "sheets"))
+    ap.add_argument("cmd", choices=("render", "check", "sheets", "regrade"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--port", type=int, default=2670)
     ap.add_argument("--seq", nargs="*")
     a = ap.parse_args()
     if a.cmd == "check":
         a.seq = a.seq[0]
-    {"render": render, "check": check, "sheets": sheets}[a.cmd](a)
+    {"render": render, "check": check, "sheets": sheets, "regrade": regrade}[a.cmd](a)

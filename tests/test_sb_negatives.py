@@ -12,16 +12,17 @@ ROW = {"cap_idx": "7", "cam_x": "-122.96", "cam_y": "99.59", "cam_z": "1.79", "c
 
 
 def test_obstacle_box_is_small_and_in_front_at_220_m():
-    r = sn.gt_row(ROW, CAM, {"ray_visible_frac": 1.0})
-    assert r["geom_visible"] == 1 and r["ray_visible"] == 1
+    r = sn.gt_row(ROW, CAM)
+    assert r["geom_visible"] == 1
     assert 3 < r["box_h_px"] < 12 and r["box_h_raw_px"] >= r["box_h_px"]
 
 
-def test_sample_points_are_corners_centre_and_face_centres():
-    it = sn.obstacle_item(ROW)
-    from runners import geometry as geo
-    pts = sn.sample_points(geo.bbox_corners_world(it["matrix"], it["bb_loc"], it["bb_ext"]))
-    assert pts.shape == (15, 3) and np.allclose(pts[8], pts[:8].mean(axis=0))
+def test_in_ego_path_follows_the_ego_strip_not_the_lane():
+    ego = {"ego_x": "-122.96", "ego_y": "102.09", "ego_z": "0", "ego_yaw": "-90"}
+    item = sn.obstacle_item(ROW)
+    assert sn.in_ego_path(ego, item) == 1                                    # broadside across the heading line
+    assert sn.in_ego_path({**ego, "ego_x": "-130"}, item) == 0              # ego 7 m to the side
+    assert sn.in_ego_path({**ego, "ego_y": "-130"}, item) == 0              # obstacle behind the ego
 
 
 def test_negative_row_blanks_the_obstacle_and_keeps_other_actors():
