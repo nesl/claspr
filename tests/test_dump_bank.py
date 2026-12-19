@@ -119,7 +119,7 @@ def test_parse_opts():
     assert D.parse_opts(["a=1", "b=x"]) == {"a": 1.0, "b": "x"}
 
 
-@pytest.mark.parametrize("pilot", sorted(D.LEVELS))
+@pytest.mark.parametrize("pilot", sorted(set(D.LEVELS) - {"a1"}))       # A1 has the one level L1 and no scene options; it needs the junction ctx
 def test_every_level_builds_and_keeps_the_seeded_scene(carla, pilot):
     module = R.module_of(pilot)
     scenes = {}
@@ -402,3 +402,10 @@ def test_arm_px_is_the_pixel_extent_of_the_posed_arm_bones():
     px = D.arm_px(Walker(), (0.0, 0.0, 1.0), (0.0, 0.0), 1280, 720)
     assert px is not None and px > 50                     # 1 m of raised arm at 10 m with a 90 degree fov, 1280 px wide: ~64 px
     assert D.arm_px(object(), (0.0, 0.0, 1.0), (0.0, 0.0), 1280, 720) is None
+
+
+def test_a1_onsets_the_ambulance_at_30_m_and_the_others_at_the_phase_end():
+    assert D.LEVELS["a1"] == {"L1": {}} and D.HAZARD_FIRST["a1"] == ("ambulance", "control", "walker", "control_walk", "conflict")
+    assert D.ONSET["a1"]({"variant": "ambulance", "dist_amb_line": 30.0}) and not D.ONSET["a1"]({"variant": "ambulance", "dist_amb_line": 30.5})
+    assert not D.ONSET["a1"]({"variant": "ambulance", "dist_amb_line": ""}) and not D.ONSET["a1"]({"variant": "ambulance", "dist_amb_line": None})
+    assert D.ONSET["a1"]({"variant": "walker", "phase_end": 1}) and not D.ONSET["a1"]({"variant": "control_walk", "phase_end": 0})

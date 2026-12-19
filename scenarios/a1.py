@@ -228,7 +228,7 @@ class A1(C.Pilot):
             side_to_approach=self.side_to_approach, axes={"NS": ["N", "S"], "EW": ["E", "W"]},
             arms={n: {"stop": list(a["stop"]), "yaw": a["yaw"]} for n, a in self.arms.items()}, junction_center=list(self.center),
             crosswalk={"ahead_of_stop_m": self.cw_ahead, "lateral_m": self.cw_lat, "length_m": 2 * self.cw_half, "painted": self.cw_painted},
-            pole_camera=list(self.cam), pole_camera_spec={"height_m": CAM_H, "pitch_deg": CAM_PITCH_DEG, "yaw_deg": self.cam_yaw, "turn_deg": CAM_TURN_DEG, "behind_stop_line_m": CAM_BACK_M,
+            pole_camera=list(self.cam), pole_fov=CAM_FOV, pole_camera_spec={"height_m": CAM_H, "pitch_deg": CAM_PITCH_DEG, "yaw_deg": self.cam_yaw, "turn_deg": CAM_TURN_DEG, "behind_stop_line_m": CAM_BACK_M,
                               "right_of_lane_m": CAM_SIDE_M, "fov_deg": CAM_FOV, "width": CAM_W, "height": CAM_PX_H},
             walk_arm=self.walk_arm, ambulance_arm=self.amb_arm if self.has_amb else None,
             initial_axis=axis, initial_green_left_s=left + green_jitter, walker_start_s=getattr(self, "walker_t0", None),

@@ -4,7 +4,7 @@
     python -m pilots.dump_bank --det --weights yolo26m.pt --pilot b2         # no CARLA: add the DET box to a dumped bank
 
 Difficulty ladder (``--level``, L0 first for every pilot; see LEVELS): L0 exaggerated and close (8-12 m), L1 the design, L2 the design from 35 m or
-more; each level is a set of scene options of the pilot (``ctx.options``, ``--opt``), same seeds, same seeded scene. A1 and C1 have no ladder yet.
+more; each level is a set of scene options of the pilot (``ctx.options``, ``--opt``), same seeds, same seeded scene. C1 has no ladder yet; A1 has the design level L1 only.
 
 Per pilot, per seed (default 1-3) and variant (hazard variants first, then the paired control), the scene of the pilot runs in a synchronous
 world with NO model in the loop: the ego keeps its start speed and lane and nobody ever brakes it (the DET arm stops early on some seeds, B1 seed 1
@@ -54,14 +54,14 @@ ORACLE_POLICY = "the oracle label is applied as the arm action every tick (revie
 CAMERA_WAIT_S = 20.0          # a loaded GPU renders a frame late: a frame that comes later than the wait is lost for good (stale frames are dropped)
 EGO_POLICY = "constant speed, lane keeping, no arm: nobody brakes before or after the onset (brake disabled), the oracle label says what was right"
 HAZARD_FIRST = {"b2": ("stop", "wave", "idle"), "b1": ("step_out", "parallel"), "b3": ("prop_child", "prop_only"), "a2": ("step_out", "wait"),
-                "a1": ("ambulance", "walker", "conflict", "control"), "c1": ("white", "grey_left"), "c2": ("taper", "control")}
+                "a1": ("ambulance", "control", "walker", "control_walk", "conflict"), "c1": ("white", "grey_left"), "c2": ("taper", "control")}
 GROUP_NAMES = {"static.prop.constructioncone": "cones", "static.prop.streetbarrier": "barriers"}      # the key name of an actor group
 CAMERA = {"a1": "pole", "a2": "pole"}
 KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["walker", "$ego"], "a1": ["ambulance", "walker"], "c1": ["@correct_van"],
         "c2": ["group:static.prop.constructioncone", "group:static.prop.streetbarrier"]}
 # The difficulty ladder: L0 exaggerated and close (the cue is large and unambiguous at 8-12 m), L1 the current design, L2 the current design from 35 m or
 # more. Each is a set of scene options (``--opt k=v`` adds to or overrides them); the same seeds draw the same scene at every level. A pilot with no
-# entry for a level has none yet (A1; C1 has L1 only): it is refused rather than dumped as something else.
+# entry for a level has none yet: it is refused rather than dumped as something else (C1 has L1 only; A1 has the design level L1 only).
 LEVELS = {
     # B2: the ego drives 10 km/h (2.8 m/s) (L0: 5 km/h, onset 11 m, so the officer is still 7 m away 2 s after the onset); it starts only 12 m before its onset
     # point (lead_in_m) so a run is short; the officer stands on the lane line just before the junction, a police car parked at the curb beside it
@@ -71,6 +71,7 @@ LEVELS = {
     "c2": {"L0": {"approach_m": 12.0, "cone_spacing_taper_m": 0.7, "barrier_boards": 8}, "L1": {}, "L2": {"approach_m": 40.0}},
     "b1": {"L0": {"onset_dist_m": 15.0, "ego_kmh": 21.6}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "a2": {"L0": {"step_ttc_s": 1.6, "halfout_m": 1.5}, "L1": {}, "L2": {"step_ttc_s": 4.9}},
+    "a1": {"L1": {}},
     "b3": {"L0": {"launch_dist_m": 12.0, "ego_kmh": 15.0, "box_speed_mps": 7.0}, "L1": {}, "L2": {"launch_dist_m": 45.0}},
     "c1": {"L1": {"oracle_after_s": 10.0}},            # the design only (C1 has no exaggerated or distant variants: its cue is the van description, not a size); no arm: the ego holds its lane and speed through the decision window (10 s), then follows the right van
 }
@@ -90,7 +91,18 @@ def _not_nan(column):
     return lambda row: isinstance(row.get(column), (int, float)) and not math.isnan(row[column])
 
 
-ONSET = {"b1": _flag("onset"), "b2": _flag("onset"), "b3": _flag("launch"), "c1": _not_nan("gap_cutter_m"), "c2": _flag("in_zone")}
+A1_AMBULANCE_ONSET_M = 30.0      # A1 ambulance onset: it is this far from its stop line (about 3.5 s before it, at 8 m/s)
+
+
+def _a1_onset(row):
+    """A1: the ambulance run starts at the ambulance 30 m from its stop line; the others when the walk phase is about to end (``phase_end``)."""
+    if row.get("variant") == "ambulance":
+        d = row.get("dist_amb_line")
+        return isinstance(d, (int, float)) and d <= A1_AMBULANCE_ONSET_M
+    return bool(row.get("phase_end"))
+
+
+ONSET = {"a1": _a1_onset, "b1": _flag("onset"), "b2": _flag("onset"), "b3": _flag("launch"), "c1": _not_nan("gap_cutter_m"), "c2": _flag("in_zone")}
 
 
 # ---- geometry and encoding (CARLA-free)
@@ -859,6 +871,7 @@ def main(argv=None):
                 done = set()
                 if os.path.exists(os.path.join(out_dir, "manifest.json")) and not a.force:
                     done = {(r["level"], r["variant"], r["seed"]) for r in json.load(open(os.path.join(out_dir, "manifest.json")))["runs"] if r["status"] == "ok"}
+                from pilots.fm_offline import HAZARD
                 variants = HAZARD_FIRST[pilot] if a.variant == "all" else a.variant.split(",")
                 for seed in R.seeds(a.seeds):
                     borrow = None
@@ -888,8 +901,8 @@ def main(argv=None):
                             open(os.path.join(out_dir, "error_{}_{}_s{}.txt".format(level, variant, seed)), "w").write("exit: %s\n" % (code,))
                             print("{} {} {} s{}: FAILED ({})".format(pilot, level, variant, seed, code), flush=True)
                             continue
-                        if run and run["onset_t_rel"] is not None and borrow is None:
-                            borrow = run["onset_t_rel"]
+                        if run and run["onset_t_rel"] is not None and (borrow is None or variant in HAZARD[pilot]):
+                            borrow = run["onset_t_rel"]                     # a control borrows the onset of the hazard run just before it
     finally:
         world.apply_settings(settings)
     return 1 if failed else 0
