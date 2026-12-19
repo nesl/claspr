@@ -90,12 +90,12 @@ def project(pose, point, cam=CAM):
     return cam["w"] / 2 + cam["f"] * right / fwd, cam["h"] / 2 - cam["f"] * up / fwd
 
 
-def lane_world(world_map, location, full=False):
+def lane_world(world_map, location, ego_width_m, full=False):
     """The DET corridor ahead of ``location`` as a world polygon: the ego's swept path (:func:`runners.geometry.swept_corridor`) along the lane
     centre, or with ``full`` the whole lane (lane width, no margin)."""
     wp = world_map.get_waypoint(location)
     path = [(w.transform.location.x, w.transform.location.y, w.transform.location.z) for w in (wp.next(s)[0] for s in LANE_SAMPLES_M)]
-    return geo.swept_corridor(path, wp.lane_width, 0.0) if full else geo.swept_corridor(path, geo.EGO_WIDTH_M)
+    return geo.swept_corridor(path, wp.lane_width, 0.0) if full else geo.swept_corridor(path, ego_width_m)
 
 
 def lane_pixels(pose, polygon):
@@ -285,7 +285,7 @@ class B2(C.Pilot):
     # -- what the arms get in camera pixels. The arm bridge calls these from its own thread, so they read only what _step recorded
     def _lane_world(self, et):
         """``(corridor, full lane)`` as world polygons ahead of the ego (live calls: step thread only)."""
-        return lane_world(self.ctx.map, et.location), lane_world(self.ctx.map, et.location, full=True)
+        return lane_world(self.ctx.map, et.location, self.ego_width_m), lane_world(self.ctx.map, et.location, self.ego_width_m, full=True)
 
     def _recorded(self, t_capture, with_lane=False):
         """The recorded ``(t_sim, pose, lane)`` nearest to ``t_capture`` (only those with a lane when asked), or None."""

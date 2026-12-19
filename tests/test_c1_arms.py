@@ -143,3 +143,9 @@ def test_the_prompt_version_is_in_the_manifest_entry():
             return []
     prompts = fl.prompt_texts("C1", "follow the white van")
     assert prompts["region"][0].startswith("Instruction: Follow the white van. Where is the vehicle you must follow?")
+
+
+def test_the_region_class_uses_the_full_lane_but_the_leader_the_corridor():
+    edge = det("car", (300, 560, 340, 650))          # foot (320, 650): inside the lane (left edge 309), outside the corridor (left edge 337)
+    s = scene(lane=[(330, 720), (470, 720), (440, 400), (360, 400)], lane_full=LANE)
+    assert fl.lane_class(edge["box"], s, [edge]) == "AHEAD_1" and fl.rule_c1([edge], s)[0] == "NONE"

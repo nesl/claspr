@@ -264,7 +264,7 @@ class C2(C.Pilot):
     def lane(self, t_capture, full=False):
         et = self._ego_at(t_capture)
         pose = (et.location.x, et.location.y, et.location.z, et.rotation.yaw)
-        return lane_pixels(pose, lane_world(self.ctx.map, et.location, full))
+        return lane_pixels(pose, lane_world(self.ctx.map, et.location, self.ego_width_m, full))
 
     def lane_full(self, t_capture):
         return self.lane(t_capture, full=True)

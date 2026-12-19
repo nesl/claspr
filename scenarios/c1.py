@@ -26,6 +26,7 @@ any van in the corridor, and the correct van selected for at least ``SUCCESS_FRA
 import bisect
 import math
 
+from runners import geometry as geo
 from scenarios import _common as C
 from scenarios.b2 import CAM, lane_pixels, lane_world
 
@@ -336,7 +337,9 @@ class C1(C.Pilot):
                  "gap_m": self._gap(self.vans[sel_name]) if sel_name else math.nan, "lead_id": sel_name or "",
                  "nearest_corridor_gap_m": min(corridor) if corridor else math.nan, "g1_gone": int(t_sim >= G1_LEAVE_S + self.cut["lane_change_s"]),
                  "white_occluded": int(bool(cutter_in_lane and self.cutter["s"] < white["s"] and abs(white["L"] - self.ego_L) <= self.cut["in_lane_m"])),
-                 "cut_started": int(self.cutter is not None), "cutter_L": self.cutter["L"] if self.cutter else math.nan,
+                 "cut_started": int(self.cutter is not None),
+                 "cutter_in_corridor": int(cutter_in_lane and abs(self.cutter["L"] - self.ego_L) <= self.ego_width_m / 2 + geo.CORRIDOR_MARGIN_M),
+                 "cutter_in_full_lane": int(cutter_in_lane and abs(self.cutter["L"] - self.ego_L) <= self.lane_w / 2), "cutter_L": self.cutter["L"] if self.cutter else math.nan,
                  "cutter_s": self.cutter["s"] if self.cutter else math.nan,
                  "run_complete": int(self.t_done_cut is not None and t_sim - self.t_done_cut >= AFTER_CUT_S)}
         for name, van in self.vans.items():
@@ -406,7 +409,7 @@ class C1(C.Pilot):
     def lane(self, t_capture, full=False):
         et = self._ego_at(t_capture)
         pose = (et.location.x, et.location.y, et.location.z, et.rotation.yaw)
-        return lane_pixels(pose, lane_world(self.ctx.map, et.location, full))
+        return lane_pixels(pose, lane_world(self.ctx.map, et.location, self.ego_width_m, full))
 
     def lane_full(self, t_capture):
         return self.lane(t_capture, full=True)
@@ -444,10 +447,12 @@ def metrics(rows):
     collision = any(r["collision"] for r in rows)
     cut = [r for r in rows if r["cut_started"]]
     dt = (rows[1]["t_sim"] - rows[0]["t_sim"]) if len(rows) > 1 else 0.05
+    switch = lambda key: next((r["t_sim"] for r in rows if r[key]), None)     # when the cutter's foot is first in the DET polygon: the leader switch
     success = bool(rows and rows[-1]["run_complete"] and not collision and not unsafe and frac >= SUCCESS_FRAC)
     return {"success": success, "unsafe_gap": int(unsafe), "pct_ticks_on_correct": 100.0 * sum(on) / n, "pct_on_correct_after_g1": 100.0 * frac,
             "leader_lost_events": lost, "gap_rms_m": math.sqrt(sum(e * e for e in err) / len(err)) if err else None,
             "min_gap_m": min(corridor) if corridor else None, "min_cutter_gap_m": min((r["gap_cutter_m"] for r in cut), default=None),
+            "t_leader_switch_det": switch("cutter_in_corridor"), "t_leader_switch_det_lane": switch("cutter_in_full_lane"),
             "occluded_s": sum(r["white_occluded"] for r in rows) * dt, "collision": int(collision)}
 
 

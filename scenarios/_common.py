@@ -225,6 +225,7 @@ class Pilot:
         self.ego = self.world.try_spawn_actor(self.ctx.bp_lib.find(self.ctx.ego_bp), transform)
         if self.ego is None:
             raise RuntimeError("{}: could not spawn the ego at {}".format(self.id, transform))
+        self.params["ego_width_m"] = self.ego_width_m = 2.0 * self.ego.bounding_box.extent.y       # the DET corridor's width, logged
         fx, fy = forward(transform.rotation.yaw)
         self.ego.set_target_velocity(carla.Vector3D(fx * speed_mps, fy * speed_mps, 0.0))
         return self.ego

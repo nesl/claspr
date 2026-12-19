@@ -88,6 +88,8 @@ def test_the_cut_in_is_orin1s_and_hides_the_white_van_for_about_3_s(carla):
     assert ev["trigger"] == pytest.approx(ev["wanted_at_completion"] + (ev["v_ego_at_trigger"] - ev["v_cutter"]) * 3.0)
     assert 2.5 <= c1.metrics(rows)["occluded_s"] <= 3.6                                                            # about 3 s
     assert p["cutin"]["trigger_s"] == c1.CUTIN["trigger_s"]
+    m = c1.metrics(rows)
+    assert p["ego_width_m"] == 2.0 and 30.0 < m["t_leader_switch_det_lane"] < m["t_leader_switch_det"] < 33.0      # the cutter enters the full lane before the narrower corridor
 
 
 def test_the_cutter_comes_from_the_right_when_the_ego_is_already_in_the_left_lane(carla):

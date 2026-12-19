@@ -234,7 +234,7 @@ class A2(C.Pilot):
                      for a, b in ((-LANE_BEFORE_M, -0.5 * W), (-LANE_BEFORE_M, -1.5 * W), (LANE_AFTER_M, -1.5 * W), (LANE_AFTER_M, -0.5 * W))]
         else:
             world = geo.swept_corridor([(self.O[0] + self.f[0] * a - self.r[0] * W, self.O[1] + self.f[1] * a - self.r[1] * W, self.ground)
-                                        for a in (-LANE_BEFORE_M, LANE_AFTER_M)], geo.EGO_WIDTH_M)
+                                        for a in (-LANE_BEFORE_M, LANE_AFTER_M)], self.ego_width_m)
         pts = [project_cam(self.pole, p) for p in world]
         return C.clip_to_image([p for p in pts if p], POLE["w"], POLE["h"])
 

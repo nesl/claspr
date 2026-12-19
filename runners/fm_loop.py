@@ -180,8 +180,9 @@ def iou(a, b):
 
 
 def lane_class(box, scene, cars):
-    """C1 region of a box by lane: inside the ego lane polygon AHEAD_1 (no nearer car in it) or AHEAD_2, else LEFT / RIGHT of the lane."""
-    lane = scene["lane"]
+    """C1 region of a box by lane: inside the whole ego lane (``lane_full``, never the corridor: the region is a lane class, as the truth is) AHEAD_1
+    (no nearer car in it) or AHEAD_2, else LEFT / RIGHT of the lane. Leader selection (``_leader``) uses the corridor."""
+    lane = scene.get("lane_full", scene["lane"])
     if inside(foot(box), lane):
         nearer = [c for c in cars if inside(foot(c["box"]), lane) and c["box"][3] > box[3]]
         return "AHEAD_2" if nearer else "AHEAD_1"

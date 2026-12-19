@@ -4,7 +4,7 @@ Conventions (CARLA / Unreal, left-handed): x forward, y right, z up. A transform
 a 4x4 matrix mapping local to world (same as `carla.Transform.get_matrix()`).
 Pinhole camera: u = fx * y/x + cx, v = cy - fy * z/x, fx = fy = W / (2 tan(fov/2)).
 
-The DET in-path corridor (every pilot, one definition): the ego's swept path, ``EGO_WIDTH_M + 2 * CORRIDOR_MARGIN_M`` wide, laid along the
+The DET in-path corridor (every pilot, one definition): the ego's swept path, the ego's width (2 x its CARLA bounding-box half width, logged as ``ego_width_m``) plus ``2 * CORRIDOR_MARGIN_M`` wide, laid along the
 ego's planned path (the lane-centre samples ahead, or for A2 the bus-lane strip); see :func:`swept_corridor`. The full-lane polygon is the same
 construction with the lane width and no margin (``scene["lane_full"]``, the DET-LANE arm).
 """
@@ -13,7 +13,6 @@ import math
 import numpy as np
 
 
-EGO_WIDTH_M = 1.9            # the ego (Model 3) body width, a constant like the vans' lengths (the blueprint extents are not read)
 CORRIDOR_MARGIN_M = 0.3      # the corridor's margin per side
 
 
