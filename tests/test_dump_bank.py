@@ -165,7 +165,7 @@ def _fake_manifest(root, pilot, variant, label, ks, instruction=None):
     (pdir / "manifest.json").write_text(json.dumps({"visual_qa": {"status": "ok"}, "runs": [{"level": "L1", "variant": variant, "seed": 1, "onset_t_rel": 5.0, "params": params}], "frames": frames}))
 
 
-@pytest.mark.parametrize("pilot, variant, label, instruction", [("c1", "white", "AHEAD_1|HOLD", "follow the white van"), ("c2", "taper", "KEEP_LANE|HOLD", None)])
+@pytest.mark.parametrize("pilot, variant, label, instruction", [("c1", "white", "AHEAD_1|HOLD", "follow the white van")])
 def test_a_pilot_without_a_control_variant_is_split_by_the_onset(tmp_path, pilot, variant, label, instruction):
     from pilots import fm_offline as F
     _fake_manifest(tmp_path, pilot, variant, label, range(-2, 2), instruction)
@@ -178,10 +178,15 @@ def test_a_pilot_without_a_control_variant_is_split_by_the_onset(tmp_path, pilot
 
 def test_the_check_still_fails_when_a_pilot_has_no_frames_before_the_onset(tmp_path):
     from pilots import fm_offline as F
-    _fake_manifest(tmp_path, "c2", "taper", "KEEP_LANE|HOLD", range(0, 3))
+    _fake_manifest(tmp_path, "c1", "white", "AHEAD_1|HOLD", range(0, 3))
     D.write_bank(str(tmp_path))
     errors, _, _ = F.check_bank(str(tmp_path))
     assert any("no control frames" in e for e in errors)
+
+
+def test_c2_has_a_control_variant_and_its_groups_follow_it(tmp_path):
+    _fake_manifest(tmp_path, "c2", "control", "KEEP_LANE|HOLD", range(-2, 2))
+    assert {r["group"] for r in D.write_bank(str(tmp_path))} == {"control"}
 
 
 def test_a_pilot_with_a_control_variant_keeps_its_variant_grouping(tmp_path):
@@ -265,3 +270,11 @@ def test_the_child_keeps_bare_visibility_names():
     flat = D.flat_fields(keys)
     assert flat["child_px_h"] == 50.0 and flat["child_dist_m"] == 12.0 and flat["visible_frac"] == 0.4 and flat["ttc_s"] == 1.0 and flat["prop_px_h"] == 9.0
     assert "child_visible_frac" not in flat and "prop_visible_frac" in flat
+
+
+def test_the_top_down_mark_lands_on_the_projected_pixel():
+    import carla
+    rgb = np.zeros((D.BEV_H, D.BEV_W, 3), np.uint8)
+    cam = carla.Transform(carla.Location(0.0, 0.0, 45.0), carla.Rotation(pitch=-90.0, yaw=-90.0))          # looking down, image right = world +x
+    out = D.annotate_bev(rgb, cam, [(5.0, 0.0, 0.0, "X")])
+    assert out[D.BEV_H // 2, D.BEV_W // 2].sum() == 0 and out[D.BEV_H // 2, D.BEV_W // 2 + 40:D.BEV_W // 2 + 400].any()

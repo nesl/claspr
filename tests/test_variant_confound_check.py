@@ -236,3 +236,11 @@ def test_excluded_confound_frames_are_not_compared():
                 f["keys"]["officer"]["yaw_rel_deg"] = 0.0
                 f["excluded_confound"] = 1
     assert flagged(manifest(mutate=drop)) == []
+
+
+def test_a_group_with_no_member_in_one_variant_is_not_compared():
+    key = lambda n: {"cones": {"box": None, "distance_m": 10.0 if n else None, "n": n}}
+    fa = {"k": -1, "keys": key(5), "ego_speed": 8.0}
+    fb = {"k": -1, "keys": key(0), "ego_speed": 8.0}
+    flags, _, compared = vcc.compare_frames("c2", [fa], [fb])
+    assert flags == [] and compared == 0

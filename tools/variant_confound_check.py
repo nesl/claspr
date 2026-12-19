@@ -124,7 +124,8 @@ def compare_frames(pilot, frames_a, frames_b):
         fb = by_k.get(fa["k"])
         if fb is None:
             continue
-        names = sorted(set(fa.get("keys") or {}) & set(fb.get("keys") or {}))
+        present = lambda f: {n for n, k in (f.get("keys") or {}).items() if k.get("n", 1)}          # a group with no member (no cones in the control) is absent
+        names = sorted(present(fa) & present(fb))
         for name in names:
             a, b = frame_features(fa, name), frame_features(fb, name)
             n += 1

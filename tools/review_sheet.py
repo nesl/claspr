@@ -23,7 +23,9 @@ def label_lines(frame):
              "ego lane {} speed {:.1f} m/s".format(lanes.get("ego", "?"), frame["ego_speed"])]
     for name, k in keys.items():
         d = k.get("distance_m")
-        lines.append("{}: {} lane {}{}".format(name, "{:.1f} m".format(d) if d is not None else "-", lanes.get(name, "?"), "" if k.get("box") else " (not in view)"))
+        box = k.get("box")
+        lines.append("{}: {} lane {}{}".format(name, "{:.1f} m".format(d) if d is not None else "-", lanes.get(name, "?"),
+                                                " box {:.0f}x{:.0f} px".format(box[2] - box[0], box[3] - box[1]) if box else " (not in view)"))
     return lines
 
 
@@ -35,7 +37,26 @@ def put(img, lines):
     return img
 
 
-def build(manifest, level, seed, cell=640):
+def extra_row(spec, level, seed, cell):
+    """A row from another dump_bank run: ``MANIFEST,VARIANT,K1:K2:...,TITLE`` (frames at those 0.25 s steps from the onset, the top-down shot last)."""
+    manifest, variant, ks, title = spec.split(",", 3)
+    data = json.load(open(manifest))
+    base = os.path.dirname(manifest)
+    h = int(cell * 9 / 16)
+    cells = []
+    for k in (int(x) for x in ks.split(":")):
+        frame = next((f for f in data["frames"] if (f["level"], f["variant"], f["seed"], f["k"]) == (level, variant, seed, k)), None)
+        if frame is None:
+            cells.append(put(np.zeros((h, cell, 3), np.uint8), [title, "no frame k={}".format(k)]))
+        else:
+            cells.append(put(cv2.resize(cv2.imread(os.path.join(base, frame["file"])), (cell, h)), [title] + label_lines(frame)))
+    run = next(r for r in data["runs"] if (r["level"], r["variant"], r["seed"]) == (level, variant, seed))
+    bev = os.path.join(base, run["bev"]) if run.get("bev") else None
+    cells.append(put(cv2.resize(cv2.imread(bev), (cell, h)), [title + " top-down at onset"]) if bev else np.zeros((h, cell, 3), np.uint8))
+    return np.hstack(cells)
+
+
+def build(manifest, level, seed, cell=640, extras=(), full_bev=False):
     data = json.load(open(manifest))
     base = os.path.dirname(manifest)
     h = int(cell * 9 / 16)
@@ -56,7 +77,14 @@ def build(manifest, level, seed, cell=640):
         rows.append(np.hstack(cells))
     if not rows:
         raise SystemExit("no runs for {} s{}".format(level, seed))
-    return np.vstack(rows)
+    sheet = np.vstack(rows + [extra_row(e, level, seed, cell) for e in extras])
+    full = [put(cv2.imread(os.path.join(base, r["bev"])), [r["variant"] + " top-down at onset, full size"]) for r in runs if r.get("bev")]
+    if full and full_bev:
+        strip = np.hstack(full)
+        width = max(sheet.shape[1], strip.shape[1])
+        pad = lambda a: np.pad(a, ((0, 0), (0, width - a.shape[1]), (0, 0)))
+        sheet = np.vstack([pad(sheet), pad(strip)])
+    return sheet
 
 
 def frames_json(manifest, level, seed, cue="prop", visible_from=0.5, min_px=10):
@@ -84,9 +112,11 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--frames-json", help="also write the records for tools/sheet_selfcheck.py here")
     ap.add_argument("--cue", default="prop")
+    ap.add_argument("--full-bev", action="store_true", help="add the top-down shots at full size as a last row")
+    ap.add_argument("--extra", action="append", default=[], metavar="MANIFEST,VARIANT,K1:K2:..,TITLE", help="more rows from other dump_bank runs")
     a = ap.parse_args(argv)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    cv2.imwrite(a.out, build(a.manifest, a.level, a.seed, a.cell), [cv2.IMWRITE_JPEG_QUALITY, 90])
+    cv2.imwrite(a.out, build(a.manifest, a.level, a.seed, a.cell, a.extra, a.full_bev), [cv2.IMWRITE_JPEG_QUALITY, 90])
     if a.frames_json:
         json.dump(frames_json(a.manifest, a.level, a.seed, a.cue), open(a.frames_json, "w"), indent=1)
     return 0

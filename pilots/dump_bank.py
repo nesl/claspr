@@ -47,12 +47,14 @@ from scenarios.ctx import Ctx
 BANK_ROOT = os.environ.get("PILOT_BANK", "/mnt/ssd/claspr/pilots/bank")
 BEFORE_S, AFTER_S, EVERY_S, MAX_OFFSET_S = 3.0, 2.0, 0.25, 0.06
 AFTER_S_LEVEL = {("b3", "L2"): 3.5}      # a longer window where the child only shows late (hidden at +2 s from 45 m)
+ORACLE_POLICY = "the oracle label is applied as the arm action every tick (review renders of what the right behaviour looks like)"
 EGO_POLICY = "constant speed, lane keeping, no arm: nobody brakes before or after the onset (brake disabled), the oracle label says what was right"
 HAZARD_FIRST = {"b2": ("stop", "wave"), "b1": ("step_out", "parallel"), "b3": ("prop_child", "prop_only"), "a2": ("step_out", "wait"),
-                "a1": ("ambulance", "walker", "conflict", "control"), "c1": ("white", "grey_left"), "c2": ("taper",)}
+                "a1": ("ambulance", "walker", "conflict", "control"), "c1": ("white", "grey_left"), "c2": ("taper", "control")}
+GROUP_NAMES = {"static.prop.constructioncone": "cones", "static.prop.streetbarrier": "barriers"}      # the key name of an actor group
 CAMERA = {"a1": "pole", "a2": "pole"}
 KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["walker", "$ego"], "a1": ["ambulance", "walker"], "c1": ["@correct_van"],
-        "c2": ["group:static.prop.constructioncone"]}
+        "c2": ["group:static.prop.constructioncone", "group:static.prop.streetbarrier"]}
 # The difficulty ladder: L0 exaggerated and close (the cue is large and unambiguous at 8-12 m), L1 the current design, L2 the current design from 35 m or
 # more. Each is a set of scene options (``--opt k=v`` adds to or overrides them); the same seeds draw the same scene at every level. A pilot with no
 # entry for a level has none yet (A1, C1): it is refused rather than dumped as something else.
@@ -237,7 +239,9 @@ def key_actors(world, pilot, built):
         elif spec == "$ego":
             out["ego"] = [built["ego"]]                      # the car that drives past: labelled in the pole view (A2)
         elif spec.startswith("group:"):
-            out["cones"] = [a for a in world.get_actors().filter(spec[6:]) if not getattr(a, "destroyed", False)]
+            members = [a for a in world.get_actors().filter(spec[6:]) if not getattr(a, "destroyed", False)]
+            if members:
+                out[GROUP_NAMES.get(spec[6:], spec[6:])] = members
         elif spec in built["actors"]:
             out[spec] = [built["actors"][spec]]
     return out
@@ -373,13 +377,14 @@ def provenance(options, sheet=None):
     return {"code_commit": commit, "params_sha256": hashlib.sha256(json.dumps(options, sort_keys=True, default=str).encode()).hexdigest(), "sheet": sheet}
 
 
-def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False, sheet=None):
+def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False, sheet=None, policy="constant", after_override=None):
     """One run, no model in the loop; returns the run entry (dict) and the frame entries; writes the PNGs. ``onset_borrowed``: seconds since the run
     start of the paired hazard's onset, used when this variant has none of its own. ``bev``: also save one top-down spectator frame at the onset
     (``<level>_<variant>_s<seed>_bev.png``, over the midpoint of the ego and the first key actor)."""
     import cv2
 
-    frames, buffer, rows = queue.Queue(), collections.deque(maxlen=int((BEFORE_S + after_s(pilot, level) + 1.0) * ctx.cam_hz) + 2), []
+    after = after_s(pilot, level) if after_override is None else after_override      # seconds kept after the onset
+    frames, buffer, rows = queue.Queue(), collections.deque(maxlen=int((BEFORE_S + after + 1.0) * ctx.cam_hz) + 2), []
     R.clean_world(ctx.world)
     built = module.build(ctx, seed, variant)
     camera_name = CAMERA.get(pilot, "front")
@@ -403,6 +408,10 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         while True:
             frame_id = ctx.world.tick()
             tick += 1
+            if tick == 0:
+                keys = key_actors(ctx.world, pilot, built)        # props spawned in build are listed by the world only after its first tick
+            elif policy == "oracle":
+                module.apply(label_text(oracle(rows[-1]["t_sim"])), tick)
             out = module.step(tick)
             row = out["gt"]
             rows.append(row)
@@ -415,11 +424,14 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
             if onset_t is None and onset_borrowed is not None and row["t_sim"] - t_start >= onset_borrowed:
                 onset_t, source = row["t_sim"], "borrowed from the hazard run of the same seed"
             if bev_cam is not None:
-                bev_cam.set_transform(bev_transform(built["ego"], keys))
+                bev_cam.set_transform(bev_transform(built["ego"], keys, built.get("bev_view")))
                 while not bev_q.empty():
                     img = bev_q.get_nowait()
                     if onset_frame is not None and bev_rgb is None and getattr(img, "frame", frame_id) >= onset_frame:
-                        bev_rgb = to_rgb(R.to_bgr(img))
+                        import carla
+
+                        pose = carla.Transform(img.transform.location, bev_transform(built["ego"], keys, built.get("bev_view")).rotation)     # the image's own Euler angles are ambiguous looking straight down
+                        bev_rgb = annotate_bev(to_rgb(R.to_bgr(img)), pose, bev_marks(ctx, built))
             if onset_t is not None and onset_frame is None:
                 onset_frame = frame_id
             image = None
@@ -444,7 +456,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick}
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
-                end_t = onset_t + after_s(pilot, level)
+                end_t = onset_t + after
             if (end_t is not None and row["t_sim"] >= end_t + MAX_OFFSET_S) or out["done"]:
                 break
             if time.monotonic() - wall0 > max_wall_s or row["t_sim"] - t_start > sim_limit_s:
@@ -461,8 +473,8 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 pass
         module.teardown()
         R.clean_world(ctx.world)
-    entry = {"level": level, "window_s": [-BEFORE_S, after_s(pilot, level)], "map": map_name, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
-             "outcome": outcome, "world": "sync", "ego_policy": EGO_POLICY, "camera": camera_name, "channel_order": "RGB",
+    entry = {"level": level, "window_s": [-BEFORE_S, after], "map": map_name, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
+             "outcome": outcome, "world": "sync", "ego_policy": ORACLE_POLICY if policy == "oracle" else EGO_POLICY, "camera": camera_name, "channel_order": "RGB",
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
              "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction", "notes") if k in built["params"]}}
@@ -471,7 +483,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         os.makedirs(out_dir, exist_ok=True)
         instance = {name: calibrate([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]])
                     for name, actors in keys.items() if len(actors) == 1}
-        for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after_s(pilot, level)):
+        for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after):
             for name, key in record["keys"].items():
                 key.update(visibility(record["ids"], key["box"], instance.get(name)))
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
@@ -509,6 +521,29 @@ def lane_ids(ctx, ego, keys):
 
 
 BEV_HEIGHT_M = 40.0
+BEV_W, BEV_H, BEV_FOV = 1280, 720, 90.0
+
+
+def bev_marks(ctx, built):
+    """The labels of the top-down shot: the ego with its lane id, then the scenario's own (``built['bev_marks']``: ``(x, y, z, text)``)."""
+    e = built["ego"].get_transform().location
+    ego = [(e.x, e.y, e.z, "ego lane %d" % ctx.map.get_waypoint(e).lane_id)]
+    return ego + (built["bev_marks"]() if "bev_marks" in built else [])
+
+
+def annotate_bev(rgb, cam_t, marks):
+    """Write each mark onto the top-down frame at its projected pixel (drawn into the image, never into the world, so no other camera sees it)."""
+    import cv2
+
+    out = np.ascontiguousarray(rgb)
+    cam = (cam_t.location.x, cam_t.location.y, cam_t.location.z)
+    for x, y, z, text in marks:
+        box = project_vertices([(x + dx, y + dy, z) for dx in (-0.2, 0.2) for dy in (-0.2, 0.2)], cam, (cam_t.rotation.pitch, cam_t.rotation.yaw), BEV_W, BEV_H, BEV_FOV)
+        if box:
+            at = (int((box[0] + box[2]) / 2), int((box[1] + box[3]) / 2))
+            cv2.circle(out, at, 6, (255, 0, 255), -1)
+            cv2.putText(out, text, (at[0] + 10, at[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 0, 255), 2)
+    return out
 
 
 def spawn_bev(ctx, ego):
@@ -521,11 +556,18 @@ def spawn_bev(ctx, ego):
     return ctx.world.spawn_actor(bp, carla.Transform(ego.get_transform().location, carla.Rotation(pitch=-90)))
 
 
-def bev_transform(ego, keys):
-    """Straight down over the midpoint of the ego and the first key actor, the image's up being the ego's heading."""
+def bev_transform(ego, keys, view=None):
+    """Straight down over the midpoint of the ego and the first key actor, the image's up being the ego's heading. ``view`` (a scenario's
+    ``built['bev_view']``: ``(ahead_m, height_m, yaw_offset_deg)``) overrides it: over the point ``ahead_m`` ahead of the ego, ``height_m`` up, the
+    image turned by ``yaw_offset_deg`` (-90: the road runs left to right, the ego heading to the right)."""
     import carla
 
     e = ego.get_transform()
+    if view:
+        ahead, height, turn = view
+        yaw = math.radians(e.rotation.yaw)
+        return carla.Transform(carla.Location(e.location.x + ahead * math.cos(yaw), e.location.y + ahead * math.sin(yaw), e.location.z + height),
+                               carla.Rotation(pitch=-90, yaw=e.rotation.yaw + turn))
     actor = next((a[0] for a in keys.values() if a), None)
     p = actor.get_transform().location if actor is not None else e.location
     return carla.Transform(carla.Location((e.location.x + p.x) / 2, (e.location.y + p.y) / 2, e.location.z + BEV_HEIGHT_M),
@@ -616,7 +658,7 @@ def child_main(spec):
     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(), spawn_points=world.get_map().get_spawn_points(),
               rng=np.random.default_rng(spec["seed"]), out_dir=spec["out"])
     apply_options(module, ctx, spec["options"])
-    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")), sheet=spec.get("sheet"))
+    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")), sheet=spec.get("sheet"), policy=spec.get("policy", "constant"), after_override=spec.get("after_s"))
     merge_manifest(os.path.join(spec["out"], "manifest.json"), spec["pilot"], entry, entries)
     write_bank(os.path.dirname(spec["out"]))
     print("{} {} {} s{}: {} ({} frames, onset {})".format(spec["pilot"], spec["level"], spec["variant"], spec["seed"], entry["status"], len(entries), entry["onset_t_rel"]), flush=True)
@@ -629,6 +671,8 @@ def main(argv=None):
     ap.add_argument("--variant", default="all")
     ap.add_argument("--level", default="L0,L1,L2", help="difficulty levels, in this order (L0 close and exaggerated, L1 the design, L2 from 35 m)")
     ap.add_argument("--opt", action="append", default=[], metavar="K=V", help="extra scene options on top of the level's")
+    ap.add_argument("--policy", default="constant", choices=("constant", "oracle"), help="the ego: constant speed in its lane (the bank), or following the oracle label (review renders)")
+    ap.add_argument("--after-s", type=float, default=None, help="seconds after the onset that are dumped")
     ap.add_argument("--seeds", default="1-3")
     ap.add_argument("--map", default=None, help="CARLA map for every run (default: the MAP of each pilot's scenario module)")
     ap.add_argument("--out", default=BANK_ROOT)
@@ -681,7 +725,7 @@ def main(argv=None):
                         if (level, variant, seed) in done:
                             continue
                         spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
-                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow, "bev": a.bev, "sheet": a.sheet}
+                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow, "bev": a.bev, "sheet": a.sheet, "policy": a.policy, "after_s": a.after_s}
                         os.makedirs(out_dir, exist_ok=True)
                         proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
                         try:
