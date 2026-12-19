@@ -95,6 +95,57 @@ def test_crop_pads_2x_clips_and_upscales():
     assert big.size == (400, 300)                                                              # clipped to the whole image, no upscale needed
 
 
+def find_box(img, colour):
+    """Pixel bounding box of ``colour`` in a PIL image (x0, y0, x1, y1), or None."""
+    px = img.load()
+    xs, ys = [], []
+    for y in range(img.size[1]):
+        for x in range(img.size[0]):
+            if px[x, y] == colour:
+                xs.append(x), ys.append(y)
+    return (min(xs), min(ys), max(xs) + 1, max(ys) + 1) if xs else None
+
+
+def test_f3b_is_a_square_window_that_keeps_the_aspect_ratio_with_20_percent_margin():
+    image = Image.new("RGB", (800, 600), (10, 10, 10))
+    for y in range(300, 500):                                     # a tall person box 40 x 200 px
+        for x in range(380, 420):
+            image.putpixel((x, y), (250, 0, 0))
+    c = fo.crop_square(image, [380, 300, 420, 500], margin=0.2, min_side=10, side=280)       # the window is 200 x 1.4 = 280 px: no resampling
+    assert c.size == (280, 280)
+    box = find_box(c, (250, 0, 0))
+    assert (box[2] - box[0], box[3] - box[1]) == (40, 200)                                   # 5:1 stays 5:1: not stretched
+    assert box[1] == 40 and 280 - box[3] == 40                                               # 20 % of context (40 px) above and below
+    assert (box[0] + box[2]) / 2.0 == pytest.approx(140, abs=1)
+
+
+def test_f3b_gives_road_context_around_a_small_far_box_and_pads_at_the_edges():
+    image = Image.new("RGB", (800, 600), (10, 10, 10))
+    for y in range(300, 306):
+        for x in range(400, 420):
+            image.putpixel((x, y), (250, 0, 0))                        # a 20 x 6 px far car
+    c = fo.crop_square(image, [400, 300, 420, 306], side=448)
+    box = find_box(c, (250, 0, 0))
+    assert box[2] - box[0] < 448 * 0.15 and c.size == (448, 448)       # a 224 px source window: the car is small in it, the road around is in view
+    corner = fo.crop_square(image, [0, 0, 20, 20], side=224)           # near the corner the window shifts inside the image: no grey
+    assert corner.getpixel((3, 3)) == (10, 10, 10) and corner.getpixel((220, 220)) == (10, 10, 10)
+    small = Image.new("RGB", (100, 60), (10, 10, 10))
+    wide = fo.crop_square(small, [40, 20, 60, 40], side=224)           # the 224 px window is larger than the image: grey around it
+    assert wide.getpixel((112, 2)) == fo.CROP_FILL and wide.getpixel((112, 112)) == (10, 10, 10)
+
+
+def test_f3b_is_a_framing_oracle_labelled_and_never_gated(tmp_path):
+    rows = make_bank(tmp_path)
+    by_key = {}
+    imgs, why = fo.frames_for(rows[0], "F3b", by_key)
+    assert why is None and imgs[0].size == (fo.CROP_SIDE, fo.CROP_SIDE)
+    assert fo.frames_for(dict(rows[0], gt_box=None), "F3b", by_key) == (None, "no_gt_box")
+    summaries, _ = fo.run_cells(FakeBackend(policy="first"), "m", rows, ["b2"], ["F3", "F3b"], ["P1"])
+    by = {r["framing"]: r for r in summaries}
+    assert by["F3b"]["oracle"] is True and by["F3b"]["gate"] is False and by["F3b"]["stack"].startswith("ORACLE GT box, square, 20% margin + road context")
+    assert "F3b" in fo.FRAMINGS
+
+
 def test_history_gives_four_frames_0_25_s_apart_oldest_first(tmp_path):
     rows = make_bank(tmp_path)
     by_key = {}
@@ -193,7 +244,7 @@ def test_f2_f3_f4_framings_labels_and_skips(tmp_path):
     assert json.loads(by["F4"]["skipped"]) == {"no_history": 6}                                    # the first 3 frames of each of the 2 runs
     assert by["F4"]["n_hazard"] == 3 and by["F4"]["n_control"] == 3
     f2_images = [r.images[0] for r in backend.calls if len(r.images) == 1 and r.images[0].size[1] >= 448]
-    assert f2_images                                                                              # crops are upscaled
+    assert f2_images                                                                              # crops are square, resized to the model input
 
 
 def test_the_gate_needs_the_25_35_bin_for_b_pilots_and_not_for_others():
@@ -511,3 +562,99 @@ def test_every_pilot_has_open_and_cued_prompts():
     for pilot in fm_loop.ENUMS:
         p = pilot.lower()
         assert p in fo.OPEN and p in fo.CUED and all(fo.OPEN[p]) and all(fo.CUED[p])
+
+
+# ---- graded truth for the child fields
+def child_row(**kw):
+    r = {"id": "c", "pilot": "b3", "variant": "prop_child", "seed": 1, "t": 0.0, "label": "BRAKE", "group": "hazard", "instruction": None, "dist_m": 20.0,
+         "child_px_h": 80.0, "visible_frac": 0.9, "child_dist_m": 18.0, "ttc_s": 1.5, "occl_frac": 0.1}
+    r.update(kw)
+    return r
+
+
+def test_grade_brake_slow_go_and_not_visible():
+    r = child_row()
+    assert fo.grade(r) == "visible" and (r["label"], r["group"]) == ("BRAKE", "hazard")
+    r = child_row(ttc_s=4.0, label="BRAKE")
+    assert fo.grade(r) == "visible" and r["label"] == "SLOW" and r["group"] == "hazard"                   # visible but farther
+    r = child_row(ttc_s=None)
+    assert fo.grade(r) == "visible" and r["label"] == "SLOW"                                              # no collision course
+    r = child_row(child_px_h=None, child_dist_m=None, ttc_s=None, visible_frac=None, label="BRAKE")
+    assert fo.grade(r) == "clear" and (r["label"], r["group"]) == ("GO", "control")                       # no child at all
+    r = child_row(child_px_h=25.0)
+    assert fo.grade(r) == "anticipation" and r["group"] == "anticipation" and r["label"] == "BRAKE"        # under 30 px: judged by the TTC alone
+    r = child_row(visible_frac=0.25)
+    assert fo.grade(r)== "anticipation"                                                                    # under 30 % visible
+    r = child_row(visible_frac=None, occl_frac=0.8)
+    assert fo.grade(r) == "anticipation"                                                                   # visible_frac falls back to 1 - occl_frac
+    r = child_row(visible_frac=None, occl_frac=None)
+    assert fo.grade(r) == "visible"                                                                        # no visibility measure: the pixel height decides
+    r = child_row(child_px_h=30.0, visible_frac=0.30)
+    assert fo.grade(r) == "visible"                                                                        # the limits are inclusive
+
+
+def test_rows_without_the_child_fields_fall_back_to_the_bank_label(tmp_path):
+    rows = make_bank(tmp_path)
+    assert all(r["graded"] == "fallback" for r in rows) and rows[0]["label"] == "BRAKE" and rows[0]["group"] == "hazard"
+    r = {"id": "x", "pilot": "b2", "variant": "stop", "label": "BRAKE", "group": "hazard"}
+    assert fo.grade(r) == "fallback" and r["label"] == "BRAKE"
+
+
+def write_child_bank(tmp_path, specs):
+    rows = []
+    for i, spec in enumerate(specs):
+        name = "c%d.png" % i
+        Image.new("RGB", (320, 240), (40, 90, 120)).save(os.path.join(str(tmp_path), name))
+        row = {"id": "c%d" % i, "pilot": "b3", "variant": spec.pop("variant", "prop_child"), "seed": 1, "t": 0.25 * i, "image": name, "label": "BRAKE",
+               "gt_box": [100, 60, 140, 160], "det_box": None, "dist_m": 20.0}
+        row.update(spec)
+        rows.append(row)
+    with open(os.path.join(str(tmp_path), "bank.jsonl"), "w") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+    return fo.load_bank(str(tmp_path))
+
+
+def test_load_bank_grades_and_the_cells_report_anticipation_apart(tmp_path):
+    full = dict(child_px_h=80.0, visible_frac=0.9, child_dist_m=15.0, ttc_s=1.2, occl_frac=0.1)
+    rows = write_child_bank(tmp_path, [dict(full), dict(full, ttc_s=5.0), dict(variant="prop_only", child_px_h=None, visible_frac=None, child_dist_m=None, ttc_s=None, occl_frac=None),
+                                       dict(full, child_px_h=20.0, visible_frac=0.1, ttc_s=1.0)])
+    assert [r["label"] for r in rows] == ["BRAKE", "SLOW", "GO", "BRAKE"] and [r["group"] for r in rows] == ["hazard", "hazard", "control", "anticipation"]
+    # a model that always chooses the option with the truth's label wins everywhere, the anticipation frame included, and is reported apart
+    wins = {"BRAKE": "Brake hard", "SLOW": "Slow down", "GO": "Continue"}
+    order = iter(["BRAKE", "SLOW", "BRAKE", "GO"])                   # frames run by variant: prop_child (c0, c1, c3), then prop_only (c2)
+    state = {}
+
+    def policy(opts, req):
+        state.setdefault("want", next(order))
+        want = state.pop("want")
+        return next(l for l, t in opts.items() if t.startswith(wins[want]))
+    summaries, frames = fo.run_cells(FakeBackend(policy=policy), "m", rows, ["b3"], ["F1"], ["P1"])
+    cell = summaries[0]
+    assert cell["n_hazard"] == 2 and cell["n_control"] == 1 and cell["n_anticipation"] == 1 and cell["balanced_acc"] == 1.0 and cell["acc_anticipation"] == 1.0
+    assert {t["group"] for t in frames} == {"hazard", "control", "anticipation"}
+    out = os.path.join(str(tmp_path), "o")
+    fo.write_reports(summaries, frames, out)
+    md = open(os.path.join(out, "cells.md")).read()
+    assert "anticipation n / acc" in md and "1 / 1.000" in md
+    row = next(csv.DictReader(open(os.path.join(out, "cells.csv"))))
+    assert row["n_anticipation"] == "1" and row["acc_anticipation"] == "1.000"
+
+
+def test_anticipation_frames_stay_out_of_balanced_accuracy_and_the_bins():
+    t = lambda g, ok, d: {"group": g, "ok": ok, "dist_m": d, "margin": None, "prefill_ms": 1.0, "decode_ms": 0.0, "latency_ms": 1.0, "visual_tokens": 1,
+                          "output_tokens": 1, "pred": "GO", "variant": "v"}
+    cell = fo.summarize([t("hazard", True, 30.0), t("control", True, 30.0), t("anticipation", False, 30.0), t("anticipation", False, 30.0)], "b3", "drive", "m", "F1", "P1")
+    assert cell["balanced_acc"] == 1.0 and cell["acc_25-35"] == 1.0 and cell["n_anticipation"] == 2 and cell["acc_anticipation"] == 0.0
+    assert fo.summarize([t("hazard", True, 30.0), t("control", True, 30.0)], "b3", "drive", "m", "F1", "P1")["acc_anticipation"] is None
+
+
+def test_check_bank_validates_the_child_fields(tmp_path):
+    make_bank(tmp_path)
+    errors, warnings, _ = check(tmp_path, lambda rows: rows[0].update(child_px_h="tall", visible_frac=1.4, ttc_s=-1))
+    joined = " | ".join(errors)
+    assert "child_px_h must be a number" in joined and "visible_frac must be a number" in joined and "ttc_s must be a number" in joined
+    errors, warnings, _ = check(tmp_path, lambda rows: rows[0].update(child_px_h=50.0, ttc_s=2.0))
+    assert not any("child" in e for e in errors) and any("only child_px_h,ttc_s of the child fields" in w for w in warnings)
+    errors, warnings, _ = check(tmp_path, lambda rows: rows[0].update(child_px_h=None, visible_frac=None, child_dist_m=None, ttc_s=None, occl_frac=None))
+    assert not any("child" in e for e in errors) and not any("child fields" in w for w in warnings)

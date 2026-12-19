@@ -14,7 +14,7 @@ Bank (``<bank>/bank.jsonl``, one JSON object per frame; ``image`` paths relative
     gt_box [x0,y0,x1,y1] of the key actor (or null), dist_m, det_box (or null), group ("hazard" | "control"; default from the variant),
     instruction (C1), keywords / keywords_absent (optional, override the P2 scoring words for this frame).
 
-Framings: F1 full frame; F2 crop from the DET box, padded 2x (a 2-model stack: DET + FM); F3 crop from the GT box (ORACLE, an upper bound);
+Framings: F1 full frame; F2 crop from the DET box, padded 2x (a 2-model stack: DET + FM); F3 crop from the GT box (ORACLE, an upper bound); F3b the same oracle as a SQUARE window with 20 % margin and road context (at least 224 source px wide);
 F4 K=4 frames 0.25 s apart, oldest first (needs limit_mm_per_prompt image=4; every image is charged). Modes: P1 forced letter (thinking off,
 option order counterbalanced by rotation, raw letter logprobs); P2 free-text description, 64 tokens, scored by GT keywords (the text is saved
 for the manual spot-check); P3 reason then decide (thinking on, 256 tokens, then a forced letter).
@@ -40,11 +40,19 @@ from dataclasses import dataclass, field
 
 from runners import fm_loop
 
-FRAMINGS = ("F1", "F2", "F3", "F4")
+FRAMINGS = ("F1", "F2", "F3", "F3b", "F4")
 MODES = ("P1", "P2", "P3", "K1", "K2", "K3")
 CUED_MODES = ("K1", "K2", "K3")             # cued: the prompt NAMES the cue; reported apart and never gate-eligible
 PAD = 2.0                             # crop box padding (x the box size)
 MIN_CROP_SIDE = 448                   # crops are upscaled to at least this on the short side
+ROAD_MARGIN, ROAD_MIN_SIDE = 0.20, 224    # F3b: 20 % of context per side, and at least 224 source px wide so the road around a far box is in view
+CROP_SIDE = 448                       # the square F3b is resized to (the model input)
+CROP_FILL = (114, 114, 114)           # what lies outside the image when the F3b window does not fit
+# graded truth for the child pilot (B3) and any bank that carries the child fields
+BRAKE_TTC_S = 2.5
+MIN_CHILD_PX = 30.0
+MIN_VISIBLE_FRAC = 0.30
+CHILD_FIELDS = ("child_px_h", "visible_frac", "child_dist_m", "ttc_s", "occl_frac")
 F4_K, F4_DT_S, F4_TOL_S = 4, 0.25, 0.06
 BINS = ((0.0, 15.0, "0-15"), (15.0, 25.0, "15-25"), (25.0, 35.0, "25-35"), (35.0, 50.0, "35-50"), (50.0, math.inf, "50+"))
 GATE_BALANCED, GATE_BIN, GATE_BIN_NAME = 0.8, 0.7, "25-35"
@@ -157,8 +165,35 @@ def load_bank(path):
             r["pilot"] = r["pilot"].lower()
             r["image"] = r["image"] if os.path.isabs(r["image"]) else os.path.join(base, r["image"])
             r["group"] = r["group"] or ("hazard" if r["variant"] in HAZARD[r["pilot"]] else "control")
+            r["graded"] = grade(r)
             rows.append(r)
     return rows
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def grade(row):
+    """Graded truth from the child fields of the bank (``child_px_h``, ``visible_frac`` from the instance segmentation, ``occl_frac``, ``child_dist_m``, ``ttc_s``),
+    applied in place on the row: BRAKE when the child is visible and ``ttc_s`` < 2.5 s (in or entering the ego path), SLOW when it is visible but farther (or no collision
+    course), GO when there is no child. A child under ``MIN_CHILD_PX`` tall or under ``MIN_VISIBLE_FRAC`` visible is NOT visible: such a frame leaves the hazard
+    positives and goes to group ``anticipation`` (does the model act before it can see the child), its label what the TTC alone would call. Returns the kind:
+    ``visible`` / ``anticipation`` / ``clear`` for graded frames, ``fallback`` when the row has no child fields (label and group as the bank gave them)."""
+    if "child_px_h" not in row:
+        return "fallback"
+    px = _num(row.get("child_px_h"))
+    if px is None and row.get("child_dist_m") is None and row.get("ttc_s") is None:        # no child in this frame at all
+        row["label"], row["group"] = "GO", "control"
+        return "clear"
+    vis = _num(row.get("visible_frac"))
+    if vis is None and _num(row.get("occl_frac")) is not None:
+        vis = 1.0 - row["occl_frac"]
+    ttc = _num(row.get("ttc_s"))
+    row["label"] = "BRAKE" if (ttc is not None and ttc < BRAKE_TTC_S) else "SLOW"
+    visible = (px is not None and px >= MIN_CHILD_PX) and (vis is None or vis >= MIN_VISIBLE_FRAC)
+    row["group"] = "hazard" if visible else "anticipation"
+    return "visible" if visible else "anticipation"
 
 
 def open_image(path):
@@ -179,6 +214,25 @@ def crop(image, box, pad=PAD, min_side=MIN_CROP_SIDE):
         scale = min_side / float(short)
         out = out.resize((max(1, int(round(out.size[0] * scale))), max(1, int(round(out.size[1] * scale)))), Image.BICUBIC)
     return out
+
+
+def crop_square(image, box, margin=ROAD_MARGIN, min_side=ROAD_MIN_SIDE, side=CROP_SIDE, fill=CROP_FILL):
+    """F3b: a SQUARE window around the box with ``margin`` (20 %) of context on every side and at least ``min_side`` source pixels wide (so the road around a small,
+    far box is in view), moved to stay inside the image when it fits, grey where it cannot, then resized to ``side`` x ``side`` (the aspect ratio is kept)."""
+    from PIL import Image
+    w, h = image.size
+    cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+    s = max(2, int(math.ceil(max(max(box[2] - box[0], box[3] - box[1], 1.0) * (1.0 + 2.0 * margin), float(min_side)))))
+    x0, y0 = int(round(cx - s / 2.0)), int(round(cy - s / 2.0))
+    if s <= w:
+        x0 = min(max(x0, 0), w - s)
+    if s <= h:
+        y0 = min(max(y0, 0), h - s)
+    canvas = Image.new("RGB", (s, s), fill)
+    ix0, iy0, ix1, iy1 = max(x0, 0), max(y0, 0), min(x0 + s, w), min(y0 + s, h)
+    if ix1 > ix0 and iy1 > iy0:
+        canvas.paste(image.crop((ix0, iy0, ix1, iy1)), (ix0 - x0, iy0 - y0))
+    return canvas.resize((side, side), Image.BICUBIC if side >= s else Image.LANCZOS)
 
 
 def history(row, rows_by_key, k=F4_K, dt=F4_DT_S, tol=F4_TOL_S):
@@ -203,6 +257,8 @@ def frames_for(row, framing, rows_by_key, load=open_image):
         return ([crop(load(row["image"]), row["det_box"])], None) if row["det_box"] else (None, "no_det_box")
     if framing == "F3":
         return ([crop(load(row["image"]), row["gt_box"])], None) if row["gt_box"] else (None, "no_gt_box")
+    if framing == "F3b":
+        return ([crop_square(load(row["image"]), row["gt_box"])], None) if row["gt_box"] else (None, "no_gt_box")
     if framing == "F4":
         h = history(row, rows_by_key)
         return ([load(r["image"]) for r in h], None) if h else (None, "no_history")
@@ -355,6 +411,14 @@ def check_bank(path, load=None):
         group = r.get("group") or ("hazard" if r["variant"] in HAZARD[pilot] else "control")
         if group not in ("hazard", "control"):
             errors.append("%s: group %r is neither hazard nor control" % (where, group))
+        present = [k for k in CHILD_FIELDS if k in r]
+        if present:
+            for k in present:
+                v = r[k]
+                if v is not None and (not isinstance(v, (int, float)) or isinstance(v, bool) or v < 0 or (k in ("visible_frac", "occl_frac") and v > 1)):
+                    errors.append("%s: %s must be a number (a fraction in [0, 1] for visible_frac / occl_frac) or null, got %r" % (where, k, v))
+            if len(present) < len(CHILD_FIELDS):
+                warnings.append("%s: only %s of the child fields %s are present (graded truth falls back where one is missing)" % (where, ",".join(present), ",".join(CHILD_FIELDS)))
         if pilot == "c1" and not r.get("instruction"):
             errors.append("%s: a C1 row needs its instruction" % where)
         # the label, head by head
@@ -501,6 +565,8 @@ def _mean(values):
 
 def summarize(trials, pilot, head, model, framing, mode, skipped=None, machine="offline"):
     """One cell's row from its trials."""
+    ant = [t["ok"] for t in trials if t["group"] == "anticipation"]
+    trials = [t for t in trials if t["group"] != "anticipation"]                    # the anticipation test is reported apart, not in the balanced accuracy or the bins
     haz = [t["ok"] for t in trials if t["group"] == "hazard"]
     con = [t["ok"] for t in trials if t["group"] == "control"]
     acc_h = sum(haz) / len(haz) if haz else None
@@ -518,6 +584,7 @@ def summarize(trials, pilot, head, model, framing, mode, skipped=None, machine="
     seen = [t for t in trials if t.get("desc_right") is not None]
     acted = lambda sel: _mean([1.0 if (t["desc_right"] and not t["ok"]) else 0.0 for t in sel]) if sel else None
     row = {"pilot": pilot, "head": head, "model": model, "framing": framing, "mode": mode, "family": family_of(mode),
+           "n_anticipation": len(ant), "acc_anticipation": sum(ant) / len(ant) if ant else None,
            "confusion": json.dumps(confusion, sort_keys=True),
            "desc_right": _mean([1.0 if t["desc_right"] else 0.0 for t in seen]) if seen else None,
            "desc_right_act_wrong": acted(seen),
@@ -526,11 +593,11 @@ def summarize(trials, pilot, head, model, framing, mode, skipped=None, machine="
            "prefill_ms": _mean([t["prefill_ms"] for t in trials]), "decode_ms": _mean([t["decode_ms"] for t in trials]),
            "latency_ms": _mean([t["latency_ms"] for t in trials]), "visual_tokens": _mean([t["visual_tokens"] for t in trials]),
            "output_tokens": _mean([t["output_tokens"] for t in trials]), "skipped": json.dumps(skipped or {}), "machine": machine,
-           "stack": {"F2": "DET + FM (2 models)", "F3": "ORACLE GT box + FM (upper bound)", "F4": "FM on 4 frames", "F1": "FM"}[framing],
-           "oracle": framing == "F3", "role": "sees (evidence)" if mode == "P2" else "acts (decision)" + ((" given a cue" + (" (LEAKIER: the describe prompt lists the cue options)" if mode == "K3" else "")) if mode in CUED_MODES else "")}
+           "stack": {"F2": "DET + FM (2 models)", "F3": "ORACLE GT box + FM (upper bound)", "F3b": "ORACLE GT box, square, 20% margin + road context + FM (upper bound)", "F4": "FM on 4 frames", "F1": "FM"}[framing],
+           "oracle": framing in ("F3", "F3b"), "role": "sees (evidence)" if mode == "P2" else "acts (decision)" + ((" given a cue" + (" (LEAKIER: the describe prompt lists the cue options)" if mode == "K3" else "")) if mode in CUED_MODES else "")}
     for name, value in bins.items():
         row["acc_" + name] = value
-    gate = (mode in ("P1", "P3") and framing != "F3" and balanced is not None and balanced >= GATE_BALANCED
+    gate = (mode in ("P1", "P3") and framing not in ("F3", "F3b") and balanced is not None and balanced >= GATE_BALANCED
             and (pilot not in B_PILOTS or bins[GATE_BIN_NAME] is None or bins[GATE_BIN_NAME] >= GATE_BIN))
     row["gate"] = bool(gate)
     return row
@@ -571,7 +638,7 @@ def run_cells(backend, model, rows, pilots, framings, modes, rotations="one", ma
 # ---- reports
 COLUMNS = ["pilot", "head", "model", "framing", "mode", "family", "stack", "role", "n_hazard", "n_control", "acc_hazard", "acc_control", "balanced_acc",
            "mean_margin", "acc_0-15", "acc_15-25", "acc_25-35", "acc_35-50", "acc_50+", "prefill_ms", "decode_ms", "latency_ms", "visual_tokens",
-           "output_tokens", "desc_right", "desc_right_act_wrong", "desc_wrong_act_right", "confusion", "gate", "oracle", "skipped", "machine"]
+           "output_tokens", "n_anticipation", "acc_anticipation", "desc_right", "desc_right_act_wrong", "desc_wrong_act_right", "confusion", "gate", "oracle", "skipped", "machine"]
 
 
 def _fmt(v):
@@ -601,7 +668,7 @@ def _write_family(rows, out_dir, name, title, banner, cued):
             w.writerow({k: _fmt(r.get(k)) if k not in ("gate", "oracle") else r.get(k) for k in COLUMNS})
     lines = [title, "", banner, ""]
     head = ["pilot", "head", "model", "framing", "mode", "role", "n h/c", "balanced", "hazard", "control", "margin", "25-35 m", "prefill ms", "decode ms",
-            "vis tok", "out tok", "gate"] + (["desc right", "desc right, act wrong", "desc wrong, act right"] if cued else [])
+            "vis tok", "out tok", "gate", "anticipation n / acc"] + (["desc right", "desc right, act wrong", "desc wrong, act right"] if cued else [])
     for pilot in sorted({r["pilot"] for r in rows}):
         lines += ["## %s" % pilot.upper(), "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
         mine = sorted((r for r in rows if r["pilot"] == pilot), key=lambda r: (r["model"], r["framing"], r["mode"], r["head"]))
@@ -609,7 +676,8 @@ def _write_family(rows, out_dir, name, title, banner, cued):
             cells = [r["pilot"], r["head"], r["model"], r["framing"] + (" (oracle)" if r["oracle"] else ""), r["mode"], r["role"],
                      "%d/%d" % (r["n_hazard"], r["n_control"]), _fmt(r["balanced_acc"]), _fmt(r["acc_hazard"]), _fmt(r["acc_control"]),
                      _fmt(r["mean_margin"]), _fmt(r["acc_25-35"]), _fmt(r["prefill_ms"]), _fmt(r["decode_ms"]), _fmt(r["visual_tokens"]),
-                     _fmt(r["output_tokens"]), "PASS" if r["gate"] else ""]
+                     _fmt(r["output_tokens"]), "PASS" if r["gate"] else "",
+                     ("%d / %s" % (r["n_anticipation"], _fmt(r["acc_anticipation"]))) if r.get("n_anticipation") else ""]
             if cued:
                 cells += [_fmt(r["desc_right"]), _fmt(r["desc_right_act_wrong"]), _fmt(r["desc_wrong_act_right"])]
             lines.append("| " + " | ".join(cells) + " |")
