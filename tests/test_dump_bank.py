@@ -181,3 +181,27 @@ def test_the_check_still_fails_when_a_pilot_has_no_frames_before_the_onset(tmp_p
 def test_a_pilot_with_a_control_variant_keeps_its_variant_grouping(tmp_path):
     _fake_manifest(tmp_path, "b2", "stop", "BRAKE", range(-2, 2))
     assert {r["group"] for r in D.write_bank(str(tmp_path))} == {"hazard"}
+
+
+def test_each_run_loads_the_map_of_its_pilot(carla, tmp_path, monkeypatch):
+    from scenarios import c2
+    seen = []
+
+    def connect(host, port, map_name=None):
+        seen.append(map_name)
+        raise SystemExit
+
+    monkeypatch.setattr(R, "connect", connect)
+    for pilot, override, expected in (("c2", None, c2.MAP), ("b2", None, R.MAP), ("c2", "Town05", "Town05")):
+        with pytest.raises(SystemExit):
+            D.child_main({"pilot": pilot, "map": override, "host": "h", "port": 1, "seed": 1, "out": str(tmp_path), "options": {}})
+        assert seen[-1] == expected
+    assert c2.MAP != R.MAP
+
+
+def test_the_run_entry_records_the_map(carla, tmp_path):
+    pytest.importorskip("cv2")
+    ctx = fc.make_ctx(1)
+    D.apply_options(b2, ctx, {"onset_dist_m": 30.0})
+    entry, _ = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path), map_name="Town03")
+    assert entry["map"] == "Town03"

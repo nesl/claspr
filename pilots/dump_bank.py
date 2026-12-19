@@ -205,7 +205,7 @@ def apply_options(module, ctx, options):
     ctx.options = {k: v for k, v in options.items() if k not in own}
 
 
-def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1"):
+def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None):
     """One run, no model in the loop; returns the run entry (dict) and the frame entries; writes the PNGs. ``onset_borrowed``: seconds since the run
     start of the paired hazard's onset, used when this variant has none of its own."""
     import cv2
@@ -272,7 +272,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 pass
         module.teardown()
         R.clean_world(ctx.world)
-    entry = {"level": level, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
+    entry = {"level": level, "map": map_name, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
              "outcome": outcome, "world": "sync", "ego_policy": EGO_POLICY, "camera": camera_name, "channel_order": "RGB",
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
@@ -363,11 +363,14 @@ def write_bank(root):
 # ---- the command line
 def child_main(spec):
     module = R.module_of(spec["pilot"])
-    client, world = R.connect(spec["host"], spec["port"])
+    target = R.map_of(module, spec.get("map"))
+    client, world = R.connect(spec["host"], spec["port"], target)      # loads the pilot's map unless it is the current one
+    import carla
+    world.apply_settings(carla.WorldSettings(synchronous_mode=True, fixed_delta_seconds=R.DT))         # a map load resets the world settings
     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(), spawn_points=world.get_map().get_spawn_points(),
               rng=np.random.default_rng(spec["seed"]), out_dir=spec["out"])
     apply_options(module, ctx, spec["options"])
-    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"])
+    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target)
     merge_manifest(os.path.join(spec["out"], "manifest.json"), spec["pilot"], entry, entries)
     write_bank(os.path.dirname(spec["out"]))
     print("{} {} {} s{}: {} ({} frames, onset {})".format(spec["pilot"], spec["level"], spec["variant"], spec["seed"], entry["status"], len(entries), entry["onset_t_rel"]), flush=True)
@@ -381,6 +384,7 @@ def main(argv=None):
     ap.add_argument("--level", default="L0,L1,L2", help="difficulty levels, in this order (L0 close and exaggerated, L1 the design, L2 from 35 m)")
     ap.add_argument("--opt", action="append", default=[], metavar="K=V", help="extra scene options on top of the level's")
     ap.add_argument("--seeds", default="1-3")
+    ap.add_argument("--map", default=None, help="CARLA map for every run (default: the MAP of each pilot's scenario module)")
     ap.add_argument("--out", default=BANK_ROOT)
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=2600)
@@ -405,7 +409,7 @@ def main(argv=None):
         write_bank(a.out)
         return 0
     import carla
-    client, world = R.connect(a.host, a.port)
+    client, world = R.connect(a.host, a.port, a.map or R.map_of(R.module_of(pilots[0])))
     settings = world.get_settings()
     world.apply_settings(carla.WorldSettings(synchronous_mode=True, fixed_delta_seconds=R.DT))
     failed = 0
@@ -427,7 +431,7 @@ def main(argv=None):
                         if (level, variant, seed) in done:
                             continue
                         spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
-                                "host": a.host, "port": a.port, "max_wall": a.max_wall, "borrow": borrow}
+                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": borrow}
                         os.makedirs(out_dir, exist_ok=True)
                         proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
                         try:
