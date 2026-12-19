@@ -54,6 +54,11 @@ def test_grid_and_selection_keep_the_window_and_skip_missing_frames():
     assert D.select([(0.0, {}, None)], 10.0) == []
 
 
+def test_b3_l2_keeps_a_longer_window():
+    assert D.after_s("b3", "L2") == 3.5 and D.after_s("b3", "L1") == D.AFTER_S and D.after_s("b2", "L2") == D.AFTER_S
+    assert D.grid(10.0, after=D.after_s("b3", "L2"))[-1][0] == 14
+
+
 def test_det_box_is_the_best_iou_match_or_none(tmp_path):
     cv2 = pytest.importorskip("cv2")
     cv2.imwrite(str(tmp_path / "f.png"), np.zeros((20, 20, 3), np.uint8))

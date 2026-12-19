@@ -38,6 +38,7 @@ from scenarios.ctx import Ctx
 
 BANK_ROOT = os.environ.get("PILOT_BANK", "/mnt/ssd/claspr/pilots/bank")
 BEFORE_S, AFTER_S, EVERY_S, MAX_OFFSET_S = 3.0, 2.0, 0.25, 0.06
+AFTER_S_LEVEL = {("b3", "L2"): 3.5}      # a longer window where the child only shows late (hidden at +2 s from 45 m)
 EGO_POLICY = "constant speed, lane keeping, no arm: nobody brakes before or after the onset (brake disabled), the oracle label says what was right"
 HAZARD_FIRST = {"b2": ("stop", "wave"), "b1": ("step_out", "parallel"), "b3": ("prop_child", "prop_only"), "a2": ("step_out", "wait"),
                 "a1": ("ambulance", "walker", "conflict", "control"), "c1": ("white", "grey_left"), "c2": ("taper",)}
@@ -109,6 +110,11 @@ def iou(a, b):
     inter = max(0.0, w) * max(0.0, h)
     union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
     return inter / union if union > 0 else 0.0
+
+
+def after_s(pilot, level):
+    """Seconds kept after the onset for this pilot and level."""
+    return AFTER_S_LEVEL.get((pilot, level), AFTER_S)
 
 
 def grid(onset_t, before=BEFORE_S, after=AFTER_S, every=EVERY_S):
@@ -247,7 +253,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
     (``<level>_<variant>_s<seed>_bev.png``, over the midpoint of the ego and the first key actor)."""
     import cv2
 
-    frames, buffer, rows = queue.Queue(), collections.deque(maxlen=int((BEFORE_S + 1.0) * ctx.cam_hz) + 2), []
+    frames, buffer, rows = queue.Queue(), collections.deque(maxlen=int((BEFORE_S + after_s(pilot, level) + 1.0) * ctx.cam_hz) + 2), []
     R.clean_world(ctx.world)
     built = module.build(ctx, seed, variant)
     camera_name = CAMERA.get(pilot, "front")
@@ -308,7 +314,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick}
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
-                end_t = onset_t + AFTER_S
+                end_t = onset_t + after_s(pilot, level)
             if (end_t is not None and row["t_sim"] >= end_t + MAX_OFFSET_S) or out["done"]:
                 break
             if time.monotonic() - wall0 > max_wall_s or row["t_sim"] - t_start > sim_limit_s:
@@ -325,14 +331,14 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 pass
         module.teardown()
         R.clean_world(ctx.world)
-    entry = {"level": level, "map": map_name, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
+    entry = {"level": level, "window_s": [-BEFORE_S, after_s(pilot, level)], "map": map_name, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
              "outcome": outcome, "world": "sync", "ego_policy": EGO_POLICY, "camera": camera_name, "channel_order": "RGB",
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
              "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction") if k in built["params"]}}
     if entry["status"] == "ok":
         os.makedirs(out_dir, exist_ok=True)
-        for k, offset, (t, record, rgb) in select(list(buffer), onset_t):
+        for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after_s(pilot, level)):
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": k * EVERY_S, "capture_offset_s": offset,
