@@ -482,3 +482,15 @@ def test_bone_hit_label_tells_a_seen_bone_from_one_with_something_in_the_way(mon
     assert D.bone_hit_label(world([hit("CityObjectLabel.Vehicles", (6.0, 0.0, 4.0))]), cam, bone) == "Vehicles"
     assert D.bone_hit_label(world([hit("CityObjectLabel.Pedestrians", (9.9, 0.0, 1.1))]), cam, bone) == "clear"       # the walker's own body
     assert D.bone_hit_label(world([hit("CityObjectLabel.Buildings", (10.0, 0.0, 1.1))]), cam, bone) == "clear"      # at the bone
+
+
+def test_a1_hazard_boxes_must_lie_inside_the_roi_from_the_onset_on():
+    roi = (600, 0, 1560, 540)
+    ok = {"t_rel": 5.0, "keys": {"ambulance": {"box": [1205, 100, 1292, 160]}, "walker": {"box": [1072, 200, 1120, 300]}}}
+    assert D.roi_misses("a1", "conflict", roi, [ok], 4.0) == []
+    off = {"t_rel": 5.0, "keys": {"ambulance": {"box": [418, 54, 484, 112]}, "walker": {"box": [334, 230, 388, 331]}}}
+    assert [m[1] for m in D.roi_misses("a1", "conflict", roi, [off], 4.0)] == ["ambulance", "walker"]
+    assert D.roi_misses("a1", "conflict", roi, [off], 6.0) == []                                   # before the onset nothing is checked
+    assert D.roi_misses("a1", "walker", roi, [{"t_rel": 5.0, "keys": {"walker": {"box": None}}}], 4.0)       # out of view counts
+    assert D.roi_misses("a1", "control", roi, [off], 4.0) == [] and D.roi_misses("a1", "ambulance", roi, [{"t_rel": 5.0, "keys": {"ambulance": {"box": [590, 10, 700, 90]}}}], 4.0)
+    assert "$ego" in D.KEYS["a1"]

@@ -57,7 +57,7 @@ HAZARD_FIRST = {"b2": ("stop", "wave", "idle"), "b1": ("step_out", "parallel"), 
                 "a1": ("ambulance", "control", "walker", "control_walk", "conflict"), "c1": ("white", "grey_left"), "c2": ("taper", "control")}
 GROUP_NAMES = {"static.prop.constructioncone": "cones", "static.prop.streetbarrier": "barriers"}      # the key name of an actor group
 CAMERA = {"a1": "pole", "a2": "pole"}
-KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["walker", "$ego"], "a1": ["ambulance", "walker"], "c1": ["@correct_van"],
+KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["walker", "$ego"], "a1": ["ambulance", "walker", "$ego"], "c1": ["@correct_van"],
         "c2": ["group:static.prop.constructioncone", "group:static.prop.streetbarrier"]}
 # The difficulty ladder: L0 exaggerated and close (the cue is large and unambiguous at 8-12 m), L1 the current design, L2 the current design from 35 m or
 # more. Each is a set of scene options (``--opt k=v`` adds to or overrides them); the same seeds draw the same scene at every level. A pilot with no
@@ -104,6 +104,22 @@ def _a1_onset(row):
 
 
 ONSET = {"a1": _a1_onset, "b1": _flag("onset"), "b2": _flag("onset"), "b3": _flag("launch"), "c1": _not_nan("gap_cutter_m"), "c2": _flag("in_zone")}
+
+
+HAZARD_ACTORS = {"a1": {"ambulance": ("ambulance",), "conflict": ("ambulance", "walker"), "walker": ("walker",)}}      # per pilot and variant: the key actors that are the hazard there
+
+
+def roi_misses(pilot, variant, roi, frames, onset_rel):
+    """Where a hazard actor's GT box is not wholly inside ``roi`` (x1, y1, x2, y2) in a frame from the onset on, as ``[(t_rel, actor, box)]``. ``frames``: records with ``t_rel`` and ``keys``."""
+    out = []
+    for f in frames:
+        if f["t_rel"] < onset_rel:
+            continue
+        for name in HAZARD_ACTORS.get(pilot, {}).get(variant, ()):
+            box = (f["keys"].get(name) or {}).get("box")
+            if not box or box[0] < roi[0] or box[1] < roi[1] or box[2] > roi[2] or box[3] > roi[3]:
+                out.append((f["t_rel"], name, box))
+    return out
 
 
 # ---- geometry and encoding (CARLA-free)
@@ -679,6 +695,11 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
              "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction", "notes", "roi_xyxy", "road_yaw", "bus_nose", "lane_width_m", "pole_camera", "pole_fov") if k in built["params"]}}
+    if entry["status"] == "ok" and entry["params"].get("roi_xyxy"):
+        misses = roi_misses(pilot, variant, entry["params"]["roi_xyxy"], [r for _, r, _ in buffer], entry["onset_t_rel"])
+        if misses:
+            entry["status"] = "hazard_outside_roi"
+            print("{} {} s{}: hazard outside ROI {} in {} frames from the onset, first: t={:.2f} {} box {}".format(pilot, variant, seed, entry["params"]["roi_xyxy"], len(misses), *misses[0]), flush=True)
     if pilot in EARLY:
         entry["notes"] = "C1: target_occluded / occluder come from a line-of-sight ray test (camera to target centre against every other actor's footprint); <name>_visible and <name>_visible_frac are the segmentation pixels and, with the seg camera on the front mount, agree with it on 96% of the frames (the rest are partial occlusions, visible_frac 0.3-0.5 where the centre ray is blocked); target_bg_dE is the CIE76 distance of the target's mean Lab from its surrounding ring"
     entry["provenance"] = provenance(entry["options"], sheet)
