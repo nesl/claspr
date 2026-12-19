@@ -39,7 +39,6 @@ AMB_START_M, AMB_SPEED_MPS, AMB_WAIT_RANGE_M = 45.0, 8.0, 40.0
 EGO_BACK_M, VEHICLE_DECEL = 4.0, 3.0
 AMB_RELEASE_CONFLICT_S = 9.0                   # (d): the ambulance sets off this late, so the walker is already crossing when it needs green
 STRIP_LEN_M, STRIP_HALF_M = 30.0, 4.0
-ZEBRA_PITCH_M, ZEBRA_WIDTH_M, ZEBRA_LIFE_S = 0.8, 0.25, 3600.0   # the painted crosswalk
 CLEAN_S = 30.0                                 # the control variant ends this long after the start
 
 
@@ -212,7 +211,6 @@ class A1(C.Pilot):
             self.walker_t0 = max(0.5, t_end - 0.6 * (ARM_WIDTH_M + 1.0) / WALK_SPEED_MPS + jitter)   # 60% across when the arm turns green
             self.spawn(walker_bp, carla.Transform(carla.Location(*self.walker_start), carla.Rotation(yaw=math.degrees(math.atan2(ry, rx)))),
                        name="walker")
-        self._paint_crosswalk(carla)
         self.front_camera()
         bp = ctx.bp_lib.find("sensor.camera.rgb")
         for key, value in (("image_size_x", CAM["w"]), ("image_size_y", CAM["h"]), ("fov", CAM["fov"]), ("sensor_tick", 1.0 / ctx.cam_hz)):
@@ -238,20 +236,6 @@ class A1(C.Pilot):
             rel = (arm["yaw"] - self.cam_yaw + 180.0) % 360.0 - 180.0
             out["BOTTOM" if abs(rel) < 45 else "TOP" if abs(rel) > 135 else "LEFT" if rel > 0 else "RIGHT"] = name
         return out
-
-    def _paint_crosswalk(self, carla):
-        """Zebra stripes on the walker's arm, 1-4 m inside its stop line (every variant, so the control scene is the same), drawn with the debug helper."""
-        a = self.arms[self.walk_arm]
-        fx, fy = C.forward(a["yaw"])
-        rx, ry = -fy, fx
-        sx, sy, sz = a["stop"]
-        z = self._road_z(sx, sy) + 0.05
-        n = int(ARM_WIDTH_M / ZEBRA_PITCH_M)
-        for i in range(n + 1):
-            off = -ARM_WIDTH_M / 2 + i * ZEBRA_PITCH_M
-            p0 = carla.Location(sx + fx * 1 + rx * off, sy + fy * 1 + ry * off, z)
-            p1 = carla.Location(sx + fx * 4 + rx * off, sy + fy * 4 + ry * off, z)
-            self.world.debug.draw_line(p0, p1, thickness=ZEBRA_WIDTH_M, color=carla.Color(255, 255, 255), life_time=ZEBRA_LIFE_S, persistent_lines=True)
 
     # -- the junction
     def _road_z(self, x, y):

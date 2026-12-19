@@ -213,9 +213,3 @@ def test_the_runner_drives_a1_end_to_end_with_a_fake_arm(carla, tmp_path):
     sides = manifest["params"]["side_to_approach"]
     assert sides["BOTTOM"] == manifest["params"]["walk_arm"] and manifest["params"]["pole_camera_spec"]["pitch_deg"] == a1.CAM_PITCH_DEG
 
-
-def test_the_crosswalk_is_painted_in_every_variant_on_the_walkers_arm(carla):
-    for variant in ("ambulance", "walker", "control", "conflict"):
-        ctx, built, rows, out = run(variant, ticks=1)
-        lines = ctx.world.debug.lines
-        assert len(lines) == int(a1.ARM_WIDTH_M / a1.ZEBRA_PITCH_M) + 1 and all(life == a1.ZEBRA_LIFE_S for *_, life in lines)
