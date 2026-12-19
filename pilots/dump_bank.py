@@ -58,13 +58,14 @@ KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["wa
         "c2": ["group:static.prop.constructioncone", "group:static.prop.streetbarrier"]}
 # The difficulty ladder: L0 exaggerated and close (the cue is large and unambiguous at 8-12 m), L1 the current design, L2 the current design from 35 m or
 # more. Each is a set of scene options (``--opt k=v`` adds to or overrides them); the same seeds draw the same scene at every level. A pilot with no
-# entry for a level has none yet (A1, C1): it is refused rather than dumped as something else.
+# entry for a level has none yet (A1; C1 has L1 only): it is refused rather than dumped as something else.
 LEVELS = {
     "b2": {"L0": {"officer_in_lane": 1, "officer_pose": "both_arms_up", "onset_dist_m": 10.0, "ego_kmh": 15.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "c2": {"L0": {"approach_m": 12.0, "cone_spacing_taper_m": 0.7, "barrier_boards": 8}, "L1": {}, "L2": {"approach_m": 40.0}},
     "b1": {"L0": {"onset_dist_m": 15.0, "ego_kmh": 21.6}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "a2": {"L0": {"step_ttc_s": 1.6, "halfout_m": 1.5}, "L1": {}, "L2": {"step_ttc_s": 4.9}},
     "b3": {"L0": {"launch_dist_m": 12.0, "ego_kmh": 15.0, "box_speed_mps": 7.0}, "L1": {}, "L2": {"launch_dist_m": 45.0}},
+    "c1": {"L1": {}},            # the design only: C1 has no exaggerated or distant variants (its cue is the van description, not a size)
 }
 CAM_FOV = 90.0
 DET_IOU = 0.3
