@@ -123,6 +123,11 @@ def negative_row(row, columns, actors):
     return r
 
 
+def midpoint(a, b):
+    """Row halfway between two pose rows (x, y, z, pitch, yaw, roll of the camera and ego)."""
+    return {k: str((float(a[k]) + float(b[k])) / 2) for k in b if k.startswith(("cam_", "ego_")) and k[4:] in ("x", "y", "z", "pitch", "yaw", "roll")}
+
+
 class Scene:
     """CARLA in synchronous mode with the SB map and weather; the ego is a physics-free actor moved to each pose."""
 
@@ -184,10 +189,11 @@ class Scene:
         for _ in range(WARMUP_TICKS):
             self.tick()
 
-    def render(self, row):
-        """BGR array of the frame at the recorded camera pose."""
-        for _ in range(TICKS_PER_FRAME):
-            self.place(row)
+    def render(self, row, prev=None):
+        """BGR array of the frame at the recorded camera pose; with ``prev`` the first tick sits halfway from the previous pose, so the
+        camera moves between ticks as it did in the run (motion blur, temporal AA history)."""
+        for t in range(TICKS_PER_FRAME):
+            self.place(midpoint(prev, row) if prev is not None and t == 0 else row)
             img = self.tick()
         want, got = pose_tf(row, "cam_").location, img.transform.location
         if abs(got.x - want.x) + abs(got.y - want.y) > 0.02:
@@ -223,13 +229,13 @@ def render(a):
     try:
         for n, seq in enumerate(seqs, 1):
             poses = read_poses(seq)
-            d = os.path.join(a.out, "neg", seq)
+            d = os.path.join(a.out, "neg_moving" if a.moving else "neg", seq)
             os.makedirs(d, exist_ok=True)
             scene.warmup(poses[0])
             neg_rows, pos_rows, neg_actors, pos_actors = [], [], [], []
             others = scene.other_items()
-            for r in poses:
-                cv2.imwrite(os.path.join(d, "cap_%05d.png" % int(r["cap_idx"])), scene.render(r), [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            for i, r in enumerate(poses):
+                cv2.imwrite(os.path.join(d, "cap_%05d.png" % int(r["cap_idx"])), scene.render(r, poses[i - 1] if a.moving and i else None), [cv2.IMWRITE_PNG_COMPRESSION, 1])
                 rec = actor_records(scene.world, r, [obstacle_item(r)] + others, cam)
                 neg_rows.append(negative_row(r, list(poses[0]), rec[1:]))
                 pos_rows.append({**gt_row(r, cam), "actors_json": json.dumps(rec)})
@@ -252,11 +258,11 @@ def replay_pos(a):
     try:
         for n, seq in enumerate(a.seq or sequences(), 1):
             poses = read_poses(seq)
-            d = os.path.join(a.out, "pos_replay", seq)
+            d = os.path.join(a.out, "pos_replay_moving" if a.moving else "pos_replay", seq)
             os.makedirs(d, exist_ok=True)
             scene.warmup(poses[0])
-            for r in poses:
-                cv2.imwrite(os.path.join(d, "cap_%05d.png" % int(r["cap_idx"])), scene.render(r), [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            for i, r in enumerate(poses):
+                cv2.imwrite(os.path.join(d, "cap_%05d.png" % int(r["cap_idx"])), scene.render(r, poses[i - 1] if a.moving and i else None), [cv2.IMWRITE_PNG_COMPRESSION, 1])
             write_csv(os.path.join(d, "gt_frames.csv"), list(poses[0]), poses)
             print("[%d] %s %d frames" % (n, seq, len(poses)), flush=True)
     finally:
@@ -333,6 +339,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", required=True)
     ap.add_argument("--port", type=int, default=2670)
     ap.add_argument("--seq", nargs="*")
+    ap.add_argument("--moving", action="store_true", help="replay_pos: camera moves between the ticks of a frame")
     a = ap.parse_args()
     if a.cmd == "check":
         a.seq = a.seq[0]
