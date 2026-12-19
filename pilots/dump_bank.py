@@ -43,6 +43,7 @@ import numpy as np
 
 from pilots import run as R
 from runners import fm_loop as fl
+from scenarios._common import FRONT_CAMERA_X_M, FRONT_CAMERA_Z_M
 from scenarios.ctx import Ctx
 
 BANK_ROOT = os.environ.get("PILOT_BANK", "/mnt/ssd/claspr/pilots/bank")
@@ -349,16 +350,8 @@ def flat_fields(keys):
     return out
 
 
-def mount_of(cam_t, parent_t):
-    """``(x, y, z, pitch, yaw)`` of a camera at world pose ``cam_t`` relative to its parent (the parent's roll and pitch are taken as 0)."""
-    yaw = math.radians(parent_t.rotation.yaw)
-    dx, dy = cam_t.location.x - parent_t.location.x, cam_t.location.y - parent_t.location.y
-    return (dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw), cam_t.location.z - parent_t.location.z,
-            cam_t.rotation.pitch, cam_t.rotation.yaw - parent_t.rotation.yaw)
-
-
 def spawn_seg(ctx, camera):
-    """An instance-segmentation camera with the pose, size, fov and tick of ``camera`` (attached to its parent, if it has one)."""
+    """An instance-segmentation camera with the pose, size, fov and tick of ``camera`` (a camera with a parent is the ego's front camera: the seg camera gets its mount, as the transforms of a just spawned sensor are not yet the mounted ones)."""
     import carla
 
     bp = ctx.bp_lib.find("sensor.camera.instance_segmentation")
@@ -368,8 +361,7 @@ def spawn_seg(ctx, camera):
     parent = getattr(camera, "parent", None)
     if parent is None:
         return ctx.world.spawn_actor(bp, camera.get_transform())
-    x, y, z, pitch, yaw = mount_of(camera.get_transform(), parent.get_transform())
-    return ctx.world.spawn_actor(bp, carla.Transform(carla.Location(x=x, y=y, z=z), carla.Rotation(pitch=pitch, yaw=yaw)), attach_to=parent)
+    return ctx.world.spawn_actor(bp, carla.Transform(carla.Location(x=FRONT_CAMERA_X_M, z=FRONT_CAMERA_Z_M)), attach_to=parent)
 
 
 WEATHER_FIELDS = ("cloudiness", "precipitation", "precipitation_deposits", "wind_intensity", "sun_azimuth_angle", "sun_altitude_angle", "fog_density",

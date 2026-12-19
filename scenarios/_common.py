@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 
 NUDGE_MAX_M, NUDGE_STEP_M = 2.0, 0.5
+FRONT_CAMERA_X_M, FRONT_CAMERA_Z_M = 1.5, 1.6            # the front camera's mount on the ego, also the segmentation camera's
 
 
 def kmh(v):
@@ -237,7 +238,7 @@ class Pilot:
         bp = self.ctx.bp_lib.find("sensor.camera.rgb")
         for key, value in (("image_size_x", 1280), ("image_size_y", 720), ("fov", 90), ("sensor_tick", 1.0 / self.ctx.cam_hz)):
             bp.set_attribute(key, str(value))
-        self.cameras["front"] = self.world.spawn_actor(bp, carla.Transform(carla.Location(x=1.5, z=1.6)), attach_to=self.ego)
+        self.cameras["front"] = self.world.spawn_actor(bp, carla.Transform(carla.Location(x=FRONT_CAMERA_X_M, z=FRONT_CAMERA_Z_M)), attach_to=self.ego)
         return self.cameras["front"]
 
     def _collision_sensor(self):
