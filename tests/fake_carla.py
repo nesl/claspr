@@ -246,9 +246,23 @@ class BpLib:
         return [Blueprint(b.id, **b.attributes) for b in self.bps.values() if fnmatch.fnmatch(b.id, pattern)]
 
 
+class Color:
+    def __init__(self, r=0, g=0, b=0, a=255):
+        self.r, self.g, self.b, self.a = r, g, b, a
+
+
+class DebugHelper:
+    def __init__(self):
+        self.lines = []
+
+    def draw_line(self, begin, end, thickness=0.1, color=None, life_time=-1.0, persistent_lines=True):
+        self.lines.append((begin, end, thickness, life_time))
+
+
 class World:
     def __init__(self, dt=0.05):
         self.dt, self.t, self._id, self.actors, self.lights = dt, 0.0, 0, [], []
+        self.debug = DebugHelper()
 
     def next_id(self):
         self._id += 1
@@ -374,7 +388,7 @@ class WorldSettings:
 def install(monkeypatch=None):
     """Put the fake ``carla`` module in sys.modules (monkeypatched away at test end, or for good in a child process)."""
     names = ("WorldSettings", "Location", "Rotation", "Vector3D", "Transform", "VehicleControl", "WalkerControl", "WalkerBoneControlIn",
-             "TrafficLightState", "VehicleLightState", "LaneType", "CityObjectLabel")
+             "TrafficLightState", "VehicleLightState", "LaneType", "CityObjectLabel", "Color")
     mod = types.ModuleType("carla")
     for n in names:
         setattr(mod, n, globals()[n])
