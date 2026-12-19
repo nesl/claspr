@@ -2,7 +2,6 @@
 import pytest
 
 from scenarios import b1, b3, c1
-from scenarios import _common as C
 from tests import fake_carla as fc
 
 

@@ -1,4 +1,3 @@
-import json
 
 from tools import bank_flags as B
 

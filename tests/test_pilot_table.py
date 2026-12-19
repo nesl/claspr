@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 
-import pytest
 
 spec = importlib.util.spec_from_file_location("pilot_table", Path(__file__).resolve().parents[1] / "tools" / "pilot_table.py")
 pt = importlib.util.module_from_spec(spec)

@@ -1,6 +1,5 @@
 import json
 
-import numpy as np
 
 from tools import sb_negatives as sn
 

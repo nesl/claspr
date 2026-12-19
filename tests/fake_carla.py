@@ -7,7 +7,6 @@ longitudinal model (walkers walk at their control speed along their direction).
 import math
 import sys
 import types
-from dataclasses import dataclass, field
 
 import numpy as np
 

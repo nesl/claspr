@@ -2,7 +2,6 @@
 import math
 import types
 
-import numpy as np
 import pytest
 
 from scenarios import b1, b3, c1, c2

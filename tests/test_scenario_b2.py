@@ -1,7 +1,5 @@
 """B2 on a fake CARLA: paired seeds, the TTC onset, the pose, the contract keys and the GT row."""
-import math
 
-import numpy as np
 import pytest
 
 from scenarios import b2

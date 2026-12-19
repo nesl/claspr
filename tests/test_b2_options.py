@@ -1,5 +1,4 @@
 """B2 v2 options (officer pose, police car, onset distance, officer scale): every default is today's B2, every option is in params."""
-import math
 import types
 
 import pytest

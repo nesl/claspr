@@ -14,7 +14,6 @@ import csv
 import importlib.util
 import os
 import random
-import sys
 import tempfile
 from pathlib import Path
 

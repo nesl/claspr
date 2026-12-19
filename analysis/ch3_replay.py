@@ -13,7 +13,6 @@ import csv
 import glob
 import os
 import statistics as st
-import subprocess
 
 from analysis import net_traces as N
 from analysis import replay_eval as R

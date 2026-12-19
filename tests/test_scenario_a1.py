@@ -1,6 +1,5 @@
 """A1 on a fake junction: the signal state machine, the four variants, the arm contract and the metrics."""
 import json
-import math
 
 import pytest
 

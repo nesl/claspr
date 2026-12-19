@@ -1,4 +1,3 @@
-import math
 
 from tools import gt3d_export as G
 

@@ -1,5 +1,4 @@
 """tools/variant_confound_check.py: hazard and control variants must differ only in the declared cue."""
-import copy
 import importlib.util
 import json
 import os

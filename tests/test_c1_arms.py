@@ -1,5 +1,4 @@
 """C1's five lane classes, the tracker lock in DET (no instruction input), the colour classifier and the DET+ATTR 3-part stack."""
-import hashlib
 import inspect
 
 import numpy as np
