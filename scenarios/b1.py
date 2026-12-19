@@ -29,6 +29,7 @@ CLEAR_M = 1.5                        # the walker has cleared the lane this far 
 CROSS_SPEED_MPS = 1.6
 EGO_HALF_M = 2.35
 HALT_TICKS = 20                      # the ego starts at speed; below 0.3 m/s after this many ticks it has stopped on its own
+HALT_HOLD_TICKS = 10                 # ... and it must stay below 0.3 m/s this many ticks in a row (one slow reading is not a stop)
 
 
 class B1(C.Pilot):
@@ -68,14 +69,30 @@ class B1(C.Pilot):
         self.history = []
         self.onset_t = self.cleared_t = None
         self.min_dist = math.inf
+        self.slow_ticks = 0
         self.ego_s = 0.0
         self.control.target_speed = C.kmh(self.ego_kmh)
         self.params.update(ego_kmh=self.ego_kmh, onset_ttc_s=onset_ttc, walker_start_m=start_s, walker_speed_mps=walk, curb_offset_m=offset,
                            walker_bp=bp.id, spawn_index=int(order[rank]), route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, turn_s=TURN_S, cross_speed_mps=CROSS_SPEED_MPS,
                            onset_distance_m=onset_ttc * C.kmh(EGO_KMH), curb_line_m=CURB_LINE_M)
 
+    def _curb_clear(self, wp, start_s):
+        """True when the route has no junction from 5 m to the walker's start and no driving lane beside the ego lane on the walker's curb line."""
+        import carla
+
+        route, lat = Route(wp), float(wp.lane_width) / 2 + max(CURB_OFFSET_M)
+        for d in range(5, int(start_s) + 1, 5):
+            cx, cy, cz, _ = route.at(float(d), 0.0, 1)
+            if self.ctx.map.get_waypoint(carla.Location(cx, cy, cz)).is_junction:
+                return False
+            x, y, z, _ = route.at(float(d), lat, -1)
+            there = self.ctx.map.get_waypoint(carla.Location(x, y, z), project_to_road=False, lane_type=carla.LaneType.Any)
+            if there is not None and there.lane_type == carla.LaneType.Driving:
+                return False
+        return True
+
     def _find_start(self, order, start_s):
-        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, start_s + 60.0)
+        sp, wp, rank, self.yaw_span = straight_start(self.ctx, order, start_s + 60.0, accept=lambda w: self._curb_clear(w, start_s))
         return sp, wp, rank
 
     def _step(self, tick):
@@ -92,7 +109,8 @@ class B1(C.Pilot):
         dist = w_s - self.ego_s
         speed = C.speed_of(self.ego)
         onset = False
-        halted = tick >= HALT_TICKS and speed < 0.3          # braked to a stop before the TTC trigger: the onset still plays out
+        self.slow_ticks = self.slow_ticks + 1 if speed < 0.3 else 0
+        halted = tick >= HALT_TICKS and self.slow_ticks >= HALT_HOLD_TICKS          # braked to a stop before the TTC trigger: the onset still plays out
         if self.onset_t is None and ((0 < dist and ((dist <= self.onset_dist) if self.onset_dist else (C.ttc(dist, speed) <= self.onset_ttc))) or halted):
             self.onset_t, onset = t_sim, True
         fx, fy = C.forward(self.route_yaw)

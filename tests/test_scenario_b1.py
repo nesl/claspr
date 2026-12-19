@@ -106,3 +106,18 @@ def test_a_full_stop_before_the_onset_ends_as_stopped_not_timeout(carla):
     for variant in ("step_out", "parallel"):
         ctx, built, rows, out = run(variant, action="BRAKE", ticks=700)
         assert out["outcome"] == "stopped"
+
+
+def test_the_walker_walks_toward_the_ego_facing_it(carla):
+    _, built, rows, _ = run("parallel", ticks=30)
+    walker = built["actors"]["walker"]
+    assert abs(walker.get_transform().rotation.yaw - 180.0) < 1.0 and rows[-1]["walker_x"] < rows[0]["walker_x"]      # the fake road runs along +x
+
+
+def test_a_route_through_a_junction_is_vetoed(carla):
+    ctx = fc.make_ctx(1)
+    pilot = b1.B1(ctx, 1, "step_out")
+    wp = ctx.map.get_waypoint(ctx.spawn_points[0].location)
+    assert pilot._curb_clear(wp, 60.0)
+    ctx.map.get_waypoint = lambda loc, project_to_road=True, lane_type=None: types.SimpleNamespace(is_junction=loc.x > 40.0, lane_type="Sidewalk")
+    assert not pilot._curb_clear(wp, 60.0)

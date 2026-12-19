@@ -12,6 +12,8 @@ from tests import fake_carla as fc
 class Wp:
     """A lane whose heading changes ``bend`` degrees per metre after ``after`` metres."""
     lane_width = 3.5
+    is_junction = False
+    lane_type = "Sidewalk"
 
     def __init__(self, s, bend, after, x=0.0, y=0.0, yaw=0.0):
         self.s, self.bend, self.after, self._x, self._y, self._yaw = s, bend, after, x, y, yaw
@@ -27,7 +29,9 @@ class BendMap:
     def __init__(self, bends):
         self.bends = bends
 
-    def get_waypoint(self, loc):
+    def get_waypoint(self, loc, project_to_road=True, lane_type=None):
+        if not project_to_road:
+            return None
         bend, after = self.bends[int(loc.x)]
         return Wp(0.0, bend, after)
 
@@ -61,7 +65,7 @@ def test_every_pilot_skips_the_bending_spawns_and_logs_the_span(monkeypatch, mod
     for seed in (1, 2, 3):
         ctx = fc.make_ctx(seed)
         straight = fc.Map()
-        ctx.map = types.SimpleNamespace(get_waypoint=lambda loc: Wp(0.0, 0.5, 60.0) if loc.x < 15 else straight.get_waypoint(loc))
+        ctx.map = types.SimpleNamespace(get_waypoint=lambda loc, project_to_road=True, lane_type=None: Wp(0.0, 0.5, 60.0) if loc.x < 15 else straight.get_waypoint(loc, project_to_road, lane_type))
         built = module.build(ctx, seed, variant)
         assert built["params"]["spawn_index"] == 2 and built["params"]["route_yaw_span_deg"] <= 5.0     # only the x=20 spawn is straight
 

@@ -159,6 +159,7 @@ class Light(Actor):
 
 class LaneType:
     Driving = "Driving"
+    Any = "Any"
 
 
 class CityObjectLabel:
@@ -169,6 +170,7 @@ class Waypoint:
     lane_width = 3.5
     lane_type = "Driving"
     lane_id = -1
+    is_junction = False
 
     def __init__(self, x, y=0.0, yaw=0.0):
         self.x, self.y, self.yaw = x, y, yaw
@@ -188,8 +190,8 @@ class Waypoint:
 class Map:
     name = "Town03"
 
-    def get_waypoint(self, loc):
-        return Waypoint(loc.x, loc.y, 0.0)
+    def get_waypoint(self, loc, project_to_road=True, lane_type=None):
+        return Waypoint(loc.x, loc.y, 0.0) if project_to_road else None        # off the lane: nothing, as CARLA
 
 
 class Actors(list):
