@@ -321,7 +321,8 @@ def test_a_hung_run_is_killed_and_retried(carla, monkeypatch, tmp_path, capsys):
             if len(calls) == 1:
                 raise subprocess.TimeoutExpired("child", timeout)         # the first attempt hangs
             path = os.path.join(self.spec["out"], "manifest.json")
-            json.dump({"runs": [{"level": self.spec["level"], "variant": self.spec["variant"], "seed": self.spec["seed"], "status": "ok", "onset_t_rel": 1.0}]}, open(path, "w"))
+            key = {"level": self.spec["level"], "variant": self.spec["variant"], "seed": self.spec["seed"]}
+            json.dump({"runs": [dict(key, status="ok", onset_t_rel=1.0)], "frames": [dict(key, k=k) for k in range(21)]}, open(path, "w"))
             return 0
 
     monkeypatch.setattr(subprocess, "Popen", Child)

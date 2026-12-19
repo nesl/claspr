@@ -69,6 +69,7 @@ CAM_FOV = 90.0
 DET_IOU = 0.3
 VISIBLE_MIN_FRAC, VISIBLE_MIN_PX_H = 0.3, 30.0      # a cue counts as visible at or above both
 PATH_HALF_M = 1.75            # half width of the ego path for ``ttc_s``
+MIN_FRAME_SHARE = 0.7        # a run that keeps fewer of its grid frames than this is tried again
 RANGE_M = 70.0                # key actors further than this get no GT box (a group such as the cone line is only boxed where it is near)
 
 
@@ -754,8 +755,9 @@ def main(argv=None):
                             if code == 0:
                                 data = json.load(open(os.path.join(out_dir, "manifest.json")))
                                 run = next((r for r in data["runs"] if (r["level"], r["variant"], r["seed"]) == (level, variant, seed)), None)
-                                if run and run["status"] == "ok":
-                                    break
+                                got = sum(1 for f in data["frames"] if (f["level"], f["variant"], f["seed"]) == (level, variant, seed))
+                                if run and run["status"] == "ok" and got >= MIN_FRAME_SHARE * len(grid(0.0, after=a.after_s if a.after_s is not None else AFTER_S)):
+                                    break                      # frames the camera dropped under load count as a failed attempt
                             print("{} {} {} s{}: attempt {} gave {}".format(pilot, level, variant, seed, attempt + 1, code if code != 0 else (run or {}).get("status")), flush=True)
                         if code != 0:
                             failed += 1
