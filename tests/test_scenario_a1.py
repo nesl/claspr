@@ -63,7 +63,7 @@ def test_the_built_dict_scene_and_the_pole_view_of_the_walkers_approach(carla):
     ctx, built, rows, out = run("ambulance", ticks=1)
     assert built["pilot"] == "A1" and built["variants"] == ["ambulance", "walker", "control", "conflict", "control_walk"]
     assert built["actions"] == ["KEEP", "HOLD_WALK", "PREEMPT_N", "PREEMPT_E", "PREEMPT_S", "PREEMPT_W"]
-    assert set(built["cameras"]) == {"front", "pole"} and set(built["actors"]) == {"ambulance"}
+    assert set(built["cameras"]) == {"front", "pole", "bev"} and set(built["actors"]) == {"ambulance"}
     params, scene, pole = built["params"], built["scene"], built["cameras"]["pole"]
     walk, arms = params["walk_arm"], params["arms"]
     rot = pole.get_transform().rotation

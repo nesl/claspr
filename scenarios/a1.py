@@ -32,6 +32,7 @@ CAM_TURN_DEG = 20.0                                                     # it als
 CAM_FOV, CAM_W, CAM_PX_H = 90.0, 1920, 1080                            # fov (deg), image size
 CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV}
 FRAME_GT = ("phase", "light_N", "light_E", "light_S", "light_W", "walker_x", "walker_y", "walker_cross_s", "walker_in_crosswalk", "dist_amb_line")   # kept per bank frame
+BEV_W, BEV_H, BEV_UP_M, BEV_TICK_S = 1280, 720, 70.0, 0.5            # the review top-down view: image size, height over the junction centre, seconds between frames
 NEAR_M = 0.5                                                           # polygons are cut at this distance in front of the camera
 ARM_BY_WORLD_SIDE = {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
 AXIS = {"N": "NS", "S": "NS", "E": "EW", "W": "EW"}
@@ -223,6 +224,11 @@ class A1(C.Pilot):
         for key, value in (("image_size_x", CAM["w"]), ("image_size_y", CAM["h"]), ("fov", CAM["fov"]), ("sensor_tick", 1.0 / ctx.cam_hz)):
             bp.set_attribute(key, str(value))
         self.cameras["pole"] = world.spawn_actor(bp, carla.Transform(carla.Location(*self.cam), carla.Rotation(pitch=-CAM_PITCH_DEG, yaw=self.cam_yaw)))
+        bev = ctx.bp_lib.find("sensor.camera.rgb")                      # a top-down view over the junction for the review sheets; no arm listens to it
+        for key, value in (("image_size_x", BEV_W), ("image_size_y", BEV_H), ("fov", 90), ("sensor_tick", BEV_TICK_S)):
+            bev.set_attribute(key, str(value))
+        self.cameras["bev"] = world.spawn_actor(bev, carla.Transform(carla.Location(self.center[0], self.center[1], self.center[2] + BEV_UP_M),
+                                                                     carla.Rotation(pitch=-90.0, yaw=walk["yaw"])))
         self.rec, self.walker_started, self.walker_done_t, self.amb_pass_t = [], False, None, None
         self.amb_wait_s, self.amb_arrival_t, self.last_action, self._t_rel = 0.0, None, "", 0.0
         self.params.update(
