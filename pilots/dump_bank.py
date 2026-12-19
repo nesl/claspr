@@ -727,7 +727,7 @@ def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
                      "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
                      "instruction": run["params"].get("instruction"), "t_from_onset_s": f["t_from_onset_s"], "render_version": run.get("provenance", {}).get("sheet"),
-                     "objects": objects_of(f["keys"]), **flat_fields(f["keys"]), **{k: v for k, v in f.items() if k in ("early", "shared_by_variants", "target_bg_dE", "target_occluded", "occluder", "occlusion_method") or k.startswith(("label_", "region_text_", "instruction_"))}})
+                     "objects": objects_of(f["keys"]), "ego_yaw_deg": ((f.get("pose") or {}).get("ego") or [None] * 5)[4], **flat_fields(f["keys"]), **{k: v for k, v in f.items() if k in ("early", "shared_by_variants", "target_bg_dE", "target_occluded", "occluder", "occlusion_method") or k.startswith(("label_", "region_text_", "instruction_"))}})
     return rows
 
 
