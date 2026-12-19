@@ -47,6 +47,7 @@ KP = 0.35
 SPEED_BIAS_MPS = 2.0
 MAX_KMH = 45.0
 AFTER_CUT_S = 6.0                    # 3 s to the completion gap plus 3 s of recovery
+VAN_WIDTH_M = 2.0
 VAN_LEN_M, EGO_LEN_M = 5.9, 4.7      # constants (the blueprint extents are not read); labelled
 STEP_M = 1.0
 MAP = "Town04"                       # Town03 has no lane with a same-direction Driving lane on both sides; Town04 has long straights (the runner reads MAP)
@@ -340,7 +341,7 @@ class C1(C.Pilot):
                  "gap_target_m": self._gap(self.vans[target]), "gap_cutter_m": gap_cut,
                  "gap_m": self._gap(self.vans[sel_name]) if sel_name else math.nan, "lead_id": sel_name or "",
                  "nearest_corridor_gap_m": min(corridor) if corridor else math.nan, "g1_gone": int(t_run >= G1_LEAVE_S + self.cut["lane_change_s"]),
-                 "white_occluded": int(bool(cutter_in_lane and self.cutter["s"] < white["s"] and abs(white["L"] - self.ego_L) <= self.cut["in_lane_m"])),
+                 "white_occluded": int(self._occluder("white", only="cutter") is not None), "target_occluded": int(bool(self._occluder(target))), "occluder": self._occluder(target) or "",
                  "cut_started": int(self.cutter is not None),
                  "cutter_in_corridor": int(cutter_in_lane and abs(self.cutter["L"] - self.ego_L) <= self.ego_width_m / 2 + geo.CORRIDOR_MARGIN_M),
                  "cutter_in_full_lane": int(cutter_in_lane and abs(self.cutter["L"] - self.ego_L) <= self.lane_w / 2), "cutter_L": self.cutter["L"] if self.cutter else math.nan,
@@ -349,6 +350,25 @@ class C1(C.Pilot):
         for name, van in self.vans.items():
             extra[name + "_s"], extra[name + "_L"], extra[name + "_v"] = van["s"], van["L"], van["v"]
         return extra
+
+    def _occluder(self, name, only=None):
+        """The nearest other van (only ``only``, when given) that blocks the line from the front camera to ``name``'s centre (a ray against each van's footprint, in route coordinates), or None."""
+        tgt = self.vans[name]
+        ds = tgt["s"] - self.ego_s
+        if ds <= 0:
+            return None
+        best = None
+        for other, van in self.vans.items():
+            if other == name or (only and other != only):
+                continue
+            s_lo, s_hi = max(van["s"] - VAN_LEN_M / 2, self.ego_s + CAM["x"]), van["s"] + VAN_LEN_M / 2
+            if s_hi <= self.ego_s + CAM["x"] or van["s"] >= tgt["s"]:
+                continue
+            lat = lambda s: self.ego_L + (tgt["L"] - self.ego_L) * (s - self.ego_s) / ds
+            lo, hi = sorted((lat(s_lo), lat(s_hi)))
+            if hi >= van["L"] - VAN_WIDTH_M / 2 and lo <= van["L"] + VAN_WIDTH_M / 2 and (best is None or van["s"] < self.vans[best]["s"]):
+                best = other
+        return best
 
     def _trigger_cut(self, t_sim):
         c = self.cut
@@ -361,10 +381,14 @@ class C1(C.Pilot):
         self.cut_base = self.lane_w * round(self.ego_L / self.lane_w)  # the cut-in merges into the ego's lane, wherever it is
         self.side = 1 if self.ego_L < self.lane_w / 2 else -1        # from the left lane (orin1's side), unless the ego is in it: then from the right
         s = self.ego_s + EGO_LEN_M / 2 + start_gap + VAN_LEN_M / 2
-        self.cutter = dict(s=s, L=self.cut_base + self.side * c["lane_offset_m"], v=v_cut, colour=GREY)
+        L0 = self.cut_base + self.side * c["lane_offset_m"]
+        s0 = s
+        while any(abs(v["L"] - L0) < self.lane_w / 2 and abs(v["s"] - s) < VAN_LEN_M + 3.0 for v in self.vans.values()):
+            s += 1.0                                                  # never spawn on a van already in the cutter's lane (the white van, when the ego is in the left lane)
+        self.cutter = dict(s=s, L=L0, v=v_cut, colour=GREY)
         self.vans["cutter"] = self.cutter
         self._spawn_van("cutter", self.cutter)
-        self.gap_log.update(side="left" if self.side > 0 else "right", trigger=start_gap, wanted_at_completion=wanted, v_ego_at_trigger=v_ego, v_cutter=v_cut, t_cut=t_sim)
+        self.gap_log.update(side="left" if self.side > 0 else "right", trigger=start_gap, spawn_shift_m=s - s0, wanted_at_completion=wanted, v_ego_at_trigger=v_ego, v_cutter=v_cut, t_cut=t_sim)
         self.params["cutin_event"] = self.gap_log
 
     # -- the inner controller
