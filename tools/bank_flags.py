@@ -76,7 +76,7 @@ def main(argv=None):
     with open(a.bank + ".tmp", "w") as f:
         f.writelines(json.dumps(r) + "\n" for r in rows)
     os.replace(a.bank + ".tmp", a.bank)
-    flags = {r["id"]: {k: 1 for k in ("cue_lowcontrast", "cue_belowheight", "excluded_confound") if r.get(k)} for r in rows}
+    flags = {r["id"]: {k: 1 for k in ("cue_lowcontrast", "cue_belowheight", "excluded_confound", "excluded_render") if r.get(k)} for r in rows}
     paired = {r["id"]: r["paired"] for r in rows}
     for pilot in {r["pilot"] for r in rows}:
         path = os.path.join(root, pilot, "manifest.json")

@@ -676,10 +676,11 @@ def test_load_bank_skips_excluded_geometry_rows_and_counts_them(tmp_path, capsys
     rows = [json.loads(l) for l in open(path)]
     rows[0]["excluded_geometry"] = 1
     rows[1]["excluded_confound"] = 1
+    rows[2]["excluded_render"] = 1
     with open(path, "w") as f:
         f.writelines(json.dumps(r) + "\n" for r in rows)
-    assert len(fo.load_bank(str(tmp_path))) == len(rows) - 2
-    assert "dropped 2 rows" in capsys.readouterr().err
+    assert len(fo.load_bank(str(tmp_path))) == len(rows) - 3
+    assert "dropped 3 rows" in capsys.readouterr().err
 
 
 def test_reorder_relabels_inline_options_of_the_c2_speed_head():

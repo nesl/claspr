@@ -153,18 +153,17 @@ class Result:
 
 
 # ---- the bank
-EXCLUDE_FLAGS = ("excluded_confound", "excluded_geometry")
 
 
 def load_bank(path):
-    """Rows of ``<path>/bank.jsonl`` (or the .jsonl file itself) without the ``excluded_confound`` and ``excluded_geometry`` ones (the count is printed to stderr); ``image`` paths made absolute. Missing optional fields are None."""
+    """Rows of ``<path>/bank.jsonl`` (or the .jsonl file itself) without the rows carrying any ``excluded_*`` flag (the count is printed to stderr); ``image`` paths made absolute. Missing optional fields are None."""
     file = path if path.endswith(".jsonl") else os.path.join(path, "bank.jsonl")
     base = os.path.dirname(file)
     rows, dropped = [], 0
     for line in open(file):
         if line.strip():
             r = json.loads(line)
-            if any(r.get(flag) for flag in EXCLUDE_FLAGS):
+            if any(v for k, v in r.items() if k.startswith("excluded_")):
                 dropped += 1
                 continue
             for key in ("gt_box", "det_box", "dist_m", "instruction", "keywords", "keywords_absent", "group", "seed", "t"):
@@ -175,7 +174,7 @@ def load_bank(path):
             r["graded"] = grade(r)
             rows.append(r)
     if dropped:
-        print("load_bank: dropped %d rows flagged %s" % (dropped, " / ".join(EXCLUDE_FLAGS)), file=sys.stderr)
+        print("load_bank: dropped %d rows flagged excluded_*" % dropped, file=sys.stderr)
     return rows
 
 

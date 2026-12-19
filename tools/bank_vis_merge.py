@@ -4,7 +4,7 @@
 
 DIR holds ``bank.jsonl`` and ``<pilot>/manifest.json``. Rows are matched on (level, variant, seed, k). For each key actor the new ``px_h, visible_px, visible_frac,
 occl_frac, visible`` replace the old ones (in the manifest frame and the flat bank-row fields); a row without a match keeps its old values and gets
-``visibility_source = "old"``, a matched row ``"new"``. A matched row whose label differs between the two renders gets ``render_mismatch = 1``. The
+``visibility_source = "old"``, a matched row ``"new"``. A matched row whose label differs between the two renders gets ``excluded_render = 1``, and so does its partner (same level, seed and frame index in every other variant). The
 visibility-derived flags (cue_lowcontrast; a belowheight flag is left as it is) are recomputed from the merged rows by ``tools/bank_flags.py``; a summary of the changes is written
 to ``<old>/<pilot>/vis_merge.json`` and the manifest's ``flags_applied``.
 """
@@ -27,9 +27,10 @@ def frame_key(f):
 
 
 def merge(old_frames, new_frames):
-    """Edits ``old_frames`` in place; returns {matched, unmatched, render_mismatch, visible_changed} counts."""
+    """Edits ``old_frames`` in place; returns {matched, unmatched, excluded_render, visible_changed} counts."""
     new = {frame_key(f): f for f in new_frames}
-    stats = dict(matched=0, unmatched=0, render_mismatch=0, visible_changed=0)
+    stats = dict(matched=0, unmatched=0, excluded_render=0, visible_changed=0)
+    bad = set()
     for f in old_frames:
         n = new.get(frame_key(f))
         if n is None:
@@ -39,8 +40,7 @@ def merge(old_frames, new_frames):
         stats["matched"] += 1
         f["visibility_source"] = "new"
         if n["label"] != f["label"]:
-            f["render_mismatch"] = 1
-            stats["render_mismatch"] += 1
+            bad.add((f["level"], f["seed"], f["k"]))
         for name, key in f["keys"].items():
             fresh = n["keys"].get(name)
             if fresh is None:
@@ -48,6 +48,10 @@ def merge(old_frames, new_frames):
             if key.get("visible") != fresh.get("visible"):
                 stats["visible_changed"] += 1
             key.update({field: fresh.get(field) for field in FIELDS})
+    for f in old_frames:
+        if (f["level"], f["seed"], f["k"]) in bad:
+            f["excluded_render"] = 1
+            stats["excluded_render"] += 1
     return stats
 
 
@@ -70,8 +74,8 @@ def main(argv=None):
             continue
         r.update(dump_bank.flat_fields(f["keys"]))
         r["visibility_source"] = f["visibility_source"]
-        if f.get("render_mismatch"):
-            r["render_mismatch"] = 1
+        if f.get("excluded_render"):
+            r["excluded_render"] = 1
         for k in FLAGS:
             r.pop(k, None)
     root = a.old
