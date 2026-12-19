@@ -21,8 +21,7 @@ The bank file ``<out>/bank.jsonl`` (rows: id, pilot, variant, seed, t, image, la
 after every run and after ``--det``; it is what pilots.fm_offline reads.
 Visibility, per key actor and frame (``keys[name]``; flat on each frame entry and bank row, see ``flat_fields``: ``<name>_px_h`` etc., the B3 child's ``visible_*``, ``occl_frac``, ``ttc_s`` unprefixed; ``render_version`` = the ``--sheet`` value): the GT box is a 3D projection and ignores occlusion, so a same-tick, same-pose instance-segmentation camera
 says what is really there. ``px_h``: height in px of the (image-clipped) GT box. ``visible_px``: pixels of the actor (instance id = G + 256 * B) inside its GT box.
-``visible_frac``: ``visible_px`` over the box area; the box is the projected 3D box, so an unoccluded actor fills about all of it (0.99-1.0 for the B3 child) but a thin or
-turned one can fill less (approximate). ``occl_frac`` = 1 - ``visible_frac``. ``visible``: ``visible_frac`` >= 0.3 and ``px_h`` >= 30 (the label of whether a cue can be seen at all). ``dist_m`` is
+``visible_frac``: ``visible_px`` over what the actor fills of its box when unoccluded (``reference_fill``: the fill in the run's frame with most pixels; the box is the projected 3D box, so a walker's silhouette fills about 0.4 of it), at most 1 (approximate; an actor hidden all run reads 1 where it shows). ``occl_frac`` = 1 - ``visible_frac``. ``visible``: ``visible_frac`` >= 0.3 and ``px_h`` >= 30 (the label of whether a cue can be seen at all). ``dist_m`` is
 ``distance_m``. ``ttc_s``: seconds until the ego, at its speed along its heading, reaches the point where the actor enters the ego path (a strip of +-1.75 m about the
 ego heading): straight ahead, from the actor's own velocity; None when it is behind, not approaching the path, or the ego is stopped. All of them are None where the actor has no GT box. Instance ids are not actor ids: an actor's id is the one most often under the middle of its box over
 the run (``calibrate``, frames weighted by box area, so the near, least occluded ones decide); a group (the cones) has none, so only its ``px_h``. Each run entry records ``ego_policy``, the onset and where it came from, the world mode and ``bridge_gpu`` (env BRIDGE_GPU). Every run is a child
@@ -169,21 +168,33 @@ def visible_px(ids, box, instance):
 
 def calibrate(votes):
     """The instance id of an actor from ``[(ids, box)]`` of the frames where it has a box: the id most often under the middle of its box, each frame
-    weighted by the box area (a near actor is the least occluded); None if no frame has an id there (0 is none)."""
+    weighted by the box area (a near actor is the least occluded). An id with under half of its image pixels inside the box is an occluder or the scenery (a van
+    that hides the actor in most frames), not the actor, and gets no vote; None if no frame has an id there (0 is none)."""
     weight = collections.Counter()
     for ids, box in votes:
         x1, y1, x2, y2 = box
         mid = ids[int(y1 + 0.25 * (y2 - y1)):int(y2 - 0.25 * (y2 - y1)) + 1, int(x1 + 0.25 * (x2 - x1)):int(x2 - 0.25 * (x2 - x1)) + 1]
-        found = np.bincount(mid.ravel())
+        found = np.bincount(mid.ravel(), minlength=1)
+        inside = np.bincount(ids[int(y1):int(y2), int(x1):int(x2)].ravel(), minlength=len(found))[:len(found)]
+        total = np.bincount(ids.ravel(), minlength=len(found))[:len(found)]
         found[0] = 0
+        found[2 * inside < total] = 0
         if found.any():
             weight[int(found.argmax())] += (x2 - x1) * (y2 - y1)
     return weight.most_common(1)[0][0] if weight else None
 
 
-def visibility(ids, box, instance):
+def reference_fill(votes, instance):
+    """How much of its GT box an unoccluded actor fills (its silhouette over the projected 3D box): the fill of the frame of ``[(ids, box)]`` where
+    ``instance`` has the most pixels, the nearest and least occluded one; 1.0 if it has none."""
+    best = max(((visible_px(ids, box, instance), box) for ids, box in votes), key=lambda c: c[0][0], default=((0, 1), None))
+    count, area = best[0]
+    return count / area if count else 1.0
+
+
+def visibility(ids, box, instance, fill=1.0):
     """``{px_h, visible_px, visible_frac, occl_frac, visible}`` of an actor from its GT box and the instance ids of the frame (all but ``px_h`` None without a
-    box, ids or ``instance``)."""
+    box, ids or ``instance``). ``visible_frac`` is the pixels over ``fill`` of the box area (``reference_fill``), at most 1."""
     out = dict.fromkeys(("px_h", "visible_px", "visible_frac", "occl_frac", "visible"))
     if box is None:
         return out
@@ -191,7 +202,7 @@ def visibility(ids, box, instance):
     if ids is None or instance is None:
         return out
     count, area = visible_px(ids, box, instance)
-    frac = count / area
+    frac = min(1.0, count / (area * fill))
     return dict(out, visible_px=count, visible_frac=frac, occl_frac=1.0 - frac, visible=frac >= VISIBLE_MIN_FRAC and out["px_h"] >= VISIBLE_MIN_PX_H)
 
 
@@ -537,9 +548,12 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         os.makedirs(out_dir, exist_ok=True)
         instance = {name: calibrate([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]])
                     for name, actors in keys.items() if len(actors) == 1}
+        fill = {name: reference_fill([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]], instance[name])
+                for name in instance if instance[name] is not None}
+
         def emit(k, offset, record, rgb, from_onset, **extra):
             for name, key in record["keys"].items():
-                key.update(visibility(record["ids"], key["box"], instance.get(name)))
+                key.update(visibility(record["ids"], key["box"], instance.get(name), fill.get(name, 1.0)))
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": from_onset, "capture_offset_s": offset,

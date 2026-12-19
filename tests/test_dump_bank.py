@@ -243,12 +243,29 @@ def test_visibility_counts_the_actors_pixels_in_its_box():
     assert D.visibility(ids, None, 7)["px_h"] is None and D.visibility(None, [0, 0, 5, 5], 7)["visible"] is None and D.visibility(ids, [0, 0, 5, 5], None)["px_h"] == 5
 
 
+def test_visibility_is_relative_to_the_unoccluded_fill():
+    ids = np.zeros((20, 20), np.int32)
+    ids[0:10, 0:4] = 7                                    # a thin actor in a 10 x 10 box: it fills 0.4 of it, in full view
+    assert D.visibility(ids, [0, 0, 10, 10], 7)["visible_frac"] == 0.4
+    fill = D.reference_fill([(ids, [0, 0, 10, 10]), (np.zeros((20, 20), np.int32), [0, 0, 10, 10])], 7)
+    assert fill == 0.4 and D.visibility(ids, [0, 0, 10, 10], 7, fill)["visible_frac"] == 1.0
+    assert D.reference_fill([(np.zeros((20, 20), np.int32), [0, 0, 10, 10])], 7) == 1.0
+
+
 def test_calibrate_takes_the_id_under_the_middle_of_the_big_boxes():
     near, far = np.zeros((20, 20), np.int32), np.zeros((20, 20), np.int32)
     near[2:18, 2:18] = 5
     far[8:12, 8:12] = 9                                   # an occluder over a small, far box
     assert D.calibrate([(far, [8, 8, 12, 12]), (near, [2, 2, 18, 18])]) == 5
     assert D.calibrate([(np.zeros((9, 9), np.int32), [1, 1, 8, 8])]) is None
+
+
+def test_calibrate_does_not_take_the_van_that_hides_the_actor():
+    hidden, seen = np.zeros((40, 40), np.int32), np.zeros((40, 40), np.int32)
+    hidden[:, 10:] = 3                                    # a van over the whole right side: the actor's box is inside it
+    seen[:, 10:] = 3
+    seen[10:20, 14:18] = 8                                # the actor in front of the van
+    assert D.calibrate([(hidden, [12, 10, 20, 20])] * 3 + [(seen, [14, 10, 18, 20])]) == 8
 
 
 def test_ttc_to_the_ego_path():
