@@ -208,6 +208,11 @@ class Map:
     def get_waypoint(self, loc, project_to_road=True, lane_type=None):
         return Waypoint(loc.x, loc.y, 0.0) if project_to_road else None        # off the lane: nothing, as CARLA
 
+    crosswalks = ()
+
+    def get_crosswalks(self):
+        return list(self.crosswalks)
+
 
 class Actors(list):
     def filter(self, pattern):

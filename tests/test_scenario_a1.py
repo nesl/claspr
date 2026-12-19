@@ -68,8 +68,9 @@ def test_the_built_dict_scene_and_the_pole_view_of_the_walkers_approach(carla):
     walk, arms = params["walk_arm"], params["arms"]
     rot = pole.get_transform().rotation
     assert pole.attributes["image_size_x"] == str(a1.CAM["w"]) and pole.attributes["fov"] == str(a1.CAM["fov"])
-    assert rot.pitch == -a1.CAM_PITCH_DEG and rot.yaw == arms[walk]["yaw"]                  # looks along the controlled vehicle's approach
-    assert params["pole_camera_spec"] == {"height_m": a1.CAM_H, "pitch_deg": a1.CAM_PITCH_DEG, "yaw_deg": arms[walk]["yaw"], "behind_stop_line_m": a1.CAM_BACK_M,
+    cam_yaw = params["pole_camera_spec"]["yaw_deg"]
+    assert rot.pitch == -a1.CAM_PITCH_DEG and rot.yaw == cam_yaw and abs(cam_yaw - arms[walk]["yaw"]) == a1.CAM_TURN_DEG   # along the controlled vehicle's approach, turned a little
+    assert params["pole_camera_spec"] == {"height_m": a1.CAM_H, "pitch_deg": a1.CAM_PITCH_DEG, "yaw_deg": cam_yaw, "turn_deg": a1.CAM_TURN_DEG, "behind_stop_line_m": a1.CAM_BACK_M,
                                           "right_of_lane_m": a1.CAM_SIDE_M, "fov_deg": a1.CAM_FOV, "width": a1.CAM["w"], "height": a1.CAM["h"]}
     assert set(scene) >= {"approaches", "crosswalk", "phase_end", "red_approaches", "side_to_approach"}
     sides = scene["side_to_approach"]
@@ -77,7 +78,7 @@ def test_the_built_dict_scene_and_the_pole_view_of_the_walkers_approach(carla):
     assert sides["BOTTOM"] == walk and sides["TOP"] == a1.OPPOSITE[walk]                    # its own approach is the near one
     inside = lambda poly: len(poly) >= 3 and all(0 <= u <= a1.CAM["w"] and 0 <= v <= a1.CAM["h"] for u, v in poly)
     assert all(inside(poly) for poly in scene["approaches"].values()) and inside(scene["crosswalk"])     # every approach and the crosswalk are in frame
-    u, v = a1.project(tuple(params["pole_camera"]), arms[walk]["yaw"], arms[walk]["stop"])
+    u, v = a1.project(tuple(params["pole_camera"]), cam_yaw, arms[walk]["stop"])
     assert 0 < u < a1.CAM["w"] and 0 < v < a1.CAM["h"]                                      # the stop line is in frame
     assert json.dumps(params, default=str)
     assert scene["red_approaches"](0.0) and set(scene["red_approaches"](0.0)) <= {"N", "E", "S", "W"} and scene["phase_end"](0.0) in (True, False)
@@ -215,3 +216,18 @@ def test_the_runner_drives_a1_end_to_end_with_a_fake_arm(carla, tmp_path):
     sides = manifest["params"]["side_to_approach"]
     assert sides["BOTTOM"] == manifest["params"]["walk_arm"] and manifest["params"]["pole_camera_spec"]["pitch_deg"] == a1.CAM_PITCH_DEG
 
+
+
+def test_the_crosswalk_is_the_painted_one_ahead_of_the_stop_point_else_the_stand_in(carla):
+    ctx, built, rows, out = run("walker", ticks=1)
+    pilot = built["oracle"].__self__
+    arm = pilot.arms[pilot.walk_arm]
+    assert pilot._crosswalk_of(arm) == (a1.CROSSWALK_INSET_M, 0.0, a1.ARM_WIDTH_M / 2, False)         # the fake map paints none
+    fx, fy = a1.C.forward(arm["yaw"])
+    rx, ry = -fy, fx
+    corner = lambda ahead, lat: fc.Location(arm["stop"][0] + fx * ahead + rx * lat, arm["stop"][1] + fy * ahead + ry * lat, 0.0)
+    cw = [corner(12.0, -6.0), corner(12.0, 7.0), corner(15.0, 7.0), corner(15.0, -6.0), corner(12.0, -6.0)]       # 13 m across, 3 m deep
+    behind = [corner(-9.0, -6.0), corner(-9.0, 7.0), corner(-6.0, 7.0), corner(-6.0, -6.0), corner(-9.0, -6.0)]
+    ctx.map.crosswalks = behind + cw
+    ahead, lat, half, painted = pilot._crosswalk_of(arm)
+    assert painted and (ahead, lat, half) == pytest.approx((13.5, 0.5, 6.5))

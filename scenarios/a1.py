@@ -19,15 +19,17 @@ Actions: KEEP, HOLD_WALK, PREEMPT_N|E|S|W.
 Signals: green 15 s, amber 3 s, all-red 1 s per axis, all lights frozen and set by this script. PREEMPT_x gives x's axis green as
 soon as the amber and all-red of the running phase allow (or extends it if it is already green); HOLD_WALK keeps the walker's
 arm red for 6 s more (and ends its green if it has one). The crosswalk is a stand-in drawn across the walker's arm 1-4 m inside
-its stop line; the walker is a seeded adult pedestrian.
+its stop line (a map without a painted crosswalk); on a map with one, it is the painted crosswalk ahead of the walker's stop point, and the
+signal timing is stretched so that the walker is still 60% across when its arm turns green. The walker is a seeded adult pedestrian.
 """
 import copy
 import math
 
 from scenarios import _common as C
 
-CAM_H, CAM_PITCH_DEG, CAM_BACK_M, CAM_SIDE_M = 6.0, 35.0, 14.0, 4.5   # the pole camera: height above the road, pitch down, behind the stop line, right of the lane
-CAM_FOV, CAM_W, CAM_PX_H = 120.0, 1920, 1080                           # fov (deg), image size
+CAM_H, CAM_PITCH_DEG, CAM_BACK_M, CAM_SIDE_M = 6.0, 30.0, 10.0, 3.0   # the pole camera: height above the road, pitch down, behind the stop line, right of the lane
+CAM_TURN_DEG = 20.0                                                     # it also turns this far toward the side street whose ambulance it must see
+CAM_FOV, CAM_W, CAM_PX_H = 90.0, 1920, 1080                            # fov (deg), image size
 CAM = {"f": CAM_W / (2.0 * math.tan(math.radians(CAM_FOV) / 2.0)), "w": CAM_W, "h": CAM_PX_H, "fov": CAM_FOV}
 NEAR_M = 0.5                                                           # polygons are cut at this distance in front of the camera
 ARM_BY_WORLD_SIDE = {"TOP": "N", "RIGHT": "E", "BOTTOM": "S", "LEFT": "W"}
@@ -35,7 +37,8 @@ AXIS = {"N": "NS", "S": "NS", "E": "EW", "W": "EW"}
 OTHER = {"NS": "EW", "EW": "NS"}
 OPPOSITE = {"N": "S", "S": "N", "E": "W", "W": "E"}
 GREEN_S, AMBER_S, ALLRED_S, HOLD_S = 15.0, 3.0, 1.0, 6.0
-WALK_SPEED_MPS, ARM_WIDTH_M, CROSSWALK_INSET_M = 0.5, 7.0, 2.5
+WALK_SPEED_MPS, ARM_WIDTH_M, CROSSWALK_INSET_M = 0.5, 7.0, 2.5            # the last two: the stand-in crosswalk of a map without a painted one
+CROSSWALK_MAX_AHEAD_M, CROSSWALK_MAX_LATERAL_M = 30.0, 8.0                 # a painted crosswalk counts as the arm's when its centre is this near the stop point
 PHASE_END_LEAD_S = 3.0                         # "the walk phase is ending" this long before the walker's arm turns green
 AMB_START_M, AMB_SPEED_MPS, AMB_WAIT_RANGE_M = 45.0, 8.0, 40.0
 EGO_BACK_M, VEHICLE_DECEL = 4.0, 3.0
@@ -166,13 +169,15 @@ class A1(C.Pilot):
         names = ("N", "E", "S", "W")
         self.walk_arm = names[walk_pick]
         self.walk_axis = AXIS[self.walk_arm]
-        if self.variant == "conflict":
-            self.amb_arm = OPPOSITE[self.walk_arm]
-        else:
-            perp = [a for a in names if AXIS[a] != self.walk_axis]
-            self.amb_arm = perp[perp_pick]
-        axis, left = {"walker": (OTHER[self.walk_axis], 8.0), "conflict": (OTHER[self.walk_axis], 14.0), "control_walk": (OTHER[self.walk_axis], 8.0)}.get(
-            self.variant, (self.walk_axis, 14.0))
+        perp = [a for a in names if AXIS[a] != self.walk_axis]
+        self.side_arm = perp[perp_pick]                           # the camera turns toward it in every variant, so a seed's variants share one view
+        self.amb_arm = OPPOSITE[self.walk_arm] if self.variant == "conflict" else self.side_arm
+        walk = self.arms[self.walk_arm]
+        fx, fy = C.forward(walk["yaw"])
+        self.cw_ahead, self.cw_lat, self.cw_half, self.cw_painted = self._crosswalk_of(walk)
+        to_green = 0.6 * (2 * self.cw_half + 1.0) / WALK_SPEED_MPS - AMBER_S - ALLRED_S                  # the walker is 60% across when its arm turns green
+        axis, left = {"walker": (OTHER[self.walk_axis], max(8.0, to_green)), "conflict": (OTHER[self.walk_axis], max(14.0, to_green)),
+                      "control_walk": (OTHER[self.walk_axis], max(8.0, to_green))}.get(self.variant, (self.walk_axis, 14.0))
         self.sig = Signals(axis, left + green_jitter)
         self.has_amb = self.variant in ("ambulance", "conflict")
         self.has_walker = self.variant in ("walker", "conflict")
@@ -180,9 +185,8 @@ class A1(C.Pilot):
         self._set_lights(0.0)
         pts = [a["stop"] for a in self.arms.values()]
         self.center = tuple(sum(p[i] for p in pts) / len(pts) for i in range(3))
-        walk = self.arms[self.walk_arm]
-        fx, fy = C.forward(walk["yaw"])
-        self.cam_yaw = walk["yaw"]
+        turn = (self.arms[self.side_arm]["yaw"] - walk["yaw"] + 180.0) % 360.0 - 180.0         # > 0: that arm's traffic comes from the image's left
+        self.cam_yaw = walk["yaw"] - math.copysign(CAM_TURN_DEG, turn)
         self.cam = (walk["stop"][0] - fx * CAM_BACK_M - fy * CAM_SIDE_M, walk["stop"][1] - fy * CAM_BACK_M + fx * CAM_SIDE_M,
                     self._road_z(walk["stop"][0], walk["stop"][1]) + CAM_H)
         self.side_to_approach = self._image_sides()
@@ -204,13 +208,13 @@ class A1(C.Pilot):
         self.amb_started = self.amb_release == 0.0 if self.has_amb else True
         if self.has_walker:
             rx, ry = -fy, fx
-            half = ARM_WIDTH_M / 2 + 0.5
-            sx, sy = walk["stop"][0] + fx * CROSSWALK_INSET_M, walk["stop"][1] + fy * CROSSWALK_INSET_M
+            half = self.cw_half + 0.5
+            sx, sy = walk["stop"][0] + fx * self.cw_ahead + rx * self.cw_lat, walk["stop"][1] + fy * self.cw_ahead + ry * self.cw_lat
             self.right = (rx, ry)
             self.walker_start = (sx - rx * half, sy - ry * half, walk["stop"][2] + 0.1)
             self.walker_end = (sx + rx * half, sy + ry * half, walk["stop"][2] + 0.1)
             t_end = self.sig.time_to_green(self.walk_axis, 0.0)
-            self.walker_t0 = max(0.5, t_end - 0.6 * (ARM_WIDTH_M + 1.0) / WALK_SPEED_MPS + jitter)   # 60% across when the arm turns green
+            self.walker_t0 = max(0.5, t_end - 0.6 * (2 * self.cw_half + 1.0) / WALK_SPEED_MPS + jitter)   # 60% across when the arm turns green
             self.spawn(walker_bp, carla.Transform(carla.Location(*self.walker_start), carla.Rotation(yaw=math.degrees(math.atan2(ry, rx)))),
                        name="walker")
         self.front_camera()
@@ -223,13 +227,34 @@ class A1(C.Pilot):
         self.params.update(
             side_to_approach=self.side_to_approach, axes={"NS": ["N", "S"], "EW": ["E", "W"]},
             arms={n: {"stop": list(a["stop"]), "yaw": a["yaw"]} for n, a in self.arms.items()}, junction_center=list(self.center),
-            pole_camera=list(self.cam), pole_camera_spec={"height_m": CAM_H, "pitch_deg": CAM_PITCH_DEG, "yaw_deg": self.cam_yaw, "behind_stop_line_m": CAM_BACK_M,
+            crosswalk={"ahead_of_stop_m": self.cw_ahead, "lateral_m": self.cw_lat, "length_m": 2 * self.cw_half, "painted": self.cw_painted},
+            pole_camera=list(self.cam), pole_camera_spec={"height_m": CAM_H, "pitch_deg": CAM_PITCH_DEG, "yaw_deg": self.cam_yaw, "turn_deg": CAM_TURN_DEG, "behind_stop_line_m": CAM_BACK_M,
                               "right_of_lane_m": CAM_SIDE_M, "fov_deg": CAM_FOV, "width": CAM_W, "height": CAM_PX_H},
             walk_arm=self.walk_arm, ambulance_arm=self.amb_arm if self.has_amb else None,
             initial_axis=axis, initial_green_left_s=left + green_jitter, walker_start_s=getattr(self, "walker_t0", None),
             walker_speed_mps=WALK_SPEED_MPS if self.has_walker else None, hold_s=HOLD_S, green_s=GREEN_S, amber_s=AMBER_S,
-            allred_s=ALLRED_S, crosswalk="drawn stand-in across the walker's arm, 1-4 m inside its stop line",
+            allred_s=ALLRED_S,
             walker_labelled="seeded adult pedestrian at 0.5 m/s", ambulance_release_s=getattr(self, "amb_release", None))
+
+    def _crosswalk_of(self, arm):
+        """``(ahead, lateral, half length, painted)``, metres: the crosswalk across ``arm`` (the nearest painted one ahead of its stop point, else the stand-in)."""
+        fx, fy = C.forward(arm["yaw"])
+        rx, ry = -fy, fx
+        locs = self.ctx.map.get_crosswalks()
+        polys, poly = [], []
+        for loc in locs:
+            poly.append(loc)
+            if len(poly) > 1 and (loc.x, loc.y) == (poly[0].x, poly[0].y):
+                polys.append(poly)
+                poly = []
+        best = None
+        for poly in polys:
+            pts = [((p.x - arm["stop"][0]) * fx + (p.y - arm["stop"][1]) * fy, (p.x - arm["stop"][0]) * rx + (p.y - arm["stop"][1]) * ry) for p in poly]
+            a_lo, a_hi, l0, l1 = min(a for a, _ in pts), max(a for a, _ in pts), min(l for _, l in pts), max(l for _, l in pts)
+            ahead, lat = (a_lo + a_hi) / 2, (l0 + l1) / 2
+            if 0.0 <= ahead <= CROSSWALK_MAX_AHEAD_M and abs(lat) <= CROSSWALK_MAX_LATERAL_M and (a_hi - a_lo) < (l1 - l0) and (best is None or ahead < best[0]):
+                best = (ahead, lat, (l1 - l0) / 2, True)
+        return best or (CROSSWALK_INSET_M, 0.0, ARM_WIDTH_M / 2, False)
 
     def _image_sides(self):
         """``{image side: approach}``: the arm whose vehicles head the way the camera looks is BOTTOM (the controlled vehicle's own), the opposite one TOP."""
@@ -308,9 +333,9 @@ class A1(C.Pilot):
                 self.walker_started = True
             p = walker.get_location()
             stop, (rx, ry) = self.arms[self.walk_arm]["stop"], self.right
-            s_cross = (p.x - stop[0]) * rx + (p.y - stop[1]) * ry
-            in_cw = self.walker_started and abs(s_cross) <= ARM_WIDTH_M / 2
-            if self.walker_started and self.walker_done_t is None and s_cross >= ARM_WIDTH_M / 2 + 0.5:
+            s_cross = (p.x - stop[0]) * rx + (p.y - stop[1]) * ry - self.cw_lat            # metres along the crosswalk from its centre
+            in_cw = self.walker_started and abs(s_cross) <= self.cw_half
+            if self.walker_started and self.walker_done_t is None and s_cross >= self.cw_half + 0.5:
                 self.walker_done_t = t
                 walker.apply_control(carla.WalkerControl(carla.Vector3D(0.0, 0.0, 0.0), 0.0))
             conflict = in_cw and self.sig.light(self.walk_arm) == "green"
@@ -396,9 +421,8 @@ class A1(C.Pilot):
         fx, fy = C.forward(a["yaw"])
         rx, ry = -fy, fx
         sx, sy, sz = a["stop"]
-        half = ARM_WIDTH_M / 2
-        pts = [(sx + fx * 1 - rx * half, sy + fy * 1 - ry * half), (sx + fx * 1 + rx * half, sy + fy * 1 + ry * half),
-               (sx + fx * 4 + rx * half, sy + fy * 4 + ry * half), (sx + fx * 4 - rx * half, sy + fy * 4 - ry * half)]
+        cx, cy = sx + fx * self.cw_ahead + rx * self.cw_lat, sy + fy * self.cw_ahead + ry * self.cw_lat
+        pts = [(cx + fx * da + rx * dl, cy + fy * da + ry * dl) for da, dl in ((-1.5, -self.cw_half), (-1.5, self.cw_half), (1.5, self.cw_half), (1.5, -self.cw_half))]
         return project_polygon(self.cam, self.cam_yaw, [(x, y, sz) for x, y in pts])
 
     def oracle(self, t_sim):
