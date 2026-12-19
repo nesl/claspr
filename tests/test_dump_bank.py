@@ -88,7 +88,7 @@ def test_a_b2_run_dumps_rgb_frames_with_labels_boxes_and_a_manifest(carla, tmp_p
     ctx = fc.make_ctx(1)
     D.apply_options(b2, ctx, {"onset_dist_m": 30.0})
     entry, frames = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path), level="L2")
-    assert entry["status"] == "ok" and entry["channel_order"] == "RGB" and entry["level"] == "L2" and "brake disabled" in entry["ego_policy"]
+    assert entry["status"] == "ok" and entry["channel_order"] == "RGB" and entry["moving_camera"] is True and entry["level"] == "L2" and "brake disabled" in entry["ego_policy"]
     assert entry["onset_source"] == "pilot" and frames
     ks = [f["k"] for f in frames]
     assert ks == sorted(ks) and min(ks) < 0 <= max(ks)

@@ -474,7 +474,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
         module.teardown()
         R.clean_world(ctx.world)
     entry = {"level": level, "window_s": [-BEFORE_S, after], "map": map_name, "options": dict(ctx.options, **getattr(module, "OPTIONS", {})), "variant": variant, "seed": seed, "onset_t_rel": (onset_t - t_start) if onset_t is not None else None, "onset_source": source,
-             "outcome": outcome, "world": "sync", "ego_policy": ORACLE_POLICY if policy == "oracle" else EGO_POLICY, "camera": camera_name, "channel_order": "RGB",
+             "outcome": outcome, "world": "sync", "ego_policy": ORACLE_POLICY if policy == "oracle" else EGO_POLICY, "camera": camera_name, "moving_camera": camera_name == "front", "channel_order": "RGB",
              "rgb_check_sky_blue_minus_red": checked, "bridge_gpu": os.environ.get("BRIDGE_GPU") or None,
              "key_actors": sorted(keys), "weather": weather_of(ctx.world), "actor_types": actor_types(keys), "status": "ok" if onset_t is not None and buffer else ("no_onset" if onset_t is None else "no_frames"),
              "params": {k: built["params"].get(k) for k in ("ego_kmh", "onset_ttc_s", "correct_van", "instruction", "notes") if k in built["params"]}}
