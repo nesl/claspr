@@ -1,8 +1,8 @@
 """B1: curb pedestrian intent (docs/scenario_pilots.md).
 
-The ego drives at 40 km/h. A walker on the right curb walks along it in the ego's direction from far ahead (the same in both variants until the
+The ego drives at 40 km/h. A walker on the right curb walks along it toward the ego, facing it, from far ahead (the same in both variants until the
 onset). When the ego is ``ONSET_TTC_S`` (~2.5 s, about 28 m at 40 km/h) from the walker the variant plays out, paired by seed:
-``step_out``: the walker stops, turns to face the lane (``TURN_S``) and walks across it; ``parallel``: it keeps walking along the curb.
+``step_out``: the walker stops, turns to face the lane (``TURN_S``) and walks across it; ``parallel``: it keeps walking along the curb toward the ego.
 The onset TTC uses the ego's speed and the walker's route distance (the walker's own 1.4 m/s is ignored; labelled).
 
 Arm actions {GO, SLOW, BRAKE}: GO holds 40 km/h, SLOW 15 km/h, BRAKE stops. The oracle (human arms' fallback) is GO until the onset, then
@@ -60,7 +60,7 @@ class B1(C.Pilot):
         self.lat = self.lane_w / 2 + offset
         x, y, z, yaw = self.route.at(start_s, self.lat, -1)
         self.route_yaw = yaw
-        self.spawn(bp, carla.Transform(carla.Location(x, y, z + 0.1), carla.Rotation(yaw=yaw)), name="walker")
+        self.spawn(bp, carla.Transform(carla.Location(x, y, z + 0.1), carla.Rotation(yaw=yaw + 180.0)), name="walker")      # facing the ego
         self.front_camera()
         self.history = []
         self.onset_t = self.cleared_t = None
@@ -95,12 +95,12 @@ class B1(C.Pilot):
         fx, fy = C.forward(self.route_yaw)
         lx, ly = C.forward(self.route_yaw - 90.0)                     # to the left of the route
         if self.onset_t is None or self.variant == "parallel":
-            walker.apply_control(carla.WalkerControl(carla.Vector3D(fx, fy, 0.0), self.walk_speed))
+            walker.apply_control(carla.WalkerControl(carla.Vector3D(-fx, -fy, 0.0), self.walk_speed))
         else:
             since = t_sim - self.onset_t
             if since < self.turn_s:                                       # stop and turn to face the lane
-                walker.apply_control(carla.WalkerControl(carla.Vector3D(fx, fy, 0.0), 0.0))
-                yaw = self.route_yaw - 90.0 * since / self.turn_s
+                walker.apply_control(carla.WalkerControl(carla.Vector3D(-fx, -fy, 0.0), 0.0))
+                yaw = self.route_yaw + 180.0 + 90.0 * since / self.turn_s
                 walker.set_transform(carla.Transform(wl, carla.Rotation(yaw=yaw)))
             elif self.cleared_t is None and w_lat > -(self.lane_w / 2 + CLEAR_M):
                 walker.apply_control(carla.WalkerControl(carla.Vector3D(lx, ly, 0.0), self.cross_speed))
