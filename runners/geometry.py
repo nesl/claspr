@@ -3,10 +3,33 @@
 Conventions (CARLA / Unreal, left-handed): x forward, y right, z up. A transform is
 a 4x4 matrix mapping local to world (same as `carla.Transform.get_matrix()`).
 Pinhole camera: u = fx * y/x + cx, v = cy - fy * z/x, fx = fy = W / (2 tan(fov/2)).
+
+The DET in-path corridor (every pilot, one definition): the ego's swept path, ``EGO_WIDTH_M + 2 * CORRIDOR_MARGIN_M`` wide, laid along the
+ego's planned path (the lane-centre samples ahead, or for A2 the bus-lane strip); see :func:`swept_corridor`. The full-lane polygon is the same
+construction with the lane width and no margin (``scene["lane_full"]``, the DET-LANE arm).
 """
 import math
 
 import numpy as np
+
+
+EGO_WIDTH_M = 1.9            # the ego (Model 3) body width, a constant like the vans' lengths (the blueprint extents are not read)
+CORRIDOR_MARGIN_M = 0.3      # the corridor's margin per side
+
+
+def swept_corridor(path_xyz, width_m, margin_m=CORRIDOR_MARGIN_M):
+    """World polygon ``[(x, y, z)]`` of a strip ``width_m + 2 * margin_m`` wide along ``path_xyz`` (two or more points, the planned path):
+    the left edge out, the right edge back, each point offset along the path's normal (the mean of its two segments' directions). CARLA
+    frame, so the left of a heading is (sin yaw, -cos yaw)."""
+    half = width_m / 2.0 + margin_m
+    edges = ([], [])
+    for i, p in enumerate(path_xyz):
+        a, b = path_xyz[max(i - 1, 0)], path_xyz[min(i + 1, len(path_xyz) - 1)]
+        n = math.hypot(b[0] - a[0], b[1] - a[1])
+        fx, fy = (b[0] - a[0]) / n, (b[1] - a[1]) / n
+        for edge, sign in zip(edges, (1.0, -1.0)):
+            edge.append((p[0] + sign * fy * half, p[1] - sign * fx * half, p[2]))
+    return edges[0] + edges[1][::-1]
 
 
 def rot_matrix(pitch, yaw, roll):

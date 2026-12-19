@@ -27,7 +27,7 @@ import bisect
 import math
 
 from scenarios import _common as C
-from scenarios.b2 import CAM, LANE_SAMPLES_M, project
+from scenarios.b2 import CAM, lane_pixels, lane_world
 
 CUTIN = {"trigger_s": 30.0, "lane_change_s": 3.0, "lane_offset_m": 3.5, "d0_m": 5.0, "h_s": 1.0, "in_lane_m": 1.75,
          "rel_speed_kmh_choices": (0.0, -10.0), "gap_factor_choices": (0.5, 1.0), "unsafe_gap_m": 5.0}
@@ -403,19 +403,13 @@ class C1(C.Pilot):
             return self.ego.get_transform()
         return min(self.history, key=lambda h: abs(h[0] - t_capture))[1]
 
-    def lane(self, t_capture):
+    def lane(self, t_capture, full=False):
         et = self._ego_at(t_capture)
-        wp = self.ctx.map.get_waypoint(et.location)
-        left, right = [], []
-        for s in LANE_SAMPLES_M:
-            w = wp.next(s)[0]
-            fx, fy = C.forward(w.transform.rotation.yaw)
-            half, loc = w.lane_width / 2, w.transform.location
-            for edge, sign in ((left, -1), (right, 1)):
-                px = project((et.location.x, et.location.y, et.location.z, et.rotation.yaw), (loc.x - fy * half * sign, loc.y + fx * half * sign, loc.z))
-                if px:
-                    edge.append(px)
-        return C.clip_to_image(left + right[::-1], CAM["w"], CAM["h"])
+        pose = (et.location.x, et.location.y, et.location.z, et.rotation.yaw)
+        return lane_pixels(pose, lane_world(self.ctx.map, et.location, full))
+
+    def lane_full(self, t_capture):
+        return self.lane(t_capture, full=True)
 
     def gap_m(self, box, t_capture):
         """Bumper gap from a box's bottom edge on a flat road: depth = f * camera height / (v - cy), less the camera-to-bumper offset."""
@@ -430,7 +424,7 @@ class C1(C.Pilot):
     def build(self):
         built = super().build()
         built.update(pilot="C1", params=self.params, oracle=self.oracle, instruction=self.INSTRUCTION,
-                     scene={"lane": self.lane, "width": CAM["w"], "target_gap_m": TARGET_GAP_M, "gap_m": self.gap_m,
+                     scene={"lane": self.lane, "lane_full": self.lane_full, "width": CAM["w"], "target_gap_m": TARGET_GAP_M, "gap_m": self.gap_m,
                             "cones_in_lane": False})
         return built
 

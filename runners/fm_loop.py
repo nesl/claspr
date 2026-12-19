@@ -6,7 +6,7 @@ overwritten one is counted in ``skipped``), ``poll(t_now)`` (the decisions finis
 A two-head pilot (C1, C2) gives ``"<head 1>|<head 2>"``, e.g. ``"LEFT|HOLD"``. ``arm.prompts`` holds each head's prompt text and sha256,
 ``arm.triggers`` the DET+HUMAN trigger times (sim s).
 
-Arms (``make_arm(name, ...)``): det (YOLO26m PT FP16 and the pilot's hand rule), det_human0 / det_human30 (DET, but a pilot-specific trigger zone
+Arms (``make_arm(name, ...)``): det (YOLO26m PT FP16 and the pilot's hand rule on the swept-path corridor), det_lane (the same on the whole ego lane), det_human0 / det_human30 (DET, but a pilot-specific trigger zone
 makes the ego or signal hold a safe stop, wait T_h simulation seconds, then apply the oracle action), fm4b / fm9b (Qwen3.5 on vLLM: the
 Appendix P prompts, one token per head restricted to the option letters, both heads of a two-head pilot in ONE batch on the same image),
 simlingo (C1, C2: the instruction text and the frame go to SimLingo).
@@ -30,7 +30,8 @@ ENUMS = {
     "C2": {"lane": ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN", "STOP"]},
 }
 SCENE_KEYS = {   # key: (type, what; "(t)" = a value or a function of t_capture; "(box, t)" = a function of a pixel box and t_capture)
-    "lane": "polygon [(x, y)] of the ego lane (A2: the lane beside the bus), (t)",
+    "lane": "polygon [(x, y)] of the DET in-path corridor: the ego's swept path, vehicle width + 0.3 m per side (runners.geometry.swept_corridor), (t)",
+    "lane_full": "polygon [(x, y)] of the whole ego lane (A2: the lane beside the bus), the DET-LANE sensitivity arm, (t)",
     "crosswalk": "polygon [(x, y)], (t)", "approaches": "{name: polygon}, the red ones in red_approaches, (t)",
     "red_approaches": "set of approach names whose signal is red, (t)", "phase_end": "bool, the walk phase is ending, (t)",
     "light": "'green' | 'amber' | 'red', (t)", "width": "image width in pixels, static", "target_gap_m": "float, static",
@@ -491,12 +492,15 @@ class Arm:
 
 
 def make_arm(name, detector=None, vlm=None, simlingo=None):
-    """``name``: det, det_human0, det_human30, det_attr (C1 only), fm4b, fm9b or simlingo. ``detector`` = yolo26m_fp16(...); ``vlm`` = ``{"fm4b": (llm, tokenizer,
+    """``name``: det, det_lane, det_human0, det_human30, det_attr (C1 only), fm4b, fm9b or simlingo. ``detector`` = yolo26m_fp16(...); ``vlm`` = ``{"fm4b": (llm, tokenizer,
     sampling_cls, build_prompt), "fm9b": (...)}``; ``simlingo`` = ``call(frame, text)``."""
     def make(pilot, built):
-        if name in ("det", "det_human0", "det_human30"):
-            det = DetBackend(detector, pilot, built["scene"])
-            return det if name == "det" else DetHumanBackend(det, built["oracle"], float(name[len("det_human"):]))
+        if name in ("det", "det_lane", "det_human0", "det_human30"):
+            scene = built["scene"]
+            if name == "det_lane" and "lane_full" in scene:          # A1 has no ego lane: det_lane is det there
+                scene = dict(scene, lane=scene["lane_full"])
+            det = DetBackend(detector, pilot, scene)
+            return det if name in ("det", "det_lane") else DetHumanBackend(det, built["oracle"], float(name[len("det_human"):]))
         if name == "det_attr":
             if pilot != "C1":
                 raise ValueError("det_attr is the C1 arm (instruction by colour and side); got %s" % pilot)

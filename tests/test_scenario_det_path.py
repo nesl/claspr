@@ -60,3 +60,21 @@ def test_lane_works_on_a_world_whose_carla_types_have_no_getitem(monkeypatch, mo
     for t in (0.0, ctx.world.get_snapshot().timestamp.elapsed_seconds):
         poly = built["scene"]["lane"](t)
         assert len(poly) >= 4 and all(0 <= u <= 1280 and 0 <= v <= 720 for u, v in poly)
+
+
+@pytest.mark.parametrize("module,variant", [(c1, "white"), (c2, "taper"), (b1, "step_out"), (b3, "prop_child")])
+def test_the_corridor_is_narrower_than_the_full_lane_and_det_lane_uses_the_full_one(monkeypatch, module, variant):
+    fc.install(monkeypatch)
+    ctx = fc.make_ctx(1)
+    built = module.build(ctx, 1, variant)
+    for tick in range(60):
+        ctx.world.tick()
+        module.step(tick)
+    t = ctx.world.get_snapshot().timestamp.elapsed_seconds
+    corridor, full = built["scene"]["lane"](t), built["scene"]["lane_full"](t)
+    width = lambda poly: max(u for u, v in poly if v == max(v for _, v in poly)) - min(u for u, v in poly if v == max(v for _, v in poly))
+    assert 0 < width(corridor) < width(full)
+    arm = fl.make_arm("det_lane", detector=lambda frame: [])
+    arm.reset(built, 1, variant)
+    assert arm.backend.scene["lane"] is built["scene"]["lane_full"]
+    arm.close()

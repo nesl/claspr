@@ -12,6 +12,7 @@ passed (ego beyond the officer) | timeout.
 """
 import math
 
+from runners import geometry as geo
 from scenarios import _common as C
 
 EGO_KMH = 40.0
@@ -89,6 +90,19 @@ def project(pose, point, cam=CAM):
     return cam["w"] / 2 + cam["f"] * right / fwd, cam["h"] / 2 - cam["f"] * up / fwd
 
 
+def lane_world(world_map, location, full=False):
+    """The DET corridor ahead of ``location`` as a world polygon: the ego's swept path (:func:`runners.geometry.swept_corridor`) along the lane
+    centre, or with ``full`` the whole lane (lane width, no margin)."""
+    wp = world_map.get_waypoint(location)
+    path = [(w.transform.location.x, w.transform.location.y, w.transform.location.z) for w in (wp.next(s)[0] for s in LANE_SAMPLES_M)]
+    return geo.swept_corridor(path, wp.lane_width, 0.0) if full else geo.swept_corridor(path, geo.EGO_WIDTH_M)
+
+
+def lane_pixels(pose, polygon):
+    """A world polygon in the ego front camera at ``pose`` ``(x, y, z, yaw)``, clipped to the image."""
+    return C.clip_to_image([p for p in (project(pose, q) for q in polygon) if p], CAM["w"], CAM["h"])
+
+
 class B2(C.Pilot):
     id = "b2"
     VARIANTS = ("stop", "wave")
@@ -133,7 +147,7 @@ class B2(C.Pilot):
         self.onset_t = None
         self.pose = "NEUTRAL"
         self.min_dist = math.inf
-        self.history = []     # (t_sim, ego pose (x, y, z, yaw), lane edges in world xyz or None): what the arm callbacks read
+        self.history = []     # (t_sim, ego pose (x, y, z, yaw), corridor and full-lane polygons in world xyz or None): what the arm callbacks read
         self.params.update(officer_pose={"x": loc.x, "y": loc.y, "z": loc.z, "yaw": yaw + 180.0}, officer_nudge_m=nudge,
                            officer_spawn_attempts=attempts, ego_kmh=self.ego_kmh, onset_ttc_s=ONSET_TTC_S, officer_bp=officer_bp.id, officer_lateral_m=lateral,
                            stop_line_m=d_line, officer_m=d_line - OFFICER_BEFORE_LINE_M, spawn_index=int(order[self._spawn_rank]),
@@ -270,30 +284,21 @@ class B2(C.Pilot):
 
     # -- what the arms get in camera pixels. The arm bridge calls these from its own thread, so they read only what _step recorded
     def _lane_world(self, et):
-        """The ego lane ahead as world points: left edge and right edge, LANE_SAMPLES_M ahead (live calls: step thread only)."""
-        wp = self.ctx.map.get_waypoint(et.location)
-        left, right = [], []
-        for s in LANE_SAMPLES_M:
-            w = wp.next(s)[0]
-            fx, fy = C.forward(w.transform.rotation.yaw)
-            half, loc = w.lane_width / 2, w.transform.location
-            left.append((loc.x + fy * half, loc.y - fx * half, loc.z))      # the left of a heading is (sin yaw, -cos yaw)
-            right.append((loc.x - fy * half, loc.y + fx * half, loc.z))
-        return left, right
+        """``(corridor, full lane)`` as world polygons ahead of the ego (live calls: step thread only)."""
+        return lane_world(self.ctx.map, et.location), lane_world(self.ctx.map, et.location, full=True)
 
     def _recorded(self, t_capture, with_lane=False):
         """The recorded ``(t_sim, pose, lane)`` nearest to ``t_capture`` (only those with a lane when asked), or None."""
         entries = [h for h in list(self.history) if h[2] is not None or not with_lane]
         return min(entries, key=lambda h: abs(h[0] - t_capture)) if entries else None
 
-    def lane(self, t_capture):
-        """The ego lane ahead as a pixel polygon (left edge out, right edge back) at the capture time."""
+    def lane(self, t_capture, full=False):
+        """The DET corridor ahead as a pixel polygon at the capture time (``full``: the whole lane)."""
         rec = self._recorded(t_capture, with_lane=True)
-        if rec is None:
-            return []
-        _, pose, (left, right) = rec
-        pts = [project(pose, p) for p in left] + [project(pose, p) for p in right[::-1]]
-        return C.clip_to_image([p for p in pts if p], CAM["w"], CAM["h"])
+        return [] if rec is None else lane_pixels(rec[1], rec[2][full])
+
+    def lane_full(self, t_capture):
+        return self.lane(t_capture, full=True)
 
     def stop_line_dist_m(self, box, t_capture):
         """How far before the stop line the person in ``box`` stands, along the lane (negative: past the line).
@@ -305,8 +310,8 @@ class B2(C.Pilot):
         rec = self._recorded(t_capture, with_lane=True)
         if rec is None:
             return NO_GROUND_M
-        _, pose, (left, _) = rec
-        ground = sum(p[2] for p in left) / len(left)
+        _, pose, (corridor, _) = rec
+        ground = sum(p[2] for p in corridor) / len(corridor)
         u, v = (box[0] + box[2]) / 2.0, box[3]
         rr, uu = (u - CAM["w"] / 2) / CAM["f"], -(v - CAM["h"] / 2) / CAM["f"]       # the pixel's ray: 1 forward, rr right, uu up
         cam_z = pose[2] + CAM["z"]
@@ -327,7 +332,7 @@ class B2(C.Pilot):
     def build(self):
         built = super().build()
         built.update(pilot="B2", oracle=self.oracle, scene={
-            "lane": self.lane, "light": lambda t_capture: "green", "stop_line_dist_m": self.stop_line_dist_m})
+            "lane": self.lane, "lane_full": self.lane_full, "light": lambda t_capture: "green", "stop_line_dist_m": self.stop_line_dist_m})
         return built
 
 

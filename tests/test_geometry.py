@@ -1,4 +1,6 @@
 
+import math
+
 import numpy as np
 
 from runners import geometry as geo
@@ -77,3 +79,16 @@ def test_footprint_overlap():
     side = geo.bbox_corners_world(geo.tf_matrix(2.0, -1.0, 0), (0, 0, 0.9), (0.2, 0.2, 0.9))
     assert geo.boxes_overlap_2d(ego, near)
     assert not geo.boxes_overlap_2d(ego, far) and not geo.boxes_overlap_2d(ego, side)
+
+
+def test_swept_corridor_is_width_plus_margins_along_the_path():
+    poly = geo.swept_corridor([(0, 0, 0.1), (10, 0, 0.1), (20, 0, 0.1)], 1.9)          # heading +x: left is -y
+    assert len(poly) == 6 and all(p[2] == 0.1 for p in poly)
+    assert poly[:3] == [(0, -1.25, 0.1), (10, -1.25, 0.1), (20, -1.25, 0.1)] and poly[3:] == [(20, 1.25, 0.1), (10, 1.25, 0.1), (0, 1.25, 0.1)]
+    assert max(p[1] for p in geo.swept_corridor([(0, 0, 0), (10, 0, 0)], 3.5, 0.0)) == 1.75      # no margin: the full lane
+
+
+def test_swept_corridor_follows_a_bend():
+    poly = geo.swept_corridor([(0, 0, 0), (10, 0, 0), (20, 10, 0), (20, 20, 0)], 2.0, 0.0)
+    left, right = poly[:4], poly[4:][::-1]
+    assert all(abs(math.hypot(l[0] - r[0], l[1] - r[1]) - 2.0) < 1e-9 for l, r in zip(left, right))

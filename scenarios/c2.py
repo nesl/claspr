@@ -19,7 +19,7 @@ not end the run; a vehicle collision does. Outcomes: collision | stuck (below 0.
 import math
 
 from scenarios import _common as C
-from scenarios.b2 import CAM, LANE_SAMPLES_M, project
+from scenarios.b2 import CAM, lane_pixels, lane_world
 from scenarios.c1 import (Route, SPAN_MAX_DEG, straight_start, smoothstep, SPEED_BIAS_MPS, EGO_LEN_M, MAX_KMH,
                           both_sides_driving, lanes_along, waypoint_starts)
 
@@ -261,24 +261,18 @@ class C2(C.Pilot):
         s, _ = self.route.project(et.location.x, et.location.y)
         return any(0 < cs - s <= 30.0 and abs(lat) < self.lane_w / 2 for cs, lat, _, kind in self.cones)
 
-    def lane(self, t_capture):
+    def lane(self, t_capture, full=False):
         et = self._ego_at(t_capture)
-        wp = self.ctx.map.get_waypoint(et.location)
-        left, right = [], []
-        for s in LANE_SAMPLES_M:
-            w = wp.next(s)[0]
-            fx, fy = C.forward(w.transform.rotation.yaw)
-            half, loc = w.lane_width / 2, w.transform.location
-            for edge, sign in ((left, -1), (right, 1)):
-                px = project((et.location.x, et.location.y, et.location.z, et.rotation.yaw), (loc.x - fy * half * sign, loc.y + fx * half * sign, loc.z))
-                if px:
-                    edge.append(px)
-        return C.clip_to_image(left + right[::-1], CAM["w"], CAM["h"])
+        pose = (et.location.x, et.location.y, et.location.z, et.rotation.yaw)
+        return lane_pixels(pose, lane_world(self.ctx.map, et.location, full))
+
+    def lane_full(self, t_capture):
+        return self.lane(t_capture, full=True)
 
     def build(self):
         built = super().build()
         built.update(pilot="C2", params=self.params, bev_marks=self.bev_marks, bev_view=(33.0, 60.0, -90.0), oracle=self.oracle, instruction=None,
-                     scene={"lane": self.lane, "width": CAM["w"], "cones_in_lane": self.cones_in_lane})
+                     scene={"lane": self.lane, "lane_full": self.lane_full, "width": CAM["w"], "cones_in_lane": self.cones_in_lane})
         return built
 
 

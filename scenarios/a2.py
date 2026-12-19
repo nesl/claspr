@@ -14,6 +14,7 @@ CLEAR otherwise. Outcomes: collision_walker | off_route (the ego hit scenery, wh
 """
 import math
 
+from runners import geometry as geo
 from scenarios import _common as C
 from scenarios.c1 import Route, straight_start
 
@@ -225,11 +226,16 @@ class A2(C.Pilot):
         self.warn = action == "WARN"
 
     # -- what the arms get (pole camera pixels)
-    def _lane_polygon(self):
+    def _lane_polygon(self, full=False):
+        """The ego lane in the pole camera: the swept corridor along the lane centre (``full``: the whole lane, strip from edge to edge)."""
         W = self.W
-        corners = [(-LANE_BEFORE_M, -0.5 * W), (-LANE_BEFORE_M, -1.5 * W), (LANE_AFTER_M, -1.5 * W), (LANE_AFTER_M, -0.5 * W)]
-        pts = [project_cam(self.pole, (self.O[0] + self.f[0] * a + self.r[0] * b, self.O[1] + self.f[1] * a + self.r[1] * b, self.ground))
-               for a, b in corners]
+        if full:
+            world = [(self.O[0] + self.f[0] * a + self.r[0] * b, self.O[1] + self.f[1] * a + self.r[1] * b, self.ground)
+                     for a, b in ((-LANE_BEFORE_M, -0.5 * W), (-LANE_BEFORE_M, -1.5 * W), (LANE_AFTER_M, -1.5 * W), (LANE_AFTER_M, -0.5 * W))]
+        else:
+            world = geo.swept_corridor([(self.O[0] + self.f[0] * a - self.r[0] * W, self.O[1] + self.f[1] * a - self.r[1] * W, self.ground)
+                                        for a in (-LANE_BEFORE_M, LANE_AFTER_M)], geo.EGO_WIDTH_M)
+        pts = [project_cam(self.pole, p) for p in world]
         return C.clip_to_image([p for p in pts if p], POLE["w"], POLE["h"])
 
     def edge_dist_m(self, box, t_capture):
@@ -255,7 +261,7 @@ class A2(C.Pilot):
 
     def build(self):
         built = super().build()
-        built.update(pilot="A2", oracle=self.oracle, scene={"lane": self._lane_polygon(), "edge_dist_m": self.edge_dist_m})
+        built.update(pilot="A2", oracle=self.oracle, scene={"lane": self._lane_polygon(), "lane_full": self._lane_polygon(full=True), "edge_dist_m": self.edge_dist_m})
         return built
 
 

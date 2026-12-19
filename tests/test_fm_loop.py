@@ -302,3 +302,9 @@ def test_the_vlm_prompt_is_rendered_with_thinking_off():
     assert fl.render_prompt(Processor(), "What now?") == "rendered"
     assert seen["enable_thinking"] is False and seen["add_generation_prompt"] is True and seen["tokenize"] is False
     assert seen["messages"][0]["content"] == [{"type": "image"}, {"type": "text", "text": "What now?"}]
+
+
+def test_a_foot_on_the_lane_line_brakes_on_the_full_lane_but_not_on_the_corridor():
+    full, corridor = [(300, 600), (500, 600), (450, 300), (350, 300)], [(320, 600), (480, 600), (440, 300), (360, 300)]
+    officer = det("person", (317, 440, 343, 466))                    # foot (330, 466): inside the lane edge (x 322) and outside the corridor edge (x 338)
+    assert fl.rule_b3([officer], dict(SCENE, lane=full)) == "BRAKE" and fl.rule_b3([officer], dict(SCENE, lane=corridor)) == "GO"

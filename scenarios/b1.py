@@ -37,7 +37,7 @@ class B1(C.Pilot):
     VARIANTS = ("step_out", "parallel")
     ACTIONS = ("GO", "SLOW", "BRAKE")
     MAX_TICKS = 700
-    lane = C2.lane
+    lane, lane_full = C2.lane, C2.lane_full
     _ego_at = C2._ego_at
 
     def _build(self):
@@ -178,7 +178,7 @@ class B1(C.Pilot):
     def build(self):
         built = super().build()
         built.update(pilot="B1", bev_marks=self.bev_marks, params=self.params, oracle=self.oracle, label=self.label, instruction=None,
-                     scene={"lane": self.lane, "width": CAM["w"], "target_gap_m": 15.0, "curb_dist_m": self.curb_dist_m,
+                     scene={"lane": self.lane, "lane_full": self.lane_full, "width": CAM["w"], "target_gap_m": 15.0, "curb_dist_m": self.curb_dist_m,
                             "range_m": self.range_m})
         return built
 

@@ -40,7 +40,7 @@ class B3(C.Pilot):
     VARIANTS = ("prop_child", "prop_only")
     ACTIONS = ("GO", "SLOW", "BRAKE")
     MAX_TICKS = 700
-    lane = C2.lane                     # the ego lane as a pixel polygon (needs self.history, self.ctx, _ego_at)
+    lane, lane_full = C2.lane, C2.lane_full                     # the ego lane as a pixel polygon (needs self.history, self.ctx, _ego_at)
     _ego_at = C2._ego_at
 
     def _build(self):
@@ -182,7 +182,7 @@ class B3(C.Pilot):
     def build(self):
         built = super().build()
         built.update(pilot="B3", params=self.params, oracle=self.oracle, instruction=None,
-                     scene={"lane": self.lane, "width": CAM["w"], "target_gap_m": 15.0})
+                     scene={"lane": self.lane, "lane_full": self.lane_full, "width": CAM["w"], "target_gap_m": 15.0})
         return built
 
 
