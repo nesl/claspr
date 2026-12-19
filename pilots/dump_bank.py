@@ -147,6 +147,19 @@ def after_s(pilot, level):
     return AFTER_S_LEVEL.get((pilot, level), AFTER_S)
 
 
+def history_select(buffer, onset_t, ks, history, step=EVERY_S, max_offset=MAX_OFFSET_S):
+    """For each scored frame index ``k`` the ``history`` earlier frames, ``step`` s apart: ``[(k, j, offset, (t, record, rgb))]`` for those the buffer has
+    within ``max_offset`` of the wanted time (``onset_t + k * EVERY_S - j * step``); the others are left out."""
+    out = []
+    for k in ks:
+        for j in range(1, history + 1):
+            want = onset_t + k * EVERY_S - j * step
+            best = min(buffer, key=lambda b: abs(b[0] - want), default=None)
+            if best is not None and abs(best[0] - want) <= max_offset + 1e-9:
+                out.append((k, j, best[0] - want, best))
+    return out
+
+
 def grid(onset_t, before=BEFORE_S, after=AFTER_S, every=EVERY_S):
     """``[(k, time)]``: k counts ``every`` steps from the onset (negative before), the times from ``-before`` to ``+after`` seconds."""
     return [(k, onset_t + k * every) for k in range(-int(round(before / every)), int(round(after / every)) + 1)]
@@ -320,10 +333,12 @@ def provenance(options, sheet=None):
     return {"code_commit": commit, "params_sha256": hashlib.sha256(json.dumps(options, sort_keys=True, default=str).encode()).hexdigest(), "sheet": sheet}
 
 
-def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False, sheet=None, policy="constant", after_override=None, gt3d=False):
+def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, max_wall_s=240.0, sim_limit_s=90.0, level="L1", map_name=None, bev=False, sheet=None, policy="constant", after_override=None, gt3d=False, history=0, history_step=EVERY_S, history_only=False):
     """One run, no model in the loop; returns the run entry (dict) and the frame entries; writes the PNGs. ``onset_borrowed``: seconds since the run
     start of the paired hazard's onset, used when this variant has none of its own. ``bev``: also save one top-down spectator frame at the onset
-    (``<level>_<variant>_s<seed>_bev.png``, over the midpoint of the ego and the first key actor)."""
+    (``<level>_<variant>_s<seed>_bev.png``, over the midpoint of the ego and the first key actor). ``history`` N: for every scored frame also the N frames
+    ``history_step`` s apart before it (``..._h<j>.png``, entries with ``history_only`` 1, ``history_j``, and ``before_window`` when earlier than the window); with
+    ``history_only`` only those are written (the scored frames of a bank come from its own run: a CARLA re-render is not byte-identical)."""
     import cv2
 
     after = after_s(pilot, level) if after_override is None else after_override      # seconds kept after the onset
@@ -448,6 +463,8 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
     if pilot in EARLY:
         entry["notes"] = "C1: target_occluded / occluder come from a line-of-sight ray test (camera to target centre against every other actor's footprint); <name>_visible and <name>_visible_frac are the segmentation pixels and, with the seg camera on the front mount, agree with it on 96% of the frames (the rest are partial occlusions, visible_frac 0.3-0.5 where the centre ray is blocked); target_bg_dE is the CIE76 distance of the target's mean Lab from its surrounding ring"
     entry["provenance"] = provenance(entry["options"], sheet)
+    if history:
+        entry["history"] = {"n": history, "step_s": history_step, "only": bool(history_only)}
     if entry["status"] == "ok":
         os.makedirs(out_dir, exist_ok=True)
         instance = {name: calibrate([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]])
@@ -459,10 +476,10 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 for name in instance if instance[name] is not None}
         entry["visibility_fill"], entry["seg_instance"] = fill, {n: i for n, i in instance.items() if i is not None}      # so a later change of the rule needs no re-render
 
-        def emit(k, offset, record, rgb, from_onset, **extra):
+        def emit(k, offset, record, rgb, from_onset, suffix="", **extra):
             for name, key in record["keys"].items():
                 key.update(visibility(record["ids"], key["box"], instance.get(name), fill.get(name, 1.0)))
-            name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
+            name = "{}_{}_s{}_{:+03d}{}.png".format(level, variant, seed, k, suffix).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             if record["ids"] is not None:
                 os.makedirs(os.path.join(out_dir, "seg"), exist_ok=True)
@@ -471,12 +488,16 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                             "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "lanes_px": record["lanes_px"], "pose": record["pose"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
                             "render_version": sheet, **flat_fields(record["keys"]), **record.get("extra_fields", {}), **extra})
 
-        for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after):
+        scored = select(list(buffer), onset_t, after=after)
+        for k, offset, (t, record, rgb) in ([] if history_only else scored):
             emit(k, offset, record, rgb, k * EVERY_S)
+        for k, j, offset, (t, record, rgb) in history_select(list(buffer), onset_t, [s[0] for s in scored], history, history_step):
+            at = k * EVERY_S - j * history_step
+            emit(k, offset, record, rgb, at, suffix="_h%d" % j, history_only=1, history_j=j, history_step_s=history_step, before_window=int(at < -BEFORE_S - 1e-9))
         onset_rel = onset_t - t_start
         if early:
             entry["early_frames_sha1"] = hashlib.sha1(b"".join(early[i][3].tobytes() for i in sorted(early))).hexdigest()
-        if early and variant == module.PILOT.VARIANTS[0]:                # once for every variant: nothing differs before the cut-in but the instruction
+        if early and variant == module.PILOT.VARIANTS[0] and not history_only:                # once for every variant: nothing differs before the cut-in but the instruction
             lo = EARLY[pilot][0]
             for i in sorted(early):
                 _, _, record, rgb = early[i]
@@ -484,7 +505,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 emit(i - 200, early[i][0], record, rgb, record["t_rel"] - onset_rel, early=True, shared_by_variants=list(module.PILOT.VARIANTS),
                      **{"label_" + v: both[v] for v in both}, **{"region_text_" + v: REGION_TEXT.get(record["both"][v]) for v in both},
                      **{"instruction_" + v: module.INSTRUCTIONS[v] for v in both})
-        if bev_rgb is not None:
+        if bev_rgb is not None and not history_only:
             entry["bev"] = "{}_{}_s{}_bev.png".format(level, variant, seed)
             cv2.imwrite(os.path.join(out_dir, entry["bev"]), to_rgb(bev_rgb))
     return entry, entries
@@ -598,7 +619,8 @@ def child_main(spec):
     ctx = Ctx(client=client, world=world, map=world.get_map(), bp_lib=world.get_blueprint_library(), spawn_points=world.get_map().get_spawn_points(),
               rng=np.random.default_rng(spec["seed"]), out_dir=spec["out"])
     apply_options(module, ctx, spec["options"])
-    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")), sheet=spec.get("sheet"), policy=spec.get("policy", "constant"), after_override=spec.get("after_s"), gt3d=bool(spec.get("gt3d")))
+    entry, entries = dump_run(ctx, module, spec["pilot"], spec["variant"], spec["seed"], spec["out"], spec.get("borrow"), spec["max_wall"], level=spec["level"], map_name=target, bev=bool(spec.get("bev")), sheet=spec.get("sheet"), policy=spec.get("policy", "constant"), after_override=spec.get("after_s"), gt3d=bool(spec.get("gt3d")),
+                              history=spec.get("history", 0), history_step=spec.get("history_step", EVERY_S), history_only=bool(spec.get("history_only")))
     merge_manifest(os.path.join(spec["out"], "manifest.json"), spec["pilot"], entry, entries)
     write_bank(os.path.dirname(spec["out"]))
     print("{} {} {} s{}: {} ({} frames, onset {})".format(spec["pilot"], spec["level"], spec["variant"], spec["seed"], entry["status"], len(entries), entry["onset_t_rel"]), flush=True)
@@ -625,6 +647,9 @@ def main(argv=None):
     ap.add_argument("--weights", help="YOLO26m .pt for --det")
     ap.add_argument("--bev", action="store_true", help="also save a top-down spectator frame at the onset of each run")
     ap.add_argument("--gt3d", action="store_true", help="also store every vehicle's and walker's world pose and oriented 3D box (and the key walkers' bones) per frame, as gt3d")
+    ap.add_argument("--history", type=int, default=0, help="also dump this many earlier frames of every scored frame (ids with an _h<j> suffix, history_only 1)")
+    ap.add_argument("--history-step", type=float, default=EVERY_S, help="seconds between a scored frame and its history frames")
+    ap.add_argument("--history-only", action="store_true", help="write ONLY the history frames (a re-render is not byte-identical to the v1 bank; tools/bank_merge_history.py merges)")
     ap.add_argument("--sheet", default=None, help="the signed-off sheet these runs reproduce (e.g. b3_v5_L0), recorded in each run's provenance")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--child", help=argparse.SUPPRESS)
@@ -634,6 +659,8 @@ def main(argv=None):
     pilots = [p for p in a.pilot.split(",") if p]
     if not pilots:
         ap.error("--pilot is required")
+    if a.history_only and a.history < 1:
+        ap.error("--history-only needs --history N")
     if a.det:
         from runners import fm_loop
         detect = fm_loop.yolo26m_fp16(a.weights)
@@ -668,7 +695,8 @@ def main(argv=None):
                         if (level, variant, seed) in done:
                             continue
                         spec = {"pilot": pilot, "level": level, "options": dict(LEVELS[pilot][level], **extra), "variant": variant, "seed": seed, "out": out_dir,
-                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": None if variant in HAZARD[pilot] else borrow, "bev": a.bev, "sheet": a.sheet, "policy": a.policy, "after_s": a.after_s, "gt3d": a.gt3d}
+                                "host": a.host, "port": a.port, "map": a.map, "max_wall": a.max_wall, "borrow": None if variant in HAZARD[pilot] else borrow, "bev": a.bev, "sheet": a.sheet, "policy": a.policy, "after_s": a.after_s, "gt3d": a.gt3d,
+                                "history": a.history, "history_step": a.history_step, "history_only": a.history_only}
                         os.makedirs(out_dir, exist_ok=True)
                         for attempt in range(a.retries + 1):           # a run that hangs or ends without frames or onset is killed and tried again
                             proc = subprocess.Popen([sys.executable, "-m", "pilots.dump_bank", "--child", json.dumps(spec)], start_new_session=True)
@@ -682,7 +710,7 @@ def main(argv=None):
                                 data = json.load(open(os.path.join(out_dir, "manifest.json")))
                                 run = next((r for r in data["runs"] if (r["level"], r["variant"], r["seed"]) == (level, variant, seed)), None)
                                 got = sum(1 for f in data["frames"] if (f["level"], f["variant"], f["seed"]) == (level, variant, seed))
-                                if run and run["status"] == "ok" and got >= MIN_FRAME_SHARE * len(grid(0.0, after=a.after_s if a.after_s is not None else AFTER_S)):
+                                if run and run["status"] == "ok" and got >= MIN_FRAME_SHARE * len(grid(0.0, after=a.after_s if a.after_s is not None else AFTER_S)) * (a.history if a.history_only else 1):
                                     break                      # frames the camera dropped under load count as a failed attempt
                             print("{} {} {} s{}: attempt {} gave {}".format(pilot, level, variant, seed, attempt + 1, code if code != 0 else (run or {}).get("status")), flush=True)
                         if code != 0:

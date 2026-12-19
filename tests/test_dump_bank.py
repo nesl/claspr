@@ -501,3 +501,53 @@ def test_lanes_px_of_an_a1_scene_is_its_pixel_polygons_and_the_frames_phase():
     out = D.lanes_px({"scene": scene, "params": {}}, 2.0, {"phase": "walk"})
     assert out == {"approaches": {"N": [[1, 2], [3, 4], [5, 6]]}, "crosswalk": [[0, 0], [9, 0], [9, 9]], "side_to_approach": {"TOP": "N"}, "phase_end": True, "red_approaches": ["E"], "frame_gt": {"phase": "walk"}}
     assert D.lanes_px({"scene": {}, "params": {}}, 0.0) is None
+
+
+# ---- history frames (F4)
+def test_history_select_takes_the_earlier_frames_the_buffer_has():
+    buffer = [(10.0 + 0.1 * i, {"i": i}, None) for i in range(-50, 30)]
+    got = D.history_select(buffer, 10.0, [0, 1], 3, 0.25)
+    assert [(k, j) for k, j, _, _ in got] == [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3)]
+    assert all(abs(off) <= D.MAX_OFFSET_S + 1e-9 for _, _, off, _ in got)
+    assert [round(b[0], 2) for _, _, _, b in got][:3] == [9.7, 9.5, 9.2] or [round(b[0], 1) for _, _, _, b in got][:1] == [9.8]
+    assert D.history_select([(10.0, {}, None)], 10.0, [5], 3) == []                 # nothing that early in the buffer
+
+
+def test_a_history_only_run_writes_only_history_frames_with_their_own_ids(carla, tmp_path):
+    pytest.importorskip("cv2")
+    ctx = fc.make_ctx(1)
+    D.apply_options(b2, ctx, {"onset_dist_m": 30.0})
+    entry, frames = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path), level="L2", history=3, history_only=True)
+    assert entry["status"] == "ok" and entry["history"] == {"n": 3, "step_s": 0.25, "only": True}
+    assert frames and all(f["history_only"] == 1 and f["history_j"] in (1, 2, 3) for f in frames)
+    assert all(f["file"].endswith("_h%d.png" % f["history_j"]) and (tmp_path / f["file"]).exists() for f in frames)
+    assert all(f["t_from_onset_s"] == pytest.approx(f["k"] * 0.25 - f["history_j"] * 0.25) for f in frames)
+    assert all(f["before_window"] == int(f["t_from_onset_s"] < -3.0) for f in frames)
+    ctx = fc.make_ctx(1)
+    D.apply_options(b2, ctx, {"onset_dist_m": 30.0})
+    entry2, both = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path / "both"), level="L2", history=2)
+    scored = [f for f in both if not f.get("history_only")]
+    assert scored and len(both) > len(scored) and {D.frame_id("b2", f) for f in both}.__len__() == len(both)      # ids stay unique with the suffix
+
+
+def test_history_rows_carry_the_flag_a_suffix_id_and_t(tmp_path):
+    from pilots import bank_rows as BR
+    frames = [{"file": "a.png", "level": "L1", "variant": "stop", "seed": 1, "k": 2, "t_from_onset_s": 0.5, "label": "BRAKE", "keys": {"officer": {"box": [1, 2, 3, 4], "distance_m": 9.0}}},
+              {"file": "a_h2.png", "level": "L1", "variant": "stop", "seed": 1, "k": 2, "t_from_onset_s": 0.0, "label": "BRAKE", "history_only": 1, "history_j": 2,
+               "keys": {"officer": {"box": [1, 2, 3, 4], "distance_m": 12.0}}}]
+    (tmp_path / "manifest.json").write_text(json.dumps({"runs": [{"level": "L1", "variant": "stop", "seed": 1, "onset_t_rel": 5.0, "params": {}}], "frames": frames}))
+    rows = BR.bank_rows(str(tmp_path / "manifest.json"), "b2", ("stop",))
+    assert [r["id"] for r in rows] == ["b2_L1_stop_s1_+2", "b2_L1_stop_s1_+2_h2"]
+    assert rows[1]["history_only"] == 1 and rows[1]["history_j"] == 2 and rows[1]["t"] == 5.0 and "history_only" not in rows[0]
+
+
+def test_check_bank_ignores_history_rows(tmp_path):
+    from pilots import fm_offline as F
+    _fake_manifest(tmp_path, "c1", "white", "AHEAD_1|HOLD", range(-2, 2), "follow the white van")
+    rows = D.write_bank(str(tmp_path))
+    errors, _, _ = F.check_bank(str(tmp_path))
+    assert errors == []
+    bad = dict(rows[0], id="c1_L1_white_s1_-2_h1", history_only=1, image="c1/gone.png", group="hazard")
+    with open(tmp_path / "bank.jsonl", "a") as fh:
+        fh.write(json.dumps(bad) + "\n")
+    assert F.check_bank(str(tmp_path))[0] == []                 # a missing image or a repeated group would be an error on a scored row

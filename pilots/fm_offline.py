@@ -423,6 +423,8 @@ def check_bank(path, load=None):
         if missing:
             errors.append("%s: missing %s" % (where, ", ".join(missing)))
             continue
+        if r.get("history_only"):         # the earlier frames of a scored frame (F4): rows to look up, not frames to score or to check
+            continue
         where = "%s (id %s)" % (where, r["id"])
         pilot = str(r["pilot"]).lower()
         if pilot.upper() not in fm_loop.ENUMS:
