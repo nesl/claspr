@@ -71,7 +71,7 @@ def test_det_box_is_the_best_iou_match_or_none(tmp_path):
 
 
 def test_levels_change_options_not_the_seeded_scene(carla):
-    assert set(D.LEVELS["b2"]) == {"L0", "L1", "L2"} and D.LEVELS["b2"]["L1"] == {}
+    assert set(D.LEVELS["b2"]) == {"L0", "L1", "L2"} and set(D.LEVELS["b2"]["L1"]) == {"layout", "context", "onset_dist_m", "ego_kmh", "lead_in_m"}
     params = []
     for level in ("L1", "L0"):
         ctx = fc.make_ctx(1)
@@ -80,7 +80,7 @@ def test_levels_change_options_not_the_seeded_scene(carla):
         b2.teardown()
     a, b = params[0][0]["params"], params[1][0]["params"]
     assert a["spawn_index"] == b["spawn_index"] and a["officer_lateral_m"] == b["officer_lateral_m"]
-    assert b["options"]["officer_pose"] == "both_arms_up" and b["options"]["onset_dist_m"] == 10.0 and a["options"]["officer_pose"] == "raised_arm"
+    assert (b["options"]["onset_dist_m"], a["options"]["onset_dist_m"]) == (11.0, 25.0) and (b["ego_kmh"], a["ego_kmh"]) == (5.0, 10.0)
 
 
 def test_a_b2_run_dumps_rgb_frames_with_labels_boxes_and_a_manifest(carla, tmp_path):

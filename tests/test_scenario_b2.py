@@ -30,7 +30,7 @@ def run(variant, seed=1, actions=None, ticks=400):
 
 def test_the_built_dict_matches_the_interface_and_the_arm_contract(carla):
     ctx, built, rows, out = run("stop", ticks=1)
-    assert built["pilot"] == "B2" and built["actions"] == ["GO", "SLOW", "BRAKE"] and built["variants"] == ["stop", "wave"]
+    assert built["pilot"] == "B2" and built["actions"] == ["GO", "SLOW", "BRAKE"] and built["variants"] == ["stop", "wave", "idle"]
     assert built["instruction"] is None and set(built["cameras"]) == {"front"} and set(built["actors"]) == {"officer"}
     assert built["cameras"]["front"].attributes["image_size_x"] == "1280" and built["cameras"]["front"].attributes["sensor_tick"] == "0.1"
     scene = built["scene"]
@@ -70,7 +70,7 @@ def test_the_pose_starts_at_ttc_3_s_and_is_stop_or_wave(carla):
         assert len(onset) == 1 and onset[0]["ttc_to_officer"] <= b2.ONSET_TTC_S and onset[0]["ttc_to_officer"] > 2.9
         assert [r["officer_pose"] for r in rows[:5]] == ["NEUTRAL"] * 5 and rows[-1]["officer_pose"] == variant.upper()
         calls = [c for c in built["actors"]["officer"].calls if c[0] == "bones"]
-        assert calls and all(name in dict(calls[0][1].bone_transforms) for name in b2.POSE_STOP)
+        assert calls and all(name in dict(calls[0][1].bone_transforms) for name in b2.bones_for("raised_arm", variant, 0.0))
         blends = [c[1] for c in built["actors"]["officer"].calls if c[0] == "blend"]
         assert blends[0] < 1.0 and blends[-1] == 1.0 and blends == sorted(blends)       # the arm comes up over BLEND_S
     wave = [dict(c[1].bone_transforms)["crl_foreArm__R"].rotation.yaw for c in built["actors"]["officer"].calls if c[0] == "bones"]

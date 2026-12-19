@@ -39,7 +39,7 @@ def run(seed=3, variant="stop", ticks=400, **opts):
 def test_defaults_are_todays_b2():
     ctx, built = build()
     p = built["params"]
-    assert p["options"] == {"officer_pose": "raised_arm", "context": "none", "onset_dist_m": None, "officer_scale": "default"}
+    assert p["options"] == {"officer_pose": "raised_arm", "context": "none", "onset_dist_m": None, "officer_scale": "default", "layout": "roadside"}
     assert p["officer_yaw_deg"] == pytest.approx(p["officer_pose"]["yaw"]) and p["onset_rule"] == "ttc" and p["context"] == "none"
     assert p["onset_dist_nominal_m"] == pytest.approx(3.0 * 40.0 / 3.6) and set(built["actors"]) == {"officer"} and "police_bp" not in p
     assert b2.bones_for("raised_arm", "stop", 0.0) == b2.POSE_STOP
@@ -65,7 +65,7 @@ def test_officer_pose_options(option, yaw_offset):
     assert officer.rotation.yaw == pytest.approx(lane_yaw + yaw_offset) and built["params"]["officer_pose_option"] == option
     stop, wave = b2.bones_for(option, "stop", 0.0), b2.bones_for(option, "wave", 0.1)
     assert ("crl_arm__L" in stop) == (option == "both_arms_up") and ("crl_arm__L" in wave) == (option == "both_arms_up")
-    assert "crl_arm__R" in stop and "crl_arm__R" in wave
+    assert "crl_shoulder__R" in stop and "crl_shoulder__R" in wave if option != "side_on_arm_out" else "crl_arm__R" in stop and "crl_arm__R" in wave
     if option == "side_on_arm_out":
         assert stop == b2.POSE_SIDE_ON
     swing_r = [b2.bones_for(option, "wave", t)["crl_foreArm__R"][1] for t in (0.05, 0.2, 0.4)]
@@ -80,7 +80,7 @@ def test_the_pose_reaches_the_walker_and_the_rules_are_unchanged(option):
         ctx, built, rows, out = run(variant=variant, officer_pose=option)
         calls = [c for c in built["actors"]["officer"].calls if c[0] == "bones"]
         names = {name for name, _ in calls[0][1].bone_transforms}
-        assert {"crl_arm__R"} <= names and (("crl_arm__L" in names) == (option == "both_arms_up"))
+        assert {"crl_shoulder__R" if option != "side_on_arm_out" else "crl_arm__R"} <= names and (("crl_arm__L" in names) == (option == "both_arms_up"))
         onset_t = next(r["t_sim"] for r in rows if r["onset"])
         assert built["oracle"](onset_t - 0.5) == "GO" and built["oracle"](onset_t + 0.1) == oracle_after
         assert out["outcome"] in ("passed", "stopped", "collision")
@@ -150,7 +150,7 @@ def test_officer_scale_tall_picks_the_tallest_adult_blueprint_and_keeps_the_scen
 def test_every_option_is_in_the_manifest_params():
     ctx, built = build(officer_pose="both_arms_up", context="police_car", onset_dist_m=35.0, officer_scale="tall")
     p = built["params"]
-    assert p["options"] == {"officer_pose": "both_arms_up", "context": "police_car", "onset_dist_m": 35.0, "officer_scale": "tall"}
+    assert p["options"] == {"officer_pose": "both_arms_up", "context": "police_car", "onset_dist_m": 35.0, "officer_scale": "tall", "layout": "roadside"}
     for key in ("officer_pose_option", "context", "police_bp", "onset_dist_m", "onset_rule", "officer_scale", "officer_height_m", "pose_labelled"):
         assert key in p
 
@@ -167,7 +167,7 @@ def test_paired_variants_share_the_scene_under_every_option():
 
 def test_the_runner_accepts_opt_items():
     assert R.apply_options(b2, ["officer_pose=side_on_arm_out", "onset_dist_m=45"]) == {
-        "officer_pose": "side_on_arm_out", "context": "none", "onset_dist_m": 45.0, "officer_scale": "default"}
+        "officer_pose": "side_on_arm_out", "context": "none", "onset_dist_m": 45.0, "officer_scale": "default", "layout": "roadside"}
     assert R.apply_options(b2, []) == {}
     from scenarios import b1
     with pytest.raises(ValueError, match="no options"):
@@ -191,4 +191,4 @@ def test_the_child_process_applies_the_options_from_its_spec(monkeypatch):
             "arm_port": 2, "pace": "fast", "save_frames": False, "argv": [], "world": "async", "max_wall": 5.0,
             "opts": ["officer_pose=both_arms_up", "context=police_car", "onset_dist_m=45"]}
     R.child_main(spec)
-    assert seen["options"] == {"officer_pose": "both_arms_up", "context": "police_car", "onset_dist_m": 45.0, "officer_scale": "default"}
+    assert seen["options"] == {"officer_pose": "both_arms_up", "context": "police_car", "onset_dist_m": 45.0, "officer_scale": "default", "layout": "roadside"}

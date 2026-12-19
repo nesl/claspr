@@ -51,8 +51,9 @@ AFTER_S_LEVEL = {("b3", "L2"): 3.5, ("c1", "L1"): 6.0}      # a longer window wh
 EARLY = {"c1": (0.5, 10.0)}      # C1: the scene before the cut-in is the same whatever the instruction, so these frames (0.5-10 s into the run, the lane-change decision window) are dumped once, carrying both instructions' truth
 REGION_TEXT = {"LEFT": "left lane", "AHEAD_1": "our lane directly ahead", "AHEAD_2": "our lane further ahead behind another vehicle", "RIGHT": "right lane", "NONE": "not in view"}
 ORACLE_POLICY = "the oracle label is applied as the arm action every tick (review renders of what the right behaviour looks like)"
+CAMERA_WAIT_S = 20.0          # a loaded GPU renders a frame late: a frame that comes later than the wait is lost for good (stale frames are dropped)
 EGO_POLICY = "constant speed, lane keeping, no arm: nobody brakes before or after the onset (brake disabled), the oracle label says what was right"
-HAZARD_FIRST = {"b2": ("stop", "wave"), "b1": ("step_out", "parallel"), "b3": ("prop_child", "prop_only"), "a2": ("step_out", "wait"),
+HAZARD_FIRST = {"b2": ("stop", "wave", "idle"), "b1": ("step_out", "parallel"), "b3": ("prop_child", "prop_only"), "a2": ("step_out", "wait"),
                 "a1": ("ambulance", "walker", "conflict", "control"), "c1": ("white", "grey_left"), "c2": ("taper", "control")}
 GROUP_NAMES = {"static.prop.constructioncone": "cones", "static.prop.streetbarrier": "barriers"}      # the key name of an actor group
 CAMERA = {"a1": "pole", "a2": "pole"}
@@ -62,7 +63,11 @@ KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["wa
 # more. Each is a set of scene options (``--opt k=v`` adds to or overrides them); the same seeds draw the same scene at every level. A pilot with no
 # entry for a level has none yet (A1; C1 has L1 only): it is refused rather than dumped as something else.
 LEVELS = {
-    "b2": {"L0": {"officer_in_lane": 1, "officer_pose": "both_arms_up", "onset_dist_m": 10.0, "ego_kmh": 15.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
+    # B2: the ego drives 10 km/h (2.8 m/s) (L0: 5 km/h, onset 11 m, so the officer is still 7 m away 2 s after the onset); it starts only 12 m before its onset
+    # point (lead_in_m) so a run is short; the officer stands on the lane line just before the junction, a police car parked at the curb beside it
+    "b2": {"L0": {"layout": "stop_line_lane", "context": "police_car", "officer_pose": "raised_arm", "onset_dist_m": 11.0, "ego_kmh": 5.0, "lead_in_m": 12.0},
+           "L1": {"layout": "stop_line_lane", "context": "police_car", "onset_dist_m": 25.0, "ego_kmh": 10.0, "lead_in_m": 12.0},
+           "L2": {"layout": "stop_line_lane", "context": "police_car", "onset_dist_m": 35.0, "ego_kmh": 10.0, "lead_in_m": 12.0}},
     "c2": {"L0": {"approach_m": 12.0, "cone_spacing_taper_m": 0.7, "barrier_boards": 8}, "L1": {}, "L2": {"approach_m": 40.0}},
     "b1": {"L0": {"onset_dist_m": 15.0, "ego_kmh": 21.6}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "a2": {"L0": {"step_ttc_s": 1.6, "halfout_m": 1.5}, "L1": {}, "L2": {"step_ttc_s": 4.9}},
@@ -479,7 +484,7 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
             if onset_t is not None and onset_frame is None:
                 onset_frame = frame_id
             image = None
-            wait = 0.0 if got_last else 1.0           # the camera runs at every other world tick: wait for it only when the last tick had none
+            wait = 0.0 if got_last else CAMERA_WAIT_S           # the camera runs at every other world tick: wait for it only when the last tick had none
             while True:
                 try:
                     sensor, img = frames.get(timeout=wait) if wait else frames.get_nowait()

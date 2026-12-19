@@ -184,11 +184,11 @@ class Pilot:
         return min(rows, key=lambda r: abs(r["t_sim"] - t)) if rows else None
 
     # -- helpers for subclasses
-    def spawn(self, blueprint, transform, name=None, **attributes):
+    def spawn(self, blueprint, transform, name=None, lifts=(0.0, 0.4), **attributes):
         """Spawn a blueprint (id or object) at ``transform``; tracked as actor ``name`` (None: owned but not in the GT row).
 
         When the spot is taken (walkers and vans do fail on a curb or a prop) retry sideways, keeping the along-lane distance, up to
-        ``NUDGE_MAX_M`` either side in ``NUDGE_STEP_M`` steps, each at the given height and then 0.4 m higher; the pose that took is
+        ``NUDGE_MAX_M`` either side in ``NUDGE_STEP_M`` steps, each at the given height and then at each of ``lifts`` metres higher; the pose that took is
         recorded in ``params['spawn_poses'][name]`` (x, y, z, yaw, nudge_right_m along the transform's own right, lift_m, attempts) and nothing fitting raises with every attempt listed."""
         import carla
 
@@ -202,7 +202,7 @@ class Pilot:
         offsets = [0.0] + [sign * NUDGE_STEP_M * k for k in range(1, steps + 1) for sign in (1, -1)]
         tried = []
         for side in offsets:
-            for lift in (0.0, 0.4):
+            for lift in lifts:
                 loc = carla.Location(t.location.x + rx * side, t.location.y + ry * side, t.location.z + lift)
                 actor = self.world.try_spawn_actor(bp, carla.Transform(loc, t.rotation))
                 tried.append((round(side, 2), lift))

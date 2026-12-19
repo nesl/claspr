@@ -19,6 +19,9 @@ class Location:
     def __init__(self, x=0.0, y=0.0, z=0.0):
         self.x, self.y, self.z = x, y, z
 
+    def distance(self, other):
+        return ((self.x - other.x) ** 2 + (self.y - other.y) ** 2 + (self.z - other.z) ** 2) ** 0.5
+
 
 class Rotation:
     __slots__ = ("pitch", "yaw", "roll")
@@ -60,15 +63,27 @@ class TrafficLightState:
 class _Flag(str):
     """A light-state flag: equal to its name, and ``a | b`` gives "a|b" (the real enum ORs)."""
 
+    BITS = {"Special1": 1, "Special2": 2}
+
     def __or__(self, other):
         return _Flag(str(self) + "|" + str(other))
+
+    @property
+    def value(self):
+        return str(self)
+
+    def __int__(self):
+        return sum(self.BITS[n] for n in self.split("|"))
 
 
 class VehicleLightState:
     Special1, Special2 = _Flag("Special1"), _Flag("Special2")
 
-    def __init__(self, value=None):
-        self.value = value
+    def __new__(cls, value=None):
+        """``VehicleLightState(int)`` as the real enum: back to the flag with those bits."""
+        if value is None:
+            return object.__new__(cls)
+        return _Flag("|".join(n for n, bit in _Flag.BITS.items() if int(value) & bit))
 
 
 class Actor:

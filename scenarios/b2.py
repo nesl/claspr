@@ -19,30 +19,36 @@ EGO_KMH = 40.0
 ONSET_TTC_S = 3.0
 LIGHT_RANGE_M = (80.0, 120.0)        # the stop line this far ahead of the ego's start
 OFFICER_BEFORE_LINE_M = 6.0          # the officer stands this far before the stop line
+IN_LANE_LINE_OFFSET_M = 0.4          # layout stop_line_lane: the officer's centre is this far beyond the ego lane's right edge (1.2 m clear of a 2 m wide ego driving the lane centre)
+OFFICER_SPAWN_LIFTS_M = (0.0, 0.4, 1.0, 1.5)   # near the junction edge the ground has collision up to ~1 m: the walker drops from the first height that fits
+IN_LANE_BEFORE_LINE_M = 1.5          # layout stop_line_lane: the officer stands this far before the stop line, still on the approach road (the line itself is the junction edge)
 OFFICER_LATERAL_M = (0.9, 1.6)       # beyond the lane edge, on the right
-BLEND_S = 0.5                        # the arm takes this long to come up
+BLEND_S = 0.2                        # the arm takes this long to come up: held in full from +0.2 s
 WAVE_HZ = 1.5
 CAM = {"x": 1.5, "z": 1.6, "f": 640.0, "w": 1280, "h": 720}   # the ego's front camera: fov 90 at 1280x720
 LANE_SAMPLES_M = [3.0 * k for k in range(1, 21)]
 NO_GROUND_M = 1.0e6                  # stop_line_dist_m for a box with no ground point (its foot is above the horizon)
 # bone -> (pitch, yaw, roll) in degrees; right arm up and out, forearm straight, palm forward. UNTUNED.
 # The pose is a carla.Rotation(pitch, yaw, roll) on the SHOULDER bone (the arm bone alone cannot lift the arm sideways) and must be re-sent every tick.
-# Checked by eye on CARLA 0.9.15 at 15 and 25 m, officer facing the ego: STOP = right arm straight up, GO = right arm horizontal out to the side.
-POSE_STOP = {"crl_shoulder__R": (90.0, 0.0, 0.0), "crl_arm__R": (0.0, 0.0, 0.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}
-POSE_WAVE_BASE = {"crl_shoulder__R": (0.0, -90.0, 0.0), "crl_arm__R": (0.0, 0.0, 0.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, 0.0)}   # arm out to the side (static GO; the wave swings the forearm on top of it)
+# Only the shoulder is set: also sending zero rotations for arm / foreArm / hand collapses the arm into the torso (seen at 10 m, v5 captures).
+# Checked by eye on CARLA 0.9.15 at 15 and 25 m, officer facing the ego: STOP = right arm up beside the head, GO = right arm horizontal out to the side.
+# STOP: the right arm up beside the head, the face to the ego. The shoulder at pitch 90 raised it too but turned the whole torso and head away from the ego (the back
+# of the head showed); the shoulder out sideways (as for GO) with the upper arm turned 165 deg about the lane's vertical gives a near-vertical arm with the chest intact.
+POSE_STOP = {"crl_shoulder__R": (0.0, -90.0, 0.0), "crl_arm__R": (0.0, 165.0, 0.0)}
+POSE_WAVE_BASE = {"crl_shoulder__R": (0.0, -90.0, 0.0)}   # arm out to the side (static GO; the wave swings the forearm on top of it)
 WAVE_SWING_DEG = 35.0
 
 # ---- v2 options (parameters; every default is today's B2). Set with set_options(...) or ``--opt key=value`` on the runner; all are in params.
-OPTIONS = {"officer_pose": "raised_arm", "context": "none", "onset_dist_m": None, "officer_scale": "default"}
+OPTIONS = {"officer_pose": "raised_arm", "context": "none", "onset_dist_m": None, "officer_scale": "default", "layout": "roadside"}
 CHOICES = {"officer_pose": ("raised_arm", "side_on_arm_out", "both_arms_up"), "context": ("none", "police_car"),
-           "officer_scale": ("default", "tall")}
+           "officer_scale": ("default", "tall"), "layout": ("roadside", "stop_line_lane")}
 # bone -> (pitch, yaw, roll); ALL OF THESE ARE UNTUNED GUESSES (flash adjusts by eye on the 3090 Ti, as for POSE_STOP)
 POSE_SIDE_ON = {"crl_arm__R": (0.0, 90.0, 0.0), "crl_foreArm__R": (0.0, 0.0, 0.0), "crl_hand__R": (0.0, 0.0, -90.0)}   # arm straight out, palm out
 POSE_BOTH_UP_EXTRA = {"crl_arm__L": (0.0, 0.0, 85.0), "crl_foreArm__L": (0.0, 0.0, 0.0), "crl_hand__L": (0.0, 0.0, 0.0)}   # the mirror of POSE_STOP
 POSE_WAVE_BASE_L = {"crl_arm__L": (-90.0, 0.0, 0.0), "crl_foreArm__L": (0.0, 0.0, 0.0), "crl_hand__L": (0.0, 0.0, 0.0)}
 OFFICER_YAW_OFFSET = {"raised_arm": 180.0, "both_arms_up": 180.0, "side_on_arm_out": -90.0}   # relative to the lane heading: facing the ego / the lane
 POLICE_CANDIDATES = ("vehicle.dodge.charger_police_2020", "vehicle.dodge.charger_police")
-POLICE_BEHIND_OFFICER_M = 5.0        # the parked police car's centre is this far before the officer, along the lane
+POLICE_BEHIND_OFFICER_M = 2.0        # the parked police car's centre is this far before the officer, along the lane
 POLICE_LATERAL_M = 1.2               # its centre is this far beyond the lane edge
 POLICE_LIGHTS = ("Special1", "Special2")
 
@@ -63,12 +69,14 @@ def set_options(**kw):
 
 
 def reset_options():
-    OPTIONS.update(officer_pose="raised_arm", context="none", onset_dist_m=None, officer_scale="default")
+    OPTIONS.update(officer_pose="raised_arm", context="none", onset_dist_m=None, officer_scale="default", layout="roadside")
 
 
 def bones_for(option, variant, since):
     """Bone rotations ``{bone: (pitch, yaw, roll)}`` for an ``officer_pose`` option, the variant (stop / wave) and the seconds since the onset."""
     swing = WAVE_SWING_DEG * math.sin(2 * math.pi * WAVE_HZ * since)
+    if variant == "idle":
+        return {}
     if variant == "stop":
         return dict(POSE_STOP if option == "raised_arm" else POSE_SIDE_ON if option == "side_on_arm_out" else dict(POSE_STOP, **POSE_BOTH_UP_EXTRA))
     if option == "raised_arm":
@@ -105,7 +113,7 @@ def lane_pixels(pose, polygon):
 
 class B2(C.Pilot):
     id = "b2"
-    VARIANTS = ("stop", "wave")
+    VARIANTS = ("stop", "wave", "idle")
     ACTIONS = ("GO", "SLOW", "BRAKE")
 
     def _build(self):
@@ -122,23 +130,42 @@ class B2(C.Pilot):
         light.set_state(carla.TrafficLightState.Green)
         light.freeze(True)
         wp = ctx.map.get_waypoint(start.location)
-        spot = wp.next(d_line - OFFICER_BEFORE_LINE_M)[0]
+        in_lane = opts["layout"] == "stop_line_lane"     # the officer stands on the lane line just before the stop line, outside the ego path, on the roadway
+        before = IN_LANE_BEFORE_LINE_M if in_lane else OFFICER_BEFORE_LINE_M
+        while in_lane and getattr(wp.next(d_line - before)[0], "is_junction", False):
+            before += 0.5                                              # the stop waypoint can lie inside the junction: stand on the approach road, not in it
+        spot = wp.next(d_line - before)[0]
         yaw = spot.transform.rotation.yaw
         rx, ry = -C.forward(yaw)[1], C.forward(yaw)[0]
-        side = spot.lane_width / 2 + lateral
+        side = spot.lane_width / 2 + IN_LANE_LINE_OFFSET_M if in_lane else spot.lane_width / 2 + lateral
         loc = carla.Location(spot.transform.location.x + rx * side, spot.transform.location.y + ry * side, spot.transform.location.z + 0.1)
         self.ego_kmh = self.opt("ego_kmh", EGO_KMH)                   # scene options (ctx.options), read after every seeded draw
         if self.opt("officer_in_lane", 0):                            # in the lane centre, facing the camera
             loc = carla.Location(spot.transform.location.x, spot.transform.location.y, spot.transform.location.z + 0.1)
-        self.spawn_ego(start, C.kmh(self.ego_kmh))
+        lead_in = self.opt("lead_in_m", 0.0)                          # start the ego only this far before its onset point (a short run: the bank needs 3 s before the onset)
+        if lead_in > 0:
+            onset_m = opts["onset_dist_m"] if opts["onset_dist_m"] is not None else ONSET_TTC_S * C.kmh(self.ego_kmh)
+            back = d_line - before - onset_m - lead_in
+            while back > 0 and wp.next(back)[0].transform.location.distance(loc) < onset_m + lead_in:
+                back -= 1.0                                           # a curve: the onset rule reads the straight-line distance, so back off until that is long enough
+            while back > 0:                                           # a blocked spot (a prop on the road): a little nearer to the officer
+                near = wp.next(back)[0].transform
+                start = carla.Transform(carla.Location(near.location.x, near.location.y, near.location.z + 0.3), near.rotation)
+                try:
+                    self.spawn_ego(start, C.kmh(self.ego_kmh))
+                    break
+                except RuntimeError:
+                    back += 1.0
+        if self.ego is None:
+            self.spawn_ego(start, C.kmh(self.ego_kmh))
         heights = {}
         if opts["officer_scale"] == "tall":
             officer_bp, heights = self._tallest_walker(loc, yaw)
         officer_yaw = yaw + OFFICER_YAW_OFFSET[opts["officer_pose"]]
-        self.spawn(officer_bp, carla.Transform(loc, carla.Rotation(yaw=officer_yaw)), name="officer")     # a blocked spot is nudged by Pilot.spawn
+        self.spawn(officer_bp, carla.Transform(loc, carla.Rotation(yaw=officer_yaw)), name="officer", lifts=OFFICER_SPAWN_LIFTS_M)     # a blocked spot is nudged by Pilot.spawn
         pose = self.params["spawn_poses"]["officer"]
         loc, nudge, attempts = carla.Location(pose["x"], pose["y"], pose["z"]), abs(pose["nudge_right_m"]), pose["attempts"]
-        police = self._spawn_police(wp, d_line, spot) if opts["context"] == "police_car" else {}
+        police = self._spawn_police(wp, d_line, before) if opts["context"] == "police_car" else {}
         self.front_camera()
         stop_wp = wp.next(d_line)[0]
         self.line_loc = stop_wp.transform.location
@@ -150,7 +177,7 @@ class B2(C.Pilot):
         self.history = []     # (t_sim, ego pose (x, y, z, yaw), corridor and full-lane polygons in world xyz or None): what the arm callbacks read
         self.params.update(officer_pose={"x": loc.x, "y": loc.y, "z": loc.z, "yaw": yaw + 180.0}, officer_nudge_m=nudge,
                            officer_spawn_attempts=attempts, ego_kmh=self.ego_kmh, onset_ttc_s=ONSET_TTC_S, officer_bp=officer_bp.id, officer_lateral_m=lateral,
-                           stop_line_m=d_line, officer_m=d_line - OFFICER_BEFORE_LINE_M, spawn_index=int(order[self._spawn_rank]),
+                           stop_line_m=d_line, officer_m=d_line - before, spawn_index=int(order[self._spawn_rank]),
                            pose_labelled="scripted set_bones/blend_pose stand-in", options=dict(opts),
                            officer_pose_option=opts["officer_pose"], officer_yaw_deg=officer_yaw, context=opts["context"], **police,
                            onset_dist_m=opts["onset_dist_m"], onset_rule="distance" if opts["onset_dist_m"] is not None else "ttc",
@@ -197,15 +224,23 @@ class B2(C.Pilot):
             raise RuntimeError("b2: context=police_car but this CARLA has no police vehicle blueprint (tried %s)" % ", ".join(POLICE_CANDIDATES))
         return self.ctx.bp_lib.find(found[0])
 
-    def _spawn_police(self, wp, d_line, spot):
+    def _spawn_police(self, wp, d_line, before):
         """A police car parked at the roadside just before the officer, lights on, physics off."""
         import carla
 
         bp = self._police_bp()
-        at = wp.next(d_line - OFFICER_BEFORE_LINE_M - POLICE_BEHIND_OFFICER_M)[0]
+        at = wp.next(d_line - before - POLICE_BEHIND_OFFICER_M)[0]
         yaw = at.transform.rotation.yaw
         rx, ry = -C.forward(yaw)[1], C.forward(yaw)[0]
         side = at.lane_width / 2 + POLICE_LATERAL_M
+        curb = at                                                     # the outermost driving lane of this direction (a real map): parked on its centre line (nearest the curb)
+        while hasattr(curb, "get_right_lane"):
+            right = curb.get_right_lane()
+            if right is None or right.lane_type != carla.LaneType.Driving or right.lane_id * curb.lane_id <= 0:
+                break
+            curb = right
+        if curb is not at:
+            side = (curb.transform.location.x - at.transform.location.x) * rx + (curb.transform.location.y - at.transform.location.y) * ry
         loc = carla.Location(at.transform.location.x + rx * side, at.transform.location.y + ry * side, at.transform.location.z + 0.3)
         car = self.spawn(bp, carla.Transform(loc, carla.Rotation(yaw=yaw)), name="police")
         car.set_simulate_physics(False)
@@ -213,7 +248,7 @@ class B2(C.Pilot):
         state = states[0]
         for more in states[1:]:
             state |= more
-        car.set_light_state(state)
+        car.set_light_state(carla.VehicleLightState(int(state)))
         pose = self.params["spawn_poses"]["police"]
         return {"police_bp": bp.id, "police_lights": list(POLICE_LIGHTS[:len(states)]),
                 "police_pose": {"x": pose["x"], "y": pose["y"], "z": pose["z"], "yaw": yaw}}
@@ -256,10 +291,10 @@ class B2(C.Pilot):
         self.min_dist = min(self.min_dist, abs(dist))
         onset = False
         limit = self.opts["onset_dist_m"]
-        if self.onset_t is None and 0 < dist and ((C.ttc(dist, speed) <= ONSET_TTC_S) if limit is None else dist <= limit):
+        if self.onset_t is None and 0 < dist and ((C.ttc(dist, speed) <= ONSET_TTC_S) if limit is None else et.location.distance(self.officer_loc) <= limit):   # a distance onset is the straight-line one: on a curve the officer is further than its distance along the heading
             self.onset_t, onset = t_sim, True
             self.pose = self.variant.upper()
-        if self.onset_t is not None:
+        if self.onset_t is not None and self.variant != "idle":       # idle: the same scene and onset, the arms stay down
             self._pose_arm(t_sim - self.onset_t)
         if not self.done and t_sim - self._t0 > 1.0 and speed < 0.3:      # (an arm that brakes before the signal stops too, early)
             self.done, self.outcome = True, "stopped"
@@ -327,7 +362,7 @@ class B2(C.Pilot):
     def oracle(self, t_sim):
         if self.onset_t is None or t_sim < self.onset_t:
             return "GO"
-        return "BRAKE" if self.variant == "stop" else "GO"
+        return "BRAKE" if self.variant == "stop" else "GO"       # wave and idle: GO
 
     def build(self):
         built = super().build()
