@@ -18,7 +18,7 @@ Schema of FILE: ``{"frames": [record, ...]}`` (or a bare list). One record per c
   cue_visible true when the actor must be visible in this frame (default true; check c only runs then)
   min_px      per-actor override of the minimum bbox height in px (default --min-px)
   grass_bbox  bev only: [x1, y1, x2, y2] of a vegetation patch; green must exceed blue there (else the colour check is skipped)
---expect keys: actor_in_ego_lane=1 (every actor lane equals the ego lane), actor_lane_differs=1 (no actor lane equals the ego lane).
+--expect keys: officer_outside_swept_path=1 (0.2-2.0 m outside the swept-path edge, facing the ego), actor_in_ego_lane=1 (every actor lane equals the ego lane), actor_lane_differs=1 (no actor lane equals the ego lane).
 """
 import argparse
 import json
@@ -117,6 +117,21 @@ def check_lanes(rec, expect):
     return out
 
 
+def check_outside_swept(rec, expect, lo=0.2, hi=2.0, facing_deg=150.0):
+    """``officer_outside_swept_path=1``: the actor stands ``lo`` to ``hi`` m outside the edge of the ego's swept path and faces the ego."""
+    if expect.get("officer_outside_swept_path") != "1":
+        return []
+    edge, yaw = rec.get("swept_edge_m"), rec.get("yaw_rel_deg")
+    if edge is None or yaw is None:
+        return ["swept path: edge distance or yaw missing"]
+    out = []
+    if not lo <= edge <= hi:
+        out.append("swept path: %.2f m outside the edge, expected %g to %g m" % (edge, lo, hi))
+    if abs(yaw) < facing_deg:
+        out.append("swept path: yaw rel ego %.0f, not facing the ego" % yaw)
+    return out
+
+
 def check_frozen(group, images):
     """group: records of one series in t_req order; returns {index: [messages]}."""
     out = {}
@@ -147,7 +162,7 @@ def run(frames, expect=None, min_px=20):
             continue
         images[rec["path"]] = rgb
         size = rec.get("size") or [rgb.shape[1], rgb.shape[0]]
-        msgs = [check_colour(rec, rgb), check_tint(rgb), check_actor(rec, size, min_px)] + check_lanes(rec, expect)
+        msgs = [check_colour(rec, rgb), check_tint(rgb), check_actor(rec, size, min_px)] + check_lanes(rec, expect) + check_outside_swept(rec, expect)
         fails += [(rec["path"], m) for m in msgs if m]
     series = {}
     for rec in frames:

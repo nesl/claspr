@@ -93,6 +93,14 @@ def passed(key, min_dist=1.0):
     return key.get("box") is None and d is not None and d <= min_dist or d is not None and d <= 0
 
 
+def swept_edge(key, lanes_px, margin=0.3):
+    """Metres from the actor's centre to the edge of the ego's swept path (positive outside); None without a lateral offset."""
+    if key.get("right_m") is None:
+        return None
+    width = (lanes_px or {}).get("ego_width_m", 1.9)
+    return abs(key["right_m"]) - (width / 2 + margin)
+
+
 def frames_json(manifest, level, seed, cue="prop", visible_from=0.5, min_px=10):
     """Records for ``tools/sheet_selfcheck.py``: one per sheet frame, the cue actor ``cue`` as the key actor (must be in view from ``visible_from`` s on)."""
     data = json.load(open(manifest))
@@ -105,7 +113,7 @@ def frames_json(manifest, level, seed, cue="prop", visible_from=0.5, min_px=10):
         t = f["t_from_onset_s"]
         out.append({"path": os.path.join(base, f["file"]), "tick": f.get("tick", 0), "sim_time": f["tick_s"], "t_req": t, "series": f["variant"], "view": "front",
                     "ego_lane": f["lanes"].get("ego"), "actor_lanes": [f["lanes"][cue]] if cue in f["lanes"] else [], "bbox": key.get("box"),
-                    "dist": key.get("distance_m"), "cue_visible": t >= visible_from and not passed(key), "min_px": min_px})
+                    "dist": key.get("distance_m"), "yaw_rel_deg": key.get("yaw_rel_deg"), "swept_edge_m": swept_edge(key, f.get("lanes_px")), "cue_visible": t >= visible_from and not passed(key), "min_px": min_px})
     return {"frames": out}
 
 

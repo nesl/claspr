@@ -48,3 +48,8 @@ def test_an_actor_that_has_passed_the_ego_is_not_a_visible_cue(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps({"runs": [], "frames": frames}))
     out = S.frames_json(str(tmp_path / "manifest.json"), "L1", 1)["frames"]
     assert [f["cue_visible"] for f in out] == [True, False]
+
+
+def test_swept_edge_is_the_distance_beyond_the_swept_path():
+    assert abs(S.swept_edge({"right_m": 2.15}, {"ego_width_m": 1.9}) - 0.9) < 1e-9
+    assert S.swept_edge({}, None) is None

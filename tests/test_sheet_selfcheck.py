@@ -99,3 +99,12 @@ def test_a_building_dominated_top_is_not_a_swap_but_an_orange_sky_is(tmp_path):
     ok = lambda p: not any("sky region" in m for _, m in S.run([rec(p, 1, 0)]))
     assert ok(front((200, 180, 160))) and ok(front((235, 235, 240))) and ok(front((80, 120, 220)))      # beige facade, white sky, blue sky
     assert not ok(front((220, 120, 80)))
+
+
+def test_outside_swept_path_expectation():
+    from tools import sheet_selfcheck as S
+    expect = {"officer_outside_swept_path": "1"}
+    assert S.check_outside_swept({"swept_edge_m": 0.9, "yaw_rel_deg": -180.0}, expect) == []
+    assert len(S.check_outside_swept({"swept_edge_m": -0.2, "yaw_rel_deg": -180.0}, expect)) == 1      # in the path
+    assert len(S.check_outside_swept({"swept_edge_m": 0.9, "yaw_rel_deg": 0.0}, expect)) == 1          # facing away
+    assert S.check_outside_swept({"swept_edge_m": -5.0, "yaw_rel_deg": 0.0}, {}) == []
