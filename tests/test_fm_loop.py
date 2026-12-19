@@ -104,7 +104,7 @@ def test_the_prompts_are_appendix_p_and_logged_with_their_sha256():
     assert c1.prompts["region"]["text"].startswith("Instruction: Follow the grey van on the left. Where is the vehicle you must follow?")
     assert c1.prompts["speed"]["text"].startswith("Instruction: Follow the grey van on the left. A separate controller keeps a safe distance.")
     c2, _ = vlm("C2", ["A", "B"])
-    assert c2.prompts["speed"]["text"].startswith("Instruction: Follow the vehicle ahead. A separate controller") and "Shift right." in c2.prompts["lane"]["text"]
+    assert c2.prompts["speed"]["text"].startswith("Instruction: Continue along the road. A separate controller") and "D) Slow down and stop." in c2.prompts["lane"]["text"]
 
 
 def test_vlm_decodes_one_token_restricted_to_the_letters():
@@ -259,7 +259,7 @@ def test_simlingo_gets_the_instruction_text():
     arm.on_frame("front", 0.0, "f"); out = wait_for(arm, 1)
     arm.reset({"pilot": "C2", "actions": []}, 1, "taper")
     arm.on_frame("front", 0.0, "f"); wait_for(arm, 1); arm.close()
-    assert out[0]["action"] == "KEEP_LANE|HOLD" and texts == ["Follow the white van.", "Follow the vehicle ahead."]
+    assert out[0]["action"] == "KEEP_LANE|HOLD" and texts == ["Follow the white van.", "Continue along the road."]
 
 
 def test_pilot_must_be_given_when_the_enum_is_shared_and_unknown_arms_are_refused():

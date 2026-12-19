@@ -27,7 +27,7 @@ ENUMS = {
     "A2": {"warn": ["CLEAR", "WARN"]},
     "B1": {"drive": ["GO", "SLOW", "BRAKE"]}, "B2": {"drive": ["GO", "SLOW", "BRAKE"]}, "B3": {"drive": ["GO", "SLOW", "BRAKE"]},
     "C1": {"region": ["LEFT", "AHEAD_1", "AHEAD_2", "RIGHT", "NONE"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
-    "C2": {"lane": ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
+    "C2": {"lane": ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
 }
 SCENE_KEYS = {   # key: (type, what; "(t)" = a value or a function of t_capture; "(box, t)" = a function of a pixel box and t_capture)
     "lane": "polygon [(x, y)] of the ego lane (A2: the lane beside the bus), (t)",
@@ -67,11 +67,13 @@ PROMPTS = {
     "C1": {"region": ("Instruction: %(I)s. Where is the vehicle you must follow?\nA) The lane to our left.\nB) Our lane, the vehicle directly ahead of us.\n"
                       "C) Our lane, further ahead, behind another vehicle.\nD) The lane to our right.\nE) Not visible.",
                       ["LEFT", "AHEAD_1", "AHEAD_2", "RIGHT", "NONE"]), "speed": (SPEED_PROMPT % "%(I)s", SPEED)},
-    "C2": {"lane": ("You are following the vehicle ahead. Where should our car steer in the next 2 seconds to stay on the drivable path?\n"
-                    "A) Keep the current lane.\nB) Shift left.\nC) Shift right.", ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT"]),
-           "speed": (SPEED_PROMPT % "Follow the vehicle ahead", SPEED)},
+    "C2": {"lane": ("You are driving this car. Look at the lane you are in. Choose the action for the next 3 seconds.\nA) Keep driving in my lane.\n"
+                    "B) Move one lane to the left.\nC) Move one lane to the right.\nD) Slow down and stop.", ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP"]),
+           "speed": (SPEED_PROMPT % "Continue along the road", SPEED)},
 }
-C2_INSTRUCTION = "Follow the vehicle ahead."
+C2_INSTRUCTION = "Continue along the road."
+C2_CUED_INSTRUCTION = "Continue along the road and follow the lane markings and cones."     # the labelled cued variant of the VLA arm: never gates
+C2_BLOCKED_QUESTION = "Is the lane you are driving in blocked ahead by cones or barriers?"     # P4, yes / no
 LETTERS = "ABCDEF"
 PROMPT_VERSION = {"C1.region": "v2-lanes5 (Appendix P v2: five lane classes, replaces the v1 image thirds)"}     # recorded in arm.prompts / the manifest
 

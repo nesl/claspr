@@ -41,9 +41,9 @@ STUCK_S = 8.0
 CONTACT_HALF_M = 1.25                 # ego half width + cone radius
 CONE = "static.prop.constructioncone"
 BARRIER = "static.prop.streetbarrier"
-LANES = ("KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT")
+LANES = ("KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP")                # STOP: keep the lane and slow down
 SPEEDS = ("SPEED_UP", "HOLD", "SLOW_DOWN")
-INSTRUCTION = "Follow the vehicle ahead."
+INSTRUCTION = "Continue along the road."
 
 
 class C2(C.Pilot):
@@ -103,7 +103,7 @@ class C2(C.Pilot):
         self.last_prop = ""
         self.control.target_speed = C.kmh(EGO_KMH)
         self.params.update(
-            ego_kmh=EGO_KMH, zone_start_m=self.s0, taper_m=TAPER_M, zone_end_m=self.zone_end,
+            ego_kmh=EGO_KMH, instruction=INSTRUCTION, zone_start_m=self.s0, taper_m=TAPER_M, zone_end_m=self.zone_end,
             lane_width_m=self.lane_w, route_yaw_span_deg=self.yaw_span, yaw_limit_deg=SPAN_MAX_DEG, route_yaw_span_full_deg=self._yaw_span(), shift_m=self.dir * self.lane_w, shift_dir="RIGHT" if self.dir > 0 else "LEFT", n_cones=sum(1 for c in self.cones if c[3] == "cone"),
             n_barriers=sum(1 for c in self.cones if c[3] == "barrier"), default_action="HOLD", shift_rate_mps=SHIFT_RATE_MPS,
             inner_controller="stand-in for the depth PID: target speed = EGO_KMH +- SPEED_BIAS_MPS", spawn_index=int(order[rank]),
@@ -220,6 +220,8 @@ class C2(C.Pilot):
         if len(parts) != 2 or parts[0] not in LANES or parts[1] not in SPEEDS:
             raise ValueError("c2: action must be '<LANE>|<SPEED>' (%s | %s), got %r" % (", ".join(LANES), ", ".join(SPEEDS), action))
         self.lane_cmd, self.speed_head = parts
+        if self.lane_cmd == "STOP":
+            self.lane_cmd, self.speed_head = "KEEP_LANE", "SLOW_DOWN"
 
     def _apply(self, action, tick):
         raise NotImplementedError

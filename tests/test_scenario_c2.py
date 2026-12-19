@@ -33,7 +33,7 @@ def follow_oracle(row):
 def test_the_built_dict_matches_the_arm_contract(carla):
     ctx, built, rows, _ = run(ticks=1)
     assert built["pilot"] == "C2" and built["variants"] == ["taper", "control"] and built["instruction"] is None
-    assert set(built["actions"]) == {"KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "SPEED_UP", "HOLD", "SLOW_DOWN"}
+    assert set(built["actions"]) == {"KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP", "SPEED_UP", "HOLD", "SLOW_DOWN"}
     assert set(built["actors"]) == set() and set(built["cameras"]) == {"front"}
     assert {"lane", "width", "cones_in_lane"} <= set(built["scene"]) and built["params"]["default_action"] == "HOLD"
     assert callable(built["oracle"])
@@ -148,3 +148,13 @@ def test_the_params_and_gt_carry_the_stuck_diagnostics(carla):
     sensor = next(a for a in ctx.world.actors if a.type_id == "sensor.other.collision")
     sensor.listener(types.SimpleNamespace(other_actor=types.SimpleNamespace(type_id="static.prop.mesh", id=9)))
     assert c2.step(5)["gt"]["last_prop_type"] == "static.prop.mesh"
+
+
+def test_stop_keeps_the_lane_and_slows_and_the_instruction_is_neutral(carla):
+    ctx = fc.make_ctx(1)
+    built = c2.build(ctx, 1, "taper")
+    c2.apply("STOP|HOLD", 0)
+    c2.step(0)
+    assert c2.step(1)["gt"]["lane_cmd"] == "KEEP_LANE" and c2.step(2)["gt"]["speed_head"] == "SLOW_DOWN"
+    assert built["params"]["instruction"] == "Continue along the road."
+    c2.teardown()
