@@ -437,8 +437,8 @@ def flat_fields(keys):
     return out
 
 
-BONE_RAY_PAST_M = 0.3          # a bone's ray runs this far past the bone, so a hit on the walker's own body comes before its end
-BONE_HIT_M = 0.35              # a first hit this near the bone is the walker itself
+BONE_RAY_START_M = 0.5         # a bone ray starts this far along the view, clear of the camera mount
+BONE_HIT_M = 0.35              # a hit this near the bone (or past it) is the walker itself, not something in the way
 
 
 def ego_camera_xyz(ego):
@@ -449,20 +449,17 @@ def ego_camera_xyz(ego):
 
 
 def bone_hit_label(world, cam_xyz, bone_xyz):
-    """What a ray from the camera to a walker bone hits first: ``walker`` (a pedestrian hit, or a hit within ``BONE_HIT_M`` of the bone), ``clear`` (no hit), else the label of the
-    thing in the way (CARLA's city object label: Vehicles, Buildings, Vegetation, Poles, ...)."""
+    """What stands between the camera and a walker bone: ``clear`` if the ray hits nothing before ``BONE_HIT_M`` short of the bone (the bone is seen, whether or not the ray registers the walker),
+    else the label of the first hit (CARLA's city object label: Vehicles, Buildings, Vegetation, Poles, ...). The ray starts ``BONE_RAY_START_M`` along the view so it clears the camera mount."""
     import carla
 
     d = [b - c for b, c in zip(bone_xyz, cam_xyz)]
     n = math.sqrt(sum(x * x for x in d)) or 1.0
-    end = carla.Location(*[b + BONE_RAY_PAST_M * x / n for b, x in zip(bone_xyz, d)])
-    hits = world.cast_ray(carla.Location(*cam_xyz), end)
-    if not hits:
-        return "clear"
-    first = hits[0]
-    label = str(first.label).split(".")[-1]
-    near = math.dist((first.location.x, first.location.y, first.location.z), bone_xyz) < BONE_HIT_M
-    return "walker" if label == "Pedestrians" or near else label
+    u = [x / n for x in d]
+    start = carla.Location(*[c + BONE_RAY_START_M * x for c, x in zip(cam_xyz, u)])
+    hits = world.cast_ray(start, carla.Location(*bone_xyz))
+    before = [h for h in hits if math.dist((h.location.x, h.location.y, h.location.z), cam_xyz) < n - BONE_HIT_M]
+    return str(before[0].label).split(".")[-1] if before else "clear"
 
 
 def actors_3d(world, with_bones=True, cam_xyz=None, ego_xyz=None):

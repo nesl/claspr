@@ -468,7 +468,7 @@ def test_actors_3d_lists_vehicles_and_walkers_with_their_boxes_and_the_walkers_b
     assert out[1]["bones"] == {"crl_hand__R": [3.0, 4.0, 1.5]} and "bones" not in out[0]
 
 
-def test_bone_hit_label_tells_the_walker_from_what_is_in_the_way(monkeypatch):
+def test_bone_hit_label_tells_a_seen_bone_from_one_with_something_in_the_way(monkeypatch):
     import sys
     import types
     ns = types.SimpleNamespace
@@ -480,5 +480,5 @@ def test_bone_hit_label_tells_the_walker_from_what_is_in_the_way(monkeypatch):
     cam, bone = (0.0, 0.0, 8.0), (10.0, 0.0, 1.0)
     assert D.bone_hit_label(world([]), cam, bone) == "clear"
     assert D.bone_hit_label(world([hit("CityObjectLabel.Vehicles", (6.0, 0.0, 4.0))]), cam, bone) == "Vehicles"
-    assert D.bone_hit_label(world([hit("CityObjectLabel.Pedestrians", (9.9, 0.0, 1.1))]), cam, bone) == "walker"
-    assert D.bone_hit_label(world([hit("CityObjectLabel.Buildings", (10.0, 0.0, 1.1))]), cam, bone) == "walker"      # at the bone: its own body
+    assert D.bone_hit_label(world([hit("CityObjectLabel.Pedestrians", (9.9, 0.0, 1.1))]), cam, bone) == "clear"       # the walker's own body
+    assert D.bone_hit_label(world([hit("CityObjectLabel.Buildings", (10.0, 0.0, 1.1))]), cam, bone) == "clear"      # at the bone
