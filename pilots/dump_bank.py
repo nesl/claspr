@@ -656,6 +656,8 @@ def main(argv=None):
         return 0
     import carla
     client, world = R.connect(a.host, a.port, a.map or R.map_of(R.module_of(pilots[0])))
+    from tools import colour_probe
+    colour_probe.probe(client, world)              # a blue-cast or R/B-swapped render stops the dump before any frame is written
     settings = world.get_settings()
     world.apply_settings(carla.WorldSettings(synchronous_mode=True, fixed_delta_seconds=R.DT))
     failed = 0

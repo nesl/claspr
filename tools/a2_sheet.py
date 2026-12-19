@@ -125,6 +125,8 @@ def main(argv=None):
     module = R.module_of("a2")
     client, world = R.connect(a.host, a.port, R.map_of(module))
     import carla
+    from tools import colour_probe
+    colour_probe.probe(client, world)                  # fails loudly on a blue-cast or R/B-swapped render
     world.apply_settings(carla.WorldSettings(synchronous_mode=True, fixed_delta_seconds=R.DT))
     os.makedirs(a.out, exist_ok=True)
     rows, borrow, report = {}, None, []
