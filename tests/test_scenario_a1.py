@@ -102,7 +102,7 @@ def test_variants_share_the_scene_of_a_seed_but_stay_separate(carla):
     assert built["control"]["actors"] == {} and set(built["conflict"]["actors"]) == {"ambulance", "walker"}
     walk = built["conflict"]["params"]["walk_arm"]
     assert built["conflict"]["params"]["ambulance_arm"] == a1.OPPOSITE[walk]                  # (d): opposite the ambulance
-    assert a1.AXIS[built["ambulance"]["params"]["ambulance_arm"]] != a1.AXIS[walk]            # (a): a red perpendicular arm
+    assert built["ambulance"]["params"]["ambulance_arm"] == a1.OPPOSITE[walk]                 # (a): the far arm of the pole view, red with the controlled vehicle's
     assert any(c[0] == "lights" and c[1].value == "Special1" for c in built["ambulance"]["actors"]["ambulance"].calls)
     assert run("walker", seed=2, ticks=1)[1]["params"] == built["walker"]["params"]         # a seed reproduces
 

@@ -173,13 +173,14 @@ class A1(C.Pilot):
         self.walk_axis = AXIS[self.walk_arm]
         perp = [a for a in names if AXIS[a] != self.walk_axis]
         self.side_arm = perp[perp_pick]                           # the camera turns toward it in every variant, so a seed's variants share one view
-        self.amb_arm = OPPOSITE[self.walk_arm] if self.variant == "conflict" else self.side_arm
+        self.amb_arm = OPPOSITE[self.walk_arm]                    # the far arm: head-on, a long straight run in the pole view
         walk = self.arms[self.walk_arm]
         fx, fy = C.forward(walk["yaw"])
         self.cw_ahead, self.cw_lat, self.cw_half, self.cw_painted = self._crosswalk_of(walk)
         to_green = 0.6 * (2 * self.cw_half + 1.0) / WALK_SPEED_MPS - AMBER_S - ALLRED_S                  # the walker is 60% across when its arm turns green
         axis, left = {"walker": (OTHER[self.walk_axis], max(8.0, to_green)), "conflict": (OTHER[self.walk_axis], max(14.0, to_green)),
-                      "control_walk": (OTHER[self.walk_axis], max(8.0, to_green))}.get(self.variant, (self.walk_axis, 14.0))
+                      "control_walk": (OTHER[self.walk_axis], max(8.0, to_green)),
+                      "ambulance": (OTHER[self.walk_axis], max(14.0, to_green)), "control": (OTHER[self.walk_axis], max(14.0, to_green))}[self.variant]
         self.sig = Signals(axis, left + green_jitter)
         self.has_amb = self.variant in ("ambulance", "conflict")
         self.has_walker = self.variant in ("walker", "conflict")
