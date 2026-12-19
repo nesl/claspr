@@ -204,3 +204,12 @@ def test_c1_start_errors_are_clear_not_a_min_of_nothing(carla):
         c1.straight_start(ctx, [0, 1], 300.0, accept=lambda wp: False)
     with pytest.raises(RuntimeError, match="no start candidate"):
         c1.straight_start(ctx, [], 300.0, starts=[])
+
+
+def test_route_offsets_do_not_flip_across_the_yaw_wrap():
+    route = c1.Route.__new__(c1.Route)
+    route.pts = [(0.0, 0.0, 0.0, -359.9), (1.0, 0.0, 0.0, 0.1), (2.0, 0.0, 0.0, 0.1)]
+    route.cum = [0.0, 1.0, 2.0]
+    for s in (0.2, 0.5, 0.8):
+        x, y, _, _ = route.at(s, 3.5, -1)
+        assert y == pytest.approx(3.5, abs=0.05) and x == pytest.approx(s, abs=0.05)      # right of a +x lane is +y, on both sides of the wrap

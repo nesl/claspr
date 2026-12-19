@@ -104,7 +104,7 @@ class Route:
         f = (s - self.cum[i]) / max(1e-9, self.cum[i + 1] - self.cum[i])
         a, b = self.pts[i], self.pts[i + 1]
         x, y, z = (a[k] + (b[k] - a[k]) * f for k in range(3))
-        yaw = a[3] + (b[3] - a[3]) * f
+        yaw = a[3] + ((b[3] - a[3] + 180.0) % 360.0 - 180.0) * f      # across the +-180 / 0-360 wrap the short way (a van flipped sideways for one tick)
         r = math.radians(yaw)
         return x + math.sin(r) * side * lateral, y - math.cos(r) * side * lateral, z, yaw
 
