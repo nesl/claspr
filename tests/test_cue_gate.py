@@ -28,7 +28,7 @@ def test_a_large_contrasting_cue_passes_and_the_table_counts_it(tmp_path):
     f = image(tmp_path, "a.png", (600, 300, 640, 380))
     res = cg.run([row(f, [600, 300, 640, 380])], str(tmp_path))
     assert res[0]["reasons"] == [] and res[0]["height_px"] == 80 and res[0]["contrast"] > 0.3
-    assert "| b2 | 1 | 0 | 80.0 |" in cg.table(res)
+    assert "| b2 | 1 | 0 | 0 | 80.0 |" in cg.table(res)
 
 
 def test_a_small_cue_a_flat_cue_and_a_missing_box_are_flagged(tmp_path):
@@ -128,9 +128,38 @@ def test_the_multi_object_gate_ignores_other_actors_and_a_row_without_objects_ke
     assert "n_objects" not in res and res["height_px"] == 40.0
 
 
-def test_the_child_pilot_pools_the_box_and_the_child(tmp_path):
-    f = cones_image(tmp_path, "b.png", [[100, 400, 160, 460], [400, 300, 440, 380]])
-    r = {"id": "x", "pilot": "b3", "variant": "prop_child", "image": f, "group": "hazard", "t_from_onset_s": 0.0, "gt_box": None, "dist_m": None,
-         "objects": [{"key": "prop", "box": [100, 400, 160, 460], "distance_m": 12.0}, {"key": "child", "box": [400, 300, 440, 380], "distance_m": 15.0}]}
-    res = cg.run([r], str(tmp_path))[0]
-    assert res["reasons"] == [] and res["n_objects"] == 2
+def b3row(file, label, child_h=60.0, child_frac=1.0, prop_h=40.0, prop_frac=1.0, box=(600, 300, 640, 380), fields=True):
+    r = {"id": "b3x", "pilot": "b3", "variant": "prop_child", "image": file, "label": label, "gt_box": list(box), "dist_m": 10.0, "group": "hazard", "t_from_onset_s": 1.0}
+    if fields:
+        r.update(child_px_h=child_h, visible_frac=child_frac, prop_px_h=prop_h, prop_visible_frac=prop_frac)
+    return r
+
+
+def test_b3_prop_only_frame_is_gated_on_the_prop(tmp_path):
+    f = image(tmp_path, "a.png")
+    assert cg.run([b3row(f, "SLOW", child_h=0.0, child_frac=0.0)], str(tmp_path))[0]["reasons"] == []
+    assert "prop height 5.0 px < 12.0" in cg.run([b3row(f, "SLOW", prop_h=5.0)], str(tmp_path))[0]["reasons"][0]
+
+
+def test_b3_child_frame_fails_when_only_the_prop_passes(tmp_path):
+    f = image(tmp_path, "a.png", (600, 300, 640, 380))
+    res = cg.run([b3row(f, "BRAKE", child_h=20.0), b3row(f, "BRAKE", child_frac=0.1), b3row(f, "BRAKE")], str(tmp_path))
+    assert "child height 20.0 px < 30.0" in res[0]["reasons"][0] and "child visible 0.10 < 0.3" in res[1]["reasons"][0] and res[2]["reasons"] == []
+
+
+def test_b3_without_segmentation_fields_uses_the_stopgap(tmp_path):
+    f = image(tmp_path, "a.png")
+    res = cg.run([b3row(f, "BRAKE", fields=False), b3row(f, "BRAKE", fields=False, box=(600, 300, 620, 320))], str(tmp_path))
+    assert res[0]["reasons"] == [] and res[0]["stopgap"] == "STOPGAP-VIS" and "height 20.0 px < 30.0" in res[1]["reasons"][0]
+    assert "| b3 | 2 | 1 | 2 |" in cg.table(res)
+
+
+def test_single_actor_pilots_need_their_own_visibility(tmp_path):
+    f = image(tmp_path, "a.png", (600, 300, 640, 380))
+    def r(pilot, variant, key, **kw):
+        return dict(row(f, [600, 300, 640, 380], pilot=pilot, variant=variant, key=key), **{"%s_%s" % (key, k): v for k, v in kw.items()})
+    ok, hidden, small = (r("a2", "step_out", "walker", px_h=80.0, visible_frac=f_) for f_ in (1.0, 0.1, 1.0))
+    small["walker_px_h"] = 20.0
+    res = cg.run([ok, hidden, small, r("b2", "stop", "officer", px_h=29.0, visible_frac=1.0)], str(tmp_path))
+    assert res[0]["reasons"] == [] and "walker visible 0.10 < 0.3" in res[1]["reasons"][0]
+    assert "walker height 20.0 px < 25.0" in res[2]["reasons"][0] and "officer height 29.0 px < 30.0" in res[3]["reasons"][0]

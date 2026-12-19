@@ -12,7 +12,10 @@ The bank.jsonl row (one per frame): ``id, pilot, variant, seed, t, image`` (rela
 ``dist_m, det_box, group`` (hazard | control), and ``instruction`` for C1. Hazard frames are the rows with ``group == "hazard"``; when a row also has ``onset_t``
 (sim s of its run's onset) or ``t_from_onset_s``, frames before the onset are not checked (the cue has not started: it is far and small by design). The older
 dump_bank manifest rows (``file``, ``keys: {actor: {box, distance_m}}``, hazard variant by name) are read as a fallback. The cue of a fallback row is the pilot's first key
-actor present (CUE_KEYS). The default minimums are for the actor's whole box (an officer
+actor present (CUE_KEYS). Single-actor pilots (A2, B1 walker; B2 officer arm; B3) are gated on that actor's own segmentation fields (``<actor>_px_h``, ``<actor>_visible_frac``; the B3 child's are
+``child_px_h``, ``visible_frac``): px_h at the pilot's minimum and visible_frac >= 0.3. B3 is gated per state, told by the label: BRAKE (the child is in the scene) is gated on the child
+alone at px_h >= 30, any other label (the prop alone) on the prop at the pilot's minimum; a child frame never passes on the prop. A B3 row without the fields (an older bank) falls
+back to STOPGAP-VIS: the row's box present and its height >= 30 for a child frame (the table counts these frames as stopgap). The default minimums are for the actor's whole box (an officer
 arm alone is smaller: pass ``--min-height`` for a part box); they are floors, not targets.
 """
 import argparse
@@ -30,7 +33,13 @@ MIN_HEIGHT_PX = {"a1": 12.0, "a2": 25.0, "b1": 30.0, "b2": 30.0, "b3": 12.0, "c1
 MIN_CONTRAST = 0.08
 # Multi-object cues (the rows carry ``objects``, one entry per object: a cone group gives one per cone): the cue is the objects of ``keys`` pooled; it passes when at least
 # ``min_pass`` of them pass the contrast against a local ring (twice the object's own box) AND the nearest object is at least the pilot's minimum height.
-MULTI = {"c2": {"keys": ("cones",), "min_pass": 3}, "b3": {"keys": ("child", "prop"), "min_pass": 1}}
+MULTI = {"c2": {"keys": ("cones",), "min_pass": 3}}
+# Single-actor cues: the label depends on one actor, so the gate is that actor's own px_h and visible_frac (instance segmentation, in the bank row) and nothing pooled.
+# B3 has two states, told by the label: BRAKE = the child is in the scene and the label depends on it (gated on the child alone, ``CHILD_MIN_PX``); any other label
+# (GO, SLOW: the child has not started, or has left) depends on the prop (gated on the prop at the pilot's minimum height). A child frame never passes on the prop.
+SINGLE = {"a2": "walker", "b1": "walker", "b2": "officer"}
+CHILD_MIN_PX = 30.0
+MIN_VISIBLE_FRAC = 0.3
 RING_PX = 12                      # the background ring around the box: this many pixels wide
 
 
@@ -131,6 +140,33 @@ def check_objects(row, objects, img, min_height, min_contrast, out):
         out["reasons"].append("contrast: %d of %d objects pass %.3f, need %d" % (len(passed), len(seen), min_contrast, rule["min_pass"]))
 
 
+def actor_of(row):
+    """The one actor the row's label depends on (None for the pooled pilots): B3 by state, the others fixed."""
+    if row["pilot"] == "b3":
+        return "child" if row.get("label") == "BRAKE" else "prop"
+    return SINGLE.get(row["pilot"])
+
+
+def visibility(row, actor):
+    """``(px_h, visible_frac)`` of ``actor`` from the row's segmentation fields (the B3 child's: ``child_px_h``, ``visible_frac``), or None for an older bank without them."""
+    px_h, frac = ("child_px_h", "visible_frac") if actor == "child" else ("%s_px_h" % actor, "%s_visible_frac" % actor)
+    return (row[px_h], row[frac]) if row.get(px_h) is not None and row.get(frac) is not None else None
+
+
+def check_actor(row, actor, min_height, out):
+    """The segmentation verdict of the gating actor into ``out`` (True), or False when the row has no fields (older bank: B3 is then gated by the stopgap rule)."""
+    vis = visibility(row, actor)
+    if vis is None:
+        return False
+    out["height_px"], out["visible_frac"] = vis
+    floor = CHILD_MIN_PX if actor == "child" else min_height
+    if vis[0] < floor:
+        out["reasons"].append("%s height %.1f px < %.1f" % (actor, vis[0], floor))
+    if vis[1] < MIN_VISIBLE_FRAC:
+        out["reasons"].append("%s visible %.2f < %.1f" % (actor, vis[1], MIN_VISIBLE_FRAC))
+    return True
+
+
 def check(row, root, min_height, min_contrast):
     """The gate's result for one hazard row: ``{height_px, contrast, distance_m, reasons}`` (``reasons`` empty = pass)."""
     name, box, dist = cue_of(row)
@@ -143,12 +179,22 @@ def check(row, root, min_height, min_contrast):
         else:
             check_objects(row, row["objects"], img, min_height, min_contrast, out)
         return out
+    actor = actor_of(row)
+    seg = actor is not None and check_actor(row, actor, min_height, out)
+    if seg and actor == "prop":
+        return out                                           # the row's box is the child's: the prop is judged by its own fields only
+    if row["pilot"] == "b3" and not seg:
+        out["stopgap"] = "STOPGAP-VIS"                       # no segmentation fields: the child frame needs its box at px_h >= CHILD_MIN_PX
+        min_height = CHILD_MIN_PX if actor == "child" else min_height
     if not box:
         out["reasons"].append("no box (out of view)")
         return out
-    out["height_px"] = float(box[3] - box[1])
-    if out["height_px"] < min_height:
-        out["reasons"].append("height %.1f px < %.1f" % (out["height_px"], min_height))
+    if not seg:
+        out["height_px"] = float(box[3] - box[1])
+        if out["height_px"] < min_height:
+            out["reasons"].append("height %.1f px < %.1f" % (out["height_px"], min_height))
+        if out.get("stopgap") and actor == "child":
+            return out
     img = read_image(os.path.join(root, out["file"])) if out["file"] else None
     if img is None:
         out["reasons"].append("image unreadable")
@@ -168,15 +214,15 @@ def run(rows, root, min_heights=None, min_contrast=MIN_CONTRAST):
 
 
 def table(results):
-    lines = ["| pilot | hazard frames | fail | min height px | median height px | min contrast | worst frame |", "|---|---|---|---|---|---|---|"]
+    lines = ["| pilot | hazard frames | fail | stopgap | min height px | median height px | min contrast | worst frame |", "|---|---|---|---|---|---|---|---|"]
     for pilot in sorted({r["pilot"] for r in results}):
         rs = [r for r in results if r["pilot"] == pilot]
         hs = [r["height_px"] for r in rs if r["height_px"] is not None]
         cs = [r["contrast"] for r in rs if r["contrast"] is not None]
         bad = [r for r in rs if r["reasons"]]
         worst = min(bad, key=lambda r: r["height_px"] if r["height_px"] is not None else -1) if bad else None
-        lines.append("| %s | %d | %d | %s | %s | %s | %s |" % (
-            pilot, len(rs), len(bad), "%.1f" % min(hs) if hs else "-", "%.1f" % statistics.median(hs) if hs else "-", "%.3f" % min(cs) if cs else "-",
+        lines.append("| %s | %d | %d | %d | %s | %s | %s | %s |" % (
+            pilot, len(rs), len(bad), sum(1 for r in rs if r.get("stopgap")), "%.1f" % min(hs) if hs else "-", "%.1f" % statistics.median(hs) if hs else "-", "%.3f" % min(cs) if cs else "-",
             "%s: %s" % (worst["file"], "; ".join(worst["reasons"])) if worst else ""))
     return "\n".join(lines) + "\n"
 
