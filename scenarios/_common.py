@@ -262,11 +262,12 @@ class Pilot:
         brake = max(0.0, min(1.0, -0.3 * error)) if error < -0.5 else 0.0
         self.ego.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=self._steer()))
 
-    def _steer(self, actor=None):
-        """Pure pursuit on the lane centre 8 m ahead (the ego unless another vehicle is given)."""
+    def _steer(self, actor=None, straight=False):
+        """Pure pursuit on the lane centre 8 m ahead (the ego unless another vehicle is given); ``straight``: at a fork take the branch closest to the heading."""
         t = (actor or self.ego).get_transform()
         wp = self.ctx.map.get_waypoint(t.location)
-        ahead = wp.next(8.0)[0].transform.location
+        branches = wp.next(8.0)
+        ahead = (min(branches, key=lambda b: abs((b.transform.rotation.yaw - t.rotation.yaw + 180.0) % 360.0 - 180.0)) if straight else branches[0]).transform.location
         yaw = math.radians(t.rotation.yaw)
         dx, dy = ahead.x - t.location.x, ahead.y - t.location.y
         alpha = math.atan2(-math.sin(yaw) * dx + math.cos(yaw) * dy, math.cos(yaw) * dx + math.sin(yaw) * dy)

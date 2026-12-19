@@ -196,8 +196,7 @@ class A1(C.Pilot):
         if self.has_amb:
             arm = self.arms[self.amb_arm]
             afx, afy = C.forward(arm["yaw"])
-            start_m = self.amb_start_m = self._straight_back_m(arm, AMB_START_M)
-            ax, ay = arm["stop"][0] - afx * start_m, arm["stop"][1] - afy * start_m
+            ax, ay = arm["stop"][0] - afx * AMB_START_M, arm["stop"][1] - afy * AMB_START_M
             amb = self.spawn("vehicle.ford.ambulance", carla.Transform(carla.Location(ax, ay, self._road_z(ax, ay) + 0.3),
                                                                        carla.Rotation(yaw=arm["yaw"])), name="ambulance")
             self.amb_release = AMB_RELEASE_CONFLICT_S if self.variant == "conflict" else 0.0
@@ -235,19 +234,7 @@ class A1(C.Pilot):
             initial_axis=axis, initial_green_left_s=left + green_jitter, walker_start_s=getattr(self, "walker_t0", None),
             walker_speed_mps=WALK_SPEED_MPS if self.has_walker else None, hold_s=HOLD_S, green_s=GREEN_S, amber_s=AMBER_S,
             allred_s=ALLRED_S,
-            walker_labelled="seeded adult pedestrian at 0.5 m/s", ambulance_release_s=getattr(self, "amb_release", None), ambulance_start_m=getattr(self, "amb_start_m", None))
-
-    def _straight_back_m(self, arm, limit):
-        """How far back from ``arm``'s stop point its lane runs before a junction (at most ``limit`` m, less 1 m): a vehicle placed further back would turn onto another road."""
-        import carla
-
-        d, wp = 0.0, self.ctx.map.get_waypoint(carla.Location(*arm["stop"]))
-        while d < limit:
-            behind = wp.previous(1.0)
-            if not behind or behind[0].is_junction:
-                return max(d - 1.0, 0.0)
-            wp, d = behind[0], d + 1.0
-        return limit
+            walker_labelled="seeded adult pedestrian at 0.5 m/s", ambulance_release_s=getattr(self, "amb_release", None))
 
     def _crosswalk_of(self, arm):
         """``(ahead, lateral, half length, painted)``, metres: the crosswalk across ``arm`` (the nearest painted one ahead of its stop point, else the stand-in)."""
@@ -391,12 +378,12 @@ class A1(C.Pilot):
         self._obey(self.ego, self.walk_arm, 8.0)
         if self.has_amb:
             if self.amb_started:
-                self._obey(self.actors["ambulance"], self.amb_arm, AMB_SPEED_MPS)
+                self._obey(self.actors["ambulance"], self.amb_arm, AMB_SPEED_MPS, straight=True)
             else:      # not yet set off (conflict): held still
                 import carla
                 self.actors["ambulance"].apply_control(carla.VehicleControl(throttle=0.0, brake=1.0))
 
-    def _obey(self, actor, arm, vmax):
+    def _obey(self, actor, arm, vmax, straight=False):
         import carla
 
         d = self._stop_dist(actor, arm)
@@ -409,7 +396,7 @@ class A1(C.Pilot):
         brake = max(0.0, min(1.0, -0.4 * error)) if error < -0.3 else 0.0
         if target < 0.2:                       # held at the line: brake, do not creep over it
             throttle, brake = 0.0, 1.0
-        actor.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=self._steer(actor)))
+        actor.apply_control(carla.VehicleControl(throttle=throttle, brake=brake, steer=self._steer(actor, straight)))
 
     def _apply(self, action, tick):
         self.sig.request(action, self.world.get_snapshot().timestamp.elapsed_seconds - (self._t0 or 0.0), self.walk_axis)

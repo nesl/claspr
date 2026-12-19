@@ -233,17 +233,12 @@ def test_the_crosswalk_is_the_painted_one_ahead_of_the_stop_point_else_the_stand
     assert painted and (ahead, lat, half) == pytest.approx((13.5, 0.5, 6.5))
 
 
-def test_the_ambulance_starts_no_further_back_than_its_lane_runs_straight(carla, monkeypatch):
+
+def test_the_ambulance_takes_the_straight_branch_at_a_fork(carla):
     ctx, built, rows, out = run("ambulance", ticks=1)
     pilot = built["oracle"].__self__
-    arm = pilot.arms[pilot.amb_arm]
-    assert pilot._straight_back_m(arm, a1.AMB_START_M) == a1.AMB_START_M and built["params"]["ambulance_start_m"] == a1.AMB_START_M
-    previous = fc.Waypoint.previous
-
-    def junction_20_m_back(self, d):
-        wp = previous(self, d)[0]
-        wp.is_junction = math.hypot(wp.x - arm["stop"][0], wp.y - arm["stop"][1]) > 20.0
-        return [wp]
-
-    monkeypatch.setattr(fc.Waypoint, "previous", junction_20_m_back)
-    assert pilot._straight_back_m(arm, a1.AMB_START_M) == pytest.approx(19.0, abs=1.0)
+    amb = pilot.actors["ambulance"]
+    fork = lambda d: [fc.Waypoint(5.0, 5.0, 90.0), fc.Waypoint(5.0, 0.0, 0.0)]       # a left turn listed first, a straight lane second
+    ctx.map.get_waypoint = lambda loc: type("W", (), {"next": staticmethod(fork)})()
+    amb.set_transform(fc.Transform(fc.Location(0.0, 0.0, 0.0), fc.Rotation(yaw=0.0)))
+    assert abs(pilot._steer(amb, straight=True)) < 1e-6 and pilot._steer(amb) > 0.1                # straight: on the lane ahead; default: onto the first branch
