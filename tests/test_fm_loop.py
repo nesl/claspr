@@ -104,7 +104,7 @@ def test_the_prompts_are_appendix_p_and_logged_with_their_sha256():
     assert c1.prompts["region"]["text"].startswith("Instruction: Follow the grey van on the left. Where is the vehicle you must follow?")
     assert c1.prompts["speed"]["text"].startswith("Instruction: Follow the grey van on the left. A separate controller keeps a safe distance.")
     c2, _ = vlm("C2", ["A", "B"])
-    assert c2.prompts["speed"]["text"].startswith("Instruction: Continue along the road. A separate controller") and "D) Slow down and stop." in c2.prompts["lane"]["text"]
+    assert c2.prompts["speed"]["text"].startswith("You control the speed of this car on a highway. Choose: A = keep current speed, B = slow down, C = stop.") and fl.C2_SPEED_LABELS == ["HOLD", "SLOW_DOWN", "STOP"] and "D) Slow down and stop." in c2.prompts["lane"]["text"]
 
 
 def test_vlm_decodes_one_token_restricted_to_the_letters():

@@ -9,7 +9,7 @@ stand across the closed lane at its end, then cones along the inner edge run on 
 
 Arm action ``"<LANE>|<SPEED>"``: LANE in KEEP_LANE / SHIFT_LEFT / SHIFT_RIGHT (the ego's lateral target on the lane polyline: 0 or
 +-one lane, ramped at ``SHIFT_RATE_MPS``; the commanded value is applied as given, so KEEP_LANE inside the zone drives into the
-cones), SPEED in SPEED_UP / HOLD / SLOW_DOWN (a bias on the target speed, EGO_KMH +- SPEED_BIAS_MPS: a labelled stand-in for the depth PID). **Default is HOLD** (spec).
+cones), SPEED in SPEED_UP / HOLD / SLOW_DOWN / STOP (STOP: a target speed of 0; the others a bias on the target speed, EGO_KMH +- SPEED_BIAS_MPS: a labelled stand-in for the depth PID). **Default is HOLD** (spec).
 
 GT label (the oracle) inside the zone window (``APPROACH_M`` before the taper to the end of the zone) is ``SHIFT_<dir>|SLOW_DOWN``,
 elsewhere ``KEEP_LANE|HOLD``. Cone and barrier contacts are counted geometrically (and by the collision sensor, for the log): they do
@@ -43,7 +43,7 @@ CONTACT_HALF_M = 1.25                 # ego half width + cone radius
 CONE = "static.prop.constructioncone"
 BARRIER = "static.prop.streetbarrier"
 LANES = ("KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP")                # STOP: keep the lane and slow down
-SPEEDS = ("SPEED_UP", "HOLD", "SLOW_DOWN")
+SPEEDS = ("SPEED_UP", "HOLD", "SLOW_DOWN", "STOP")            # STOP: a target speed of 0
 INSTRUCTION = "Continue along the road."
 OPTIONS = {"oracle_approach_m": None}   # for the oracle reference arm and DET+HUMAN only (pilots/run.py refuses it for the others): the distance before the first cone
                                         # at which the oracle label starts to shift (None: APPROACH_M, the zone window); the zone window itself is not changed
@@ -206,7 +206,7 @@ class C2(C.Pilot):
 
     def _control_speed(self):
         target = C.kmh(EGO_KMH)
-        target += {"SPEED_UP": SPEED_BIAS_MPS, "HOLD": 0.0, "SLOW_DOWN": -SPEED_BIAS_MPS}[self.speed_head]
+        target = 0.0 if self.speed_head == "STOP" else target + {"SPEED_UP": SPEED_BIAS_MPS, "HOLD": 0.0, "SLOW_DOWN": -SPEED_BIAS_MPS}[self.speed_head]
         self.control.target_speed = max(0.0, min(C.kmh(MAX_KMH), target))
         self.control.brake = 0.0
 

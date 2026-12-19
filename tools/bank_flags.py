@@ -3,6 +3,7 @@
     python tools/bank_flags.py --bank DIR/bank.jsonl --lowcontrast [--exclude LEVEL:SEED:K ...]
 
 ``--lowcontrast``: ``cue_lowcontrast = 1`` on every hazard row the cue gate fails on contrast (they stay in the set; report results with and without them).
+``--belowheight``: ``cue_belowheight = 1`` on every hazard row the cue gate fails on height (the nearest cue object under the pilot's minimum pixel height), same rules.
 ``--exclude L0:2:-2``: ``excluded_confound = 1`` on that level, seed and frame index in BOTH variants. The flags go into ``bank.jsonl`` and into
 the pilot manifests next to it (``<pilot>/manifest.json``), and each manifest gets a ``flags_applied`` note.
 """
@@ -24,15 +25,18 @@ def row_key(row):
     return pilot, level, variant, int(seed), int(k)
 
 
-def flag(rows, root, lowcontrast, exclude):
+def flag(rows, root, lowcontrast, exclude, belowheight=False):
     """Set the flags in ``rows`` (dicts, edited in place); returns (n low-contrast, n excluded)."""
     low = {r["id"] for r in cue_gate.run(rows, root) if any(x.startswith("contrast") for x in r["reasons"])} if lowcontrast else set()
+    short = {r["id"] for r in cue_gate.run(rows, root) if any(x.startswith("height") for x in r["reasons"])} if belowheight else set()
     wanted = {(lv, int(s), int(k)) for lv, s, k in (e.split(":") for e in exclude)}
     n_low = n_ex = 0
     for r in rows:
         if r["id"] in low:
             r["cue_lowcontrast"] = 1
             n_low += 1
+        if r["id"] in short:
+            r["cue_belowheight"] = 1
         _, level, _, seed, k = row_key(r)
         if (level, seed, k) in wanted:
             r["excluded_confound"] = 1
@@ -44,21 +48,22 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--bank", required=True)
     ap.add_argument("--lowcontrast", action="store_true")
+    ap.add_argument("--belowheight", action="store_true")
     ap.add_argument("--exclude", action="append", default=[], metavar="LEVEL:SEED:K")
     a = ap.parse_args(argv)
     root = os.path.dirname(a.bank)
     rows = [json.loads(l) for l in open(a.bank) if l.strip()]
-    n_low, n_ex = flag(rows, root, a.lowcontrast, a.exclude)
+    n_low, n_ex = flag(rows, root, a.lowcontrast, a.exclude, a.belowheight)
     with open(a.bank + ".tmp", "w") as f:
         f.writelines(json.dumps(r) + "\n" for r in rows)
     os.replace(a.bank + ".tmp", a.bank)
-    flags = {r["id"]: {k: 1 for k in ("cue_lowcontrast", "excluded_confound") if r.get(k)} for r in rows}
+    flags = {r["id"]: {k: 1 for k in ("cue_lowcontrast", "cue_belowheight", "excluded_confound") if r.get(k)} for r in rows}
     for pilot in {r["pilot"] for r in rows}:
         path = os.path.join(root, pilot, "manifest.json")
         data = json.load(open(path))
         for fr in data["frames"]:
             fr.update(flags.get("{}_{}_{}_s{}_{}".format(pilot, fr["level"], fr["variant"], fr["seed"], fr["k"]), {}))
-        data["flags_applied"] = {"cue_lowcontrast": n_low, "excluded_confound": n_ex, "exclude": a.exclude}
+        data["flags_applied"] = {"cue_lowcontrast": n_low, "cue_belowheight": sum(1 for r in rows if r.get("cue_belowheight")), "excluded_confound": n_ex, "exclude": a.exclude}
         json.dump(data, open(path + ".tmp", "w"), indent=1)
         os.replace(path + ".tmp", path)
     print("cue_lowcontrast: {} rows, excluded_confound: {} rows".format(n_low, n_ex))

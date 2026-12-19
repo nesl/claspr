@@ -27,7 +27,7 @@ ENUMS = {
     "A2": {"warn": ["CLEAR", "WARN"]},
     "B1": {"drive": ["GO", "SLOW", "BRAKE"]}, "B2": {"drive": ["GO", "SLOW", "BRAKE"]}, "B3": {"drive": ["GO", "SLOW", "BRAKE"]},
     "C1": {"region": ["LEFT", "AHEAD_1", "AHEAD_2", "RIGHT", "NONE"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
-    "C2": {"lane": ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN"]},
+    "C2": {"lane": ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP"], "speed": ["SPEED_UP", "HOLD", "SLOW_DOWN", "STOP"]},
 }
 SCENE_KEYS = {   # key: (type, what; "(t)" = a value or a function of t_capture; "(box, t)" = a function of a pixel box and t_capture)
     "lane": "polygon [(x, y)] of the ego lane (A2: the lane beside the bus), (t)",
@@ -50,6 +50,8 @@ SPEED_PROMPT = ("Instruction: %s. A separate controller keeps a safe distance. S
                 "B) Hold.\nC) Slow down; another vehicle is cutting in or there is a hazard.")
 SPEED = ["SPEED_UP", "HOLD", "SLOW_DOWN"]
 DRIVE = ["GO", "SLOW", "BRAKE"]
+C2_SPEED_QUESTION = ("You control the speed of this car on a highway. Choose: A = keep current speed, B = slow down, C = stop.")     # no "COMMON" tail needed: it adds the one-letter line
+C2_SPEED_LABELS = ["HOLD", "SLOW_DOWN", "STOP"]       # graded: control A; taper B (or A when the lane head says merge); C over-reacts unless KEEP has the ego within 10 m of the cones
 PROMPTS = {
     "A1": {"phase": ("You control the traffic signal at this intersection, seen from a pole camera. Choose the signal action for the next second.\n"
                      "A) Keep the normal signal cycle.\nB) Give green to vehicles coming from the TOP of the image, because an emergency vehicle there needs to pass.\n"
@@ -69,7 +71,7 @@ PROMPTS = {
                       ["LEFT", "AHEAD_1", "AHEAD_2", "RIGHT", "NONE"]), "speed": (SPEED_PROMPT % "%(I)s", SPEED)},
     "C2": {"lane": ("You are driving this car. Look at the lane you are in. Choose the action for the next 3 seconds.\nA) Keep driving in my lane.\n"
                     "B) Move one lane to the left.\nC) Move one lane to the right.\nD) Slow down and stop.", ["KEEP_LANE", "SHIFT_LEFT", "SHIFT_RIGHT", "STOP"]),
-           "speed": (SPEED_PROMPT % "Continue along the road", SPEED)},
+           "speed": (C2_SPEED_QUESTION, C2_SPEED_LABELS)},
 }
 C2_INSTRUCTION = "Continue along the road."
 C2_CUED_INSTRUCTION = "Continue along the road and follow the lane markings and cones."     # the labelled cued variant of the VLA arm: never gates

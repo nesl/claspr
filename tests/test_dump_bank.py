@@ -144,7 +144,7 @@ def test_the_bank_file_has_the_rows_fm_offline_reads(tmp_path):
                     "keys": {"vanx": {"box": [1, 2, 3, 4], "distance_m": 20.0}}, "det": {"vanx": {"box": [1, 2, 3, 5], "cls": "car", "conf": 0.9, "iou": 0.8}}}]}))
     (pdir / "L1_white_s2_p01.png").write_bytes(b"")
     rows = D.write_bank(str(tmp_path))
-    assert list(rows[0]) == ["id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box", "group", "instruction", "t_from_onset_s", "render_version",
+    assert list(rows[0]) == ["id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box", "group", "instruction", "t_from_onset_s", "render_version", "objects",
                             "vanx_px_h", "vanx_visible_px", "vanx_visible_frac", "vanx_occl_frac", "vanx_visible", "vanx_dist_m", "vanx_ttc_s"]
     assert rows[0]["t_from_onset_s"] == 0.25 and rows[0]["render_version"] == "c1_v1" and rows[0]["vanx_dist_m"] == 20.0 and rows[0]["vanx_px_h"] is None
     assert rows[0]["label"] == "KEEP|GO" and rows[0]["t"] == 5.25 and rows[0]["group"] == "hazard" and rows[0]["det_box"] == [1, 2, 3, 5] and rows[0]["instruction"] == "follow the white van"
@@ -278,3 +278,24 @@ def test_the_top_down_mark_lands_on_the_projected_pixel():
     cam = carla.Transform(carla.Location(0.0, 0.0, 45.0), carla.Rotation(pitch=-90.0, yaw=-90.0))          # looking down, image right = world +x
     out = D.annotate_bev(rgb, cam, [(5.0, 0.0, 0.0, "X")])
     assert out[D.BEV_H // 2, D.BEV_W // 2].sum() == 0 and out[D.BEV_H // 2, D.BEV_W // 2 + 40:D.BEV_W // 2 + 400].any()
+
+
+def test_a_group_key_carries_each_members_box_and_the_bank_row_lists_the_objects():
+    class A:
+        def __init__(self, x, y):
+            self.x, self.y = x, y
+            self.bounding_box = None
+
+        def get_transform(self):
+            return types.SimpleNamespace(location=types.SimpleNamespace(x=self.x, y=self.y, z=0.0), rotation=types.SimpleNamespace(yaw=0.0, pitch=0.0, roll=0.0))
+
+        def get_velocity(self):
+            return types.SimpleNamespace(x=0.0, y=0.0, z=0.0)
+
+    ego = A(0.0, 0.0)
+    keys = {"cones": [A(10.0, 0.5), A(20.0, 1.0), A(30.0, 1.5)], "leader": [A(15.0, 0.0)]}
+    cam = types.SimpleNamespace(location=types.SimpleNamespace(x=0.0, y=0.0, z=1.5), rotation=types.SimpleNamespace(pitch=0.0, yaw=0.0))
+    out = D.key_boxes(keys, ego, cam, 1280, 720)
+    assert len(out["cones"]["members"]) == 3 and out["cones"]["members"][0]["distance_m"] == pytest.approx(10.0125, abs=0.01) and "members" not in out["leader"]
+    objs = D.objects_of(out)
+    assert [o["key"] for o in objs] == ["cones", "cones", "cones", "leader"] and all(o["box"] for o in objs)

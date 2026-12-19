@@ -256,12 +256,14 @@ def key_boxes(keys, ego, cam_t, width, height, fov=CAM_FOV):
     for name, actors in keys.items():
         near = [a for a in actors if math.dist((a.get_transform().location.x, a.get_transform().location.y), (e.x, e.y)) <= RANGE_M]   # a cone line is 100 m long
         boxes = [project_vertices(_vertices(a), cam_xyz, cam_rot, width, height, fov) for a in near]
+        members = [{"box": b, "distance_m": math.dist((a.get_transform().location.x, a.get_transform().location.y, a.get_transform().location.z), (e.x, e.y, e.z))}
+                   for a, b in zip(near, boxes) if b] if len(actors) > 1 else None          # a group (the cones): each member's own box, for the per-object cue gate
         boxes = [b for b in boxes if b]
         locs = [a.get_transform().location for a in actors]
         dist = min((math.dist((l.x, l.y, l.z), (e.x, e.y, e.z)) for l in locs), default=None)
         box = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None
         out[name] = {"box": box, "distance_m": dist, "n": len(actors), **pose_in_ego(actors, ego),
-                     "ttc_s": path_ttc(actors, ego) if box else None}
+                     "ttc_s": path_ttc(actors, ego) if box else None, **({"members": members} if members is not None else {})}
     return out
 
 
@@ -288,6 +290,15 @@ def path_ttc(actors, ego):
     yaw = math.radians(ego.get_transform().rotation.yaw)
     v, ev = a.get_velocity(), ego.get_velocity()
     return ttc_s(pose["ahead_m"], pose["right_m"], v.x * math.cos(yaw) + v.y * math.sin(yaw), -v.x * math.sin(yaw) + v.y * math.cos(yaw), math.hypot(ev.x, ev.y))
+
+
+def objects_of(keys):
+    """Every object in view of a frame, for the per-object cue gate: ``[{key, box, distance_m}]``, a group (the cones) as one entry per member."""
+    out = []
+    for name, key in keys.items():
+        for m in key.get("members") or [key]:
+            out.append({"key": name, "box": m.get("box"), "distance_m": m.get("distance_m")})
+    return out
 
 
 def flat_fields(keys):
@@ -629,7 +640,7 @@ def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
                      "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
                      "instruction": run["params"].get("instruction"), "t_from_onset_s": f["t_from_onset_s"], "render_version": run.get("provenance", {}).get("sheet"),
-                     **flat_fields(f["keys"])})
+                     "objects": objects_of(f["keys"]), **flat_fields(f["keys"])})
     return rows
 
 

@@ -181,3 +181,13 @@ def test_oracle_approach_only_moves_the_oracle_label_not_the_zone_window(carla, 
     assert first_shift["ego_s"] <= p["zone_start_m"] - 34.0 and first_zone["ego_s"] >= p["zone_start_m"] - 12.5
     with pytest.raises(ValueError):
         c2.set_options(approach_m=1)
+
+
+def test_a_stop_speed_head_sets_a_target_speed_of_zero(carla):
+    ctx = fc.make_ctx(1)
+    c2.build(ctx, 1, "taper")
+    c2.apply("KEEP_LANE|STOP", 0)
+    c2.step(0)
+    assert c2.step(1)["gt"]["speed_head"] == "STOP"
+    assert c2.step(2) and ctx.world.actors[0] is not None
+    c2.teardown()

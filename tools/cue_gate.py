@@ -28,6 +28,9 @@ HAZARD = {"a1": ("ambulance", "walker", "conflict"), "a2": ("step_out",), "b1": 
 CUE_KEYS = {"a1": ("ambulance", "walker"), "a2": ("walker",), "b1": ("walker",), "b2": ("officer",), "b3": ("child", "prop"), "c1": None, "c2": ("cones",)}
 MIN_HEIGHT_PX = {"a1": 12.0, "a2": 25.0, "b1": 30.0, "b2": 30.0, "b3": 12.0, "c1": 40.0, "c2": 12.0}
 MIN_CONTRAST = 0.08
+# Multi-object cues (the rows carry ``objects``, one entry per object: a cone group gives one per cone): the cue is the objects of ``keys`` pooled; it passes when at least
+# ``min_pass`` of them pass the contrast against a local ring (twice the object's own box) AND the nearest object is at least the pilot's minimum height.
+MULTI = {"c2": {"keys": ("cones",), "min_pass": 3}, "b3": {"keys": ("child", "prop"), "min_pass": 1}}
 RING_PX = 12                      # the background ring around the box: this many pixels wide
 
 
@@ -97,11 +100,49 @@ def contrast(img, box, ring=RING_PX):
     return lum_c, colour
 
 
+def local_contrast(img, box):
+    """``max(luminance contrast, colour distance)`` of a box against the ring between it and the box scaled 2x about its centre; None if empty."""
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    if w < 1 or h < 1:
+        return None
+    ring = max(2, int(round(max(w, h) / 2.0)))
+    lum_c, colour = contrast(img, box, ring)
+    return None if lum_c is None else max(lum_c, colour)
+
+
+def check_objects(row, objects, img, min_height, min_contrast, out):
+    """The per-object verdict of a multi-object cue, written into ``out`` (reasons, n_objects, n_pass, nearest_px)."""
+    rule = MULTI[row["pilot"]]
+    seen = [o for o in objects if o["key"] in rule["keys"] and o.get("box")]
+    out["n_objects"] = len(seen)
+    if not seen:
+        out["reasons"].append("no object in view")
+        return
+    nearest = min(seen, key=lambda o: o["distance_m"] if o.get("distance_m") is not None else float("inf"))
+    out["nearest_px"] = float(nearest["box"][3] - nearest["box"][1])
+    out["height_px"] = max(float(o["box"][3] - o["box"][1]) for o in seen)
+    passed = [c for c in (local_contrast(img, o["box"]) for o in seen) if c is not None and c >= min_contrast]
+    out["n_pass"] = len(passed)
+    out["contrast"] = max(passed) if passed else None
+    if out["nearest_px"] < min_height:
+        out["reasons"].append("height %.1f px < %.1f (nearest object)" % (out["nearest_px"], min_height))
+    if len(passed) < rule["min_pass"]:
+        out["reasons"].append("contrast: %d of %d objects pass %.3f, need %d" % (len(passed), len(seen), min_contrast, rule["min_pass"]))
+
+
 def check(row, root, min_height, min_contrast):
     """The gate's result for one hazard row: ``{height_px, contrast, distance_m, reasons}`` (``reasons`` empty = pass)."""
     name, box, dist = cue_of(row)
     out = {"file": row.get("image") or row.get("file"), "id": row.get("id"), "pilot": row["pilot"], "variant": row.get("variant"), "cue": name, "distance_m": dist, "height_px": None,
            "contrast": None, "reasons": []}
+    if row["pilot"] in MULTI and row.get("objects") is not None:
+        img = read_image(os.path.join(root, out["file"])) if out["file"] else None
+        if img is None:
+            out["reasons"].append("image unreadable")
+        else:
+            check_objects(row, row["objects"], img, min_height, min_contrast, out)
+        return out
     if not box:
         out["reasons"].append("no box (out of view)")
         return out

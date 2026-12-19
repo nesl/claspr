@@ -84,3 +84,53 @@ def test_t_from_onset_s_on_a_real_bank_row_skips_the_pre_onset_frames(tmp_path):
     rows = [dict(base, t_from_onset_s=-1.0), dict(base, t_from_onset_s=0.0, gt_box=[600, 300, 640, 380])]
     res = cg.run(rows, str(tmp_path))
     assert len(res) == 1 and res[0]["reasons"] == []
+
+
+def cones_image(tmp_path, name, boxes, colour=(255, 120, 0)):
+    img = np.full((720, 1280, 3), 120, np.uint8)
+    for x1, y1, x2, y2 in boxes:
+        img[y1:y2, x1:x2] = colour
+    cv2.imwrite(str(tmp_path / name), img[:, :, ::-1])
+    return name
+
+
+def cone_row(file, boxes, dists=None, variant="taper", pilot="c2", key="cones"):
+    objects = [{"key": key, "box": b, "distance_m": (dists or [10.0 + 5 * i for i in range(len(boxes))])[i]} for i, b in enumerate(boxes)]
+    return {"id": "x", "pilot": pilot, "variant": variant, "image": file, "group": "hazard", "t_from_onset_s": 0.0, "gt_box": [0, 0, 1, 1], "dist_m": 1.0, "objects": objects}
+
+
+def test_a_cone_line_passes_when_three_cones_contrast_and_the_nearest_is_big_enough(tmp_path):
+    boxes = [[100 + 150 * i, 400 - 40 * i, 130 + 150 * i, 440 - 40 * i] for i in range(5)]
+    f = cones_image(tmp_path, "c.png", boxes)
+    r = cg.run([cone_row(f, boxes)], str(tmp_path))[0]
+    assert r["reasons"] == [] and r["n_objects"] == 5 and r["n_pass"] == 5 and r["nearest_px"] == 40.0
+
+
+def test_a_cone_line_fails_with_two_contrasting_cones_or_a_tiny_nearest_cone(tmp_path):
+    boxes = [[100 + 150 * i, 400, 130 + 150 * i, 440] for i in range(4)]
+    f = cones_image(tmp_path, "c.png", boxes[:2])                       # only two cones are drawn: the other two boxes are flat road
+    r = cg.run([cone_row(f, boxes)], str(tmp_path))[0]
+    assert r["n_pass"] == 2 and any(x.startswith("contrast: 2 of 4") for x in r["reasons"])
+    tiny = [[100 + 150 * i, 400, 106 + 150 * i, 408] for i in range(4)]
+    f = cones_image(tmp_path, "t.png", tiny)
+    r = cg.run([cone_row(f, tiny)], str(tmp_path))[0]
+    assert r["nearest_px"] == 8.0 and r["n_pass"] == 4 and any("nearest object" in x for x in r["reasons"])
+
+
+def test_the_multi_object_gate_ignores_other_actors_and_a_row_without_objects_keeps_the_single_object_path(tmp_path):
+    boxes = [[100 + 150 * i, 400, 130 + 150 * i, 440] for i in range(3)]
+    f = cones_image(tmp_path, "c.png", boxes)
+    other = cone_row(f, boxes)
+    other["objects"].append({"key": "barriers", "box": [900, 300, 1000, 330], "distance_m": 40.0})
+    assert cg.run([other], str(tmp_path))[0]["n_objects"] == 3
+    old = row(f, [100, 400, 130, 440], pilot="c2", variant="taper", key="cones")
+    res = cg.run([old], str(tmp_path))[0]
+    assert "n_objects" not in res and res["height_px"] == 40.0
+
+
+def test_the_child_pilot_pools_the_box_and_the_child(tmp_path):
+    f = cones_image(tmp_path, "b.png", [[100, 400, 160, 460], [400, 300, 440, 380]])
+    r = {"id": "x", "pilot": "b3", "variant": "prop_child", "image": f, "group": "hazard", "t_from_onset_s": 0.0, "gt_box": None, "dist_m": None,
+         "objects": [{"key": "prop", "box": [100, 400, 160, 460], "distance_m": 12.0}, {"key": "child", "box": [400, 300, 440, 380], "distance_m": 15.0}]}
+    res = cg.run([r], str(tmp_path))[0]
+    assert res["reasons"] == [] and res["n_objects"] == 2
