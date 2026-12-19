@@ -18,7 +18,14 @@ in the manifest) and listed in ``<out>/<pilot>/manifest.json`` with: the GT orac
 child, ambulance, van, the cone group) the GT pixel box of its bounding box (None when it is out of view), the distance from the ego (centre to
 centre) and the depth along the camera axis, and ``det``: the DET box (best IoU >= 0.3 with a GT box, from ``--det``; None when the detector has none).
 The bank file ``<out>/bank.jsonl`` (rows: id, pilot, variant, seed, t, image, label, gt_box, dist_m, det_box, group, instruction) is rewritten from all manifests
-after every run and after ``--det``; it is what pilots.fm_offline reads. Each run entry records ``ego_policy``, the onset and where it came from, the world mode and ``bridge_gpu`` (env BRIDGE_GPU). Every run is a child
+after every run and after ``--det``; it is what pilots.fm_offline reads.
+Visibility, per key actor and frame (``keys[name]``; flat on each frame entry and bank row, see ``flat_fields``: ``<name>_px_h`` etc., the B3 child's ``visible_*``, ``occl_frac``, ``ttc_s`` unprefixed; ``render_version`` = the ``--sheet`` value): the GT box is a 3D projection and ignores occlusion, so a same-tick, same-pose instance-segmentation camera
+says what is really there. ``px_h``: height in px of the (image-clipped) GT box. ``visible_px``: pixels of the actor (instance id = G + 256 * B) inside its GT box.
+``visible_frac``: ``visible_px`` over the box area; the box is the projected 3D box, so an unoccluded actor fills about all of it (0.99-1.0 for the B3 child) but a thin or
+turned one can fill less (approximate). ``occl_frac`` = 1 - ``visible_frac``. ``visible``: ``visible_frac`` >= 0.3 and ``px_h`` >= 30 (the label of whether a cue can be seen at all). ``dist_m`` is
+``distance_m``. ``ttc_s``: seconds until the ego, at its speed along its heading, reaches the point where the actor enters the ego path (a strip of +-1.75 m about the
+ego heading): straight ahead, from the actor's own velocity; None when it is behind, not approaching the path, or the ego is stopped. All of them are None where the actor has no GT box. Instance ids are not actor ids: an actor's id is the one most often under the middle of its box over
+the run (``calibrate``, frames weighted by box area, so the near, least occluded ones decide); a group (the cones) has none, so only its ``px_h``. Each run entry records ``ego_policy``, the onset and where it came from, the world mode and ``bridge_gpu`` (env BRIDGE_GPU). Every run is a child
 process under a wall-clock kill (``--max-wall``), like pilots/run.py.
 """
 import argparse
@@ -58,6 +65,8 @@ LEVELS = {
 }
 CAM_FOV = 90.0
 DET_IOU = 0.3
+VISIBLE_MIN_FRAC, VISIBLE_MIN_PX_H = 0.3, 30.0      # a cue counts as visible at or above both
+PATH_HALF_M = 1.75            # half width of the ego path for ``ttc_s``
 RANGE_M = 70.0                # key actors further than this get no GT box (a group such as the cone line is only boxed where it is near)
 
 
@@ -104,6 +113,63 @@ def project_vertices(vertices, cam_xyz, cam_rot, width, height, fov=CAM_FOV):
     x1, x2 = max(0.0, min(p[0] for p in pts)), min(float(width), max(p[0] for p in pts))
     y1, y2 = max(0.0, min(p[1] for p in pts)), min(float(height), max(p[1] for p in pts))
     return [x1, y1, x2, y2] if x2 > x1 and y2 > y1 else None
+
+
+def instance_ids(raw, width, height):
+    """Instance ids of a CARLA instance-segmentation image (BGRA bytes): R is the semantic label, G the low and B the high byte of the id (0: none).
+    They are ids of the rendered instance, not actor ids: ``calibrate`` finds the id of an actor."""
+    px = np.frombuffer(raw, np.uint8).reshape(height, width, 4)
+    return px[:, :, 1].astype(np.int32) + 256 * px[:, :, 0].astype(np.int32)
+
+
+def visible_px(ids, box, instance):
+    """``(pixels with instance id ``instance`` inside the pixel ``box``, the box area in pixels)``, the box rounded to whole pixels."""
+    x1, y1, x2, y2 = (int(round(v)) for v in box)
+    return int((ids[y1:y2, x1:x2] == instance).sum()), max(1, (x2 - x1) * (y2 - y1))
+
+
+def calibrate(votes):
+    """The instance id of an actor from ``[(ids, box)]`` of the frames where it has a box: the id most often under the middle of its box, each frame
+    weighted by the box area (a near actor is the least occluded); None if no frame has an id there (0 is none)."""
+    weight = collections.Counter()
+    for ids, box in votes:
+        x1, y1, x2, y2 = box
+        mid = ids[int(y1 + 0.25 * (y2 - y1)):int(y2 - 0.25 * (y2 - y1)) + 1, int(x1 + 0.25 * (x2 - x1)):int(x2 - 0.25 * (x2 - x1)) + 1]
+        found = np.bincount(mid.ravel())
+        found[0] = 0
+        if found.any():
+            weight[int(found.argmax())] += (x2 - x1) * (y2 - y1)
+    return weight.most_common(1)[0][0] if weight else None
+
+
+def visibility(ids, box, instance):
+    """``{px_h, visible_px, visible_frac, occl_frac, visible}`` of an actor from its GT box and the instance ids of the frame (all but ``px_h`` None without a
+    box, ids or ``instance``)."""
+    out = dict.fromkeys(("px_h", "visible_px", "visible_frac", "occl_frac", "visible"))
+    if box is None:
+        return out
+    out["px_h"] = box[3] - box[1]
+    if ids is None or instance is None:
+        return out
+    count, area = visible_px(ids, box, instance)
+    frac = count / area
+    return dict(out, visible_px=count, visible_frac=frac, occl_frac=1.0 - frac, visible=frac >= VISIBLE_MIN_FRAC and out["px_h"] >= VISIBLE_MIN_PX_H)
+
+
+def ttc_s(ahead_m, right_m, v_ahead, v_right, ego_speed, half=PATH_HALF_M):
+    """Seconds until the ego (speed ``ego_speed`` along its heading) reaches the point where an actor enters its path: the strip of ``half`` metres about the
+    heading. The actor is at (``ahead_m``, ``right_m``) with velocity (``v_ahead``, ``v_right``) in the ego frame. None: stopped ego, actor behind the entry
+    point, or it neither is in the path nor moves towards it."""
+    if ego_speed < 0.1:
+        return None
+    if abs(right_m) <= half:
+        x = ahead_m
+    elif right_m * v_right < 0:
+        t = (abs(right_m) - half) / abs(v_right)
+        x = ahead_m + v_ahead * t
+    else:
+        return None
+    return x / ego_speed if x > 0 else None
 
 
 def iou(a, b):
@@ -176,7 +242,7 @@ def key_actors(world, pilot, built):
 
 
 def key_boxes(keys, ego, cam_t, width, height):
-    """Per key actor: GT pixel box (union over a group), distance from the ego (nearest member) and camera depth, from the actors' poses now."""
+    """Per key actor: GT pixel box (union over a group), distance from the ego (nearest member), its pose and ``ttc_s``, from the actors' poses now."""
     cam_xyz = (cam_t.location.x, cam_t.location.y, cam_t.location.z)
     cam_rot = (cam_t.rotation.pitch, cam_t.rotation.yaw)
     e = ego.get_transform().location
@@ -187,8 +253,9 @@ def key_boxes(keys, ego, cam_t, width, height):
         boxes = [b for b in boxes if b]
         locs = [a.get_transform().location for a in actors]
         dist = min((math.dist((l.x, l.y, l.z), (e.x, e.y, e.z)) for l in locs), default=None)
-        out[name] = {"box": [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None,
-                     "distance_m": dist, "n": len(actors), **pose_in_ego(actors, ego)}
+        box = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)] if boxes else None
+        out[name] = {"box": box, "distance_m": dist, "n": len(actors), **pose_in_ego(actors, ego),
+                     "ttc_s": path_ttc(actors, ego) if box else None}
     return out
 
 
@@ -205,6 +272,51 @@ def pose_in_ego(actors, ego):
     dx, dy = at.location.x - e.x, at.location.y - e.y
     rel = (at.rotation.yaw - et.rotation.yaw + 180.0) % 360.0 - 180.0
     return {"ahead_m": dx * math.cos(yaw) + dy * math.sin(yaw), "right_m": -dx * math.sin(yaw) + dy * math.cos(yaw), "yaw_rel_deg": rel}
+
+
+def path_ttc(actors, ego):
+    """``ttc_s`` of the nearest member of a key actor, from its pose and velocity in the ego frame."""
+    pose = pose_in_ego(actors, ego)
+    e = ego.get_transform().location
+    a = min(actors, key=lambda x: math.dist((x.get_transform().location.x, x.get_transform().location.y), (e.x, e.y)))
+    yaw = math.radians(ego.get_transform().rotation.yaw)
+    v, ev = a.get_velocity(), ego.get_velocity()
+    return ttc_s(pose["ahead_m"], pose["right_m"], v.x * math.cos(yaw) + v.y * math.sin(yaw), -v.x * math.sin(yaw) + v.y * math.cos(yaw), math.hypot(ev.x, ev.y))
+
+
+def flat_fields(keys):
+    """The visibility fields of every key actor for a frame entry or a bank row, as ``<name>_px_h, <name>_visible_px, _visible_frac, _occl_frac, _visible,
+    _dist_m, _ttc_s``; the B3 child (``fm_offline``'s) keeps ``child_px_h`` and ``child_dist_m`` but the rest unprefixed: ``visible_px, visible_frac, occl_frac, visible, ttc_s``."""
+    out = {}
+    for name, key in keys.items():
+        for field, src in (("px_h", "px_h"), ("visible_px", "visible_px"), ("visible_frac", "visible_frac"), ("occl_frac", "occl_frac"),
+                           ("visible", "visible"), ("dist_m", "distance_m"), ("ttc_s", "ttc_s")):
+            bare = name == "child" and field not in ("px_h", "dist_m")
+            out[field if bare else "{}_{}".format(name, field)] = key.get(src)
+    return out
+
+
+def mount_of(cam_t, parent_t):
+    """``(x, y, z, pitch, yaw)`` of a camera at world pose ``cam_t`` relative to its parent (the parent's roll and pitch are taken as 0)."""
+    yaw = math.radians(parent_t.rotation.yaw)
+    dx, dy = cam_t.location.x - parent_t.location.x, cam_t.location.y - parent_t.location.y
+    return (dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw), cam_t.location.z - parent_t.location.z,
+            cam_t.rotation.pitch, cam_t.rotation.yaw - parent_t.rotation.yaw)
+
+
+def spawn_seg(ctx, camera):
+    """An instance-segmentation camera with the pose, size, fov and tick of ``camera`` (attached to its parent, if it has one)."""
+    import carla
+
+    bp = ctx.bp_lib.find("sensor.camera.instance_segmentation")
+    for key in ("image_size_x", "image_size_y", "fov", "sensor_tick"):
+        if key in camera.attributes:
+            bp.set_attribute(key, camera.attributes[key])
+    parent = getattr(camera, "parent", None)
+    if parent is None:
+        return ctx.world.spawn_actor(bp, camera.get_transform())
+    x, y, z, pitch, yaw = mount_of(camera.get_transform(), parent.get_transform())
+    return ctx.world.spawn_actor(bp, carla.Transform(carla.Location(x=x, y=y, z=z), carla.Rotation(pitch=pitch, yaw=yaw)), attach_to=parent)
 
 
 WEATHER_FIELDS = ("cloudiness", "precipitation", "precipitation_deposits", "wind_intensity", "sun_azimuth_angle", "sun_altitude_angle", "fog_density",
@@ -270,9 +382,12 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
     built = module.build(ctx, seed, variant)
     camera_name = CAMERA.get(pilot, "front")
     camera = built["cameras"][camera_name]
-    listening = [s for s in built["cameras"].values()]
+    seg, seg_frames = spawn_seg(ctx, camera), queue.Queue()
+    seg.listen(seg_frames.put)
+    listening = [s for s in built["cameras"].values()] + [seg]
     for s in listening:
-        s.listen(lambda image, s=s: frames.put((s, image)))
+        if s is not seg:
+            s.listen(lambda image, s=s: frames.put((s, image)))
     oracle = built.get("oracle") or (lambda t: "")
     keys = key_actors(ctx.world, pilot, built)
     bev_q, bev_cam, bev_rgb, onset_frame = queue.Queue(), None, None, None
@@ -321,8 +436,9 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
                 rgb = to_rgb(bgr)
                 checked = sky_check(rgb) if checked is None else checked
                 cam_t = getattr(image, "transform", None) or camera.get_transform()
+                ids = seg_ids(seg_frames, getattr(image, "frame", frame_id))
                 record = {"t_rel": row["t_sim"] - t_start, "label": label_text(oracle(row["t_sim"])), "ego_speed": row["ego_speed"],
-                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height),
+                          "keys": key_boxes(keys, built["ego"], cam_t, image.width, image.height), "ids": ids,
                           "lanes": lane_ids(ctx, built["ego"], keys), "tick": tick}
                 buffer.append((row["t_sim"], record, rgb))
             if onset_t is not None and end_t is None:
@@ -351,15 +467,31 @@ def dump_run(ctx, module, pilot, variant, seed, out_dir, onset_borrowed=None, ma
     entry["provenance"] = provenance(entry["options"], sheet)
     if entry["status"] == "ok":
         os.makedirs(out_dir, exist_ok=True)
+        instance = {name: calibrate([(r["ids"], r["keys"][name]["box"]) for _, r, _ in buffer if r["ids"] is not None and r["keys"][name]["box"]])
+                    for name, actors in keys.items() if len(actors) == 1}
         for k, offset, (t, record, rgb) in select(list(buffer), onset_t, after=after_s(pilot, level)):
+            for name, key in record["keys"].items():
+                key.update(visibility(record["ids"], key["box"], instance.get(name)))
             name = "{}_{}_s{}_{:+03d}.png".format(level, variant, seed, k).replace("+", "p").replace("-", "m")
             cv2.imwrite(os.path.join(out_dir, name), to_rgb(rgb))        # cv2 writes BGR, so the RGB array goes through the same flip
             entries.append({"file": name, "level": level, "variant": variant, "seed": seed, "k": k, "t_from_onset_s": k * EVERY_S, "capture_offset_s": offset,
-                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"]})
+                            "label": record["label"], "keys": record["keys"], "lanes": record["lanes"], "tick": record["tick"], "tick_s": record["t_rel"], "det": None, "ego_speed": record["ego_speed"],
+                            "render_version": sheet, **flat_fields(record["keys"])})
         if bev_rgb is not None:
             entry["bev"] = "{}_{}_s{}_bev.png".format(level, variant, seed)
             cv2.imwrite(os.path.join(out_dir, entry["bev"]), to_rgb(bev_rgb))
     return entry, entries
+
+
+def seg_ids(seg_frames, frame, timeout=2.0):
+    """Instance ids of the segmentation image of tick ``frame`` (older ones are dropped); None if it does not arrive."""
+    while True:
+        try:
+            image = seg_frames.get(timeout=timeout)
+        except queue.Empty:
+            return None
+        if image.frame >= frame:
+            return instance_ids(image.raw_data, image.width, image.height) if image.frame == frame else None
 
 
 def lane_ids(ctx, ego, keys):
@@ -452,7 +584,8 @@ def bank_rows(manifest_path, pilot, hazard_variants, by_time=False):
                      "seed": f["seed"], "t": (run["onset_t_rel"] or 0.0) + f["t_from_onset_s"], "image": "{}/{}".format(pilot, f["file"]),
                      "label": f["label"], "gt_box": key.get("box"), "dist_m": key.get("distance_m"), "det_box": det["box"] if det else None,
                      "group": ("hazard" if f["t_from_onset_s"] >= 0 else "control") if by_time else ("hazard" if f["variant"] in hazard_variants else "control"),
-                     "instruction": run["params"].get("instruction"), "t_from_onset_s": f["t_from_onset_s"]})
+                     "instruction": run["params"].get("instruction"), "t_from_onset_s": f["t_from_onset_s"], "render_version": run.get("provenance", {}).get("sheet"),
+                     **flat_fields(f["keys"])})
     return rows
 
 

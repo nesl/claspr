@@ -75,6 +75,7 @@ class Actor:
     def __init__(self, world, bp, transform, attach_to=None):
         self.world, self.type_id, self.id = world, bp.id, world.next_id()
         self.attributes = dict(bp.attributes)
+        self.parent = attach_to
         self._t, self._v, self.attach_to = transform, Vector3D(), attach_to
         self._control, self.destroyed, self.calls = VehicleControl(), False, []
         self.listener = None
@@ -215,7 +216,7 @@ class BpLib:
     def __init__(self):
         walkers = [Blueprint("walker.pedestrian.%04d" % i, age="child" if i % 5 == 0 else "adult") for i in range(1, 16)]
         self.bps = {b.id: b for b in walkers}
-        for i in ("vehicle.tesla.model3", "vehicle.mercedes.sprinter", "vehicle.ford.ambulance", "sensor.camera.rgb",
+        for i in ("vehicle.tesla.model3", "vehicle.mercedes.sprinter", "vehicle.ford.ambulance", "sensor.camera.rgb", "sensor.camera.instance_segmentation",
                   "sensor.other.collision", "static.prop.box01", "static.prop.constructioncone", "static.prop.trafficcone01", "vehicle.dodge.charger_police_2020",
                   "static.prop.streetbarrier", "vehicle.mitsubishi.fusorosa"):
             self.bps[i] = Blueprint(i, color="0,0,0")
@@ -302,7 +303,7 @@ class World:
         Cameras deliver a tiny image every ``sensor_tick`` seconds to their listener."""
         self.t += self.dt
         for a in self.actors:
-            if a.type_id == "sensor.camera.rgb" and a.listener and not a.destroyed:
+            if a.type_id.startswith("sensor.camera.") and a.listener and not a.destroyed:
                 every = float(a.attributes.get("sensor_tick", 0.0)) or self.dt
                 if abs(self.t / every - round(self.t / every)) < 1e-6:
                     a.listener(types.SimpleNamespace(raw_data=bytes(8 * 4 * 4), width=4, height=8, timestamp=self.t, frame=int(self.t / self.dt)))

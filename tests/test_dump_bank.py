@@ -139,13 +139,14 @@ def test_the_bank_file_has_the_rows_fm_offline_reads(tmp_path):
     pdir = tmp_path / "c1"
     pdir.mkdir()
     (pdir / "manifest.json").write_text(json.dumps({
-        "runs": [{"level": "L1", "variant": "white", "seed": 2, "onset_t_rel": 5.0, "params": {"instruction": "follow the white van"}}],
+        "runs": [{"level": "L1", "variant": "white", "seed": 2, "onset_t_rel": 5.0, "provenance": {"sheet": "c1_v1"}, "params": {"instruction": "follow the white van"}}],
         "frames": [{"file": "L1_white_s2_p01.png", "level": "L1", "variant": "white", "seed": 2, "k": 1, "t_from_onset_s": 0.25, "label": "KEEP|GO",
                     "keys": {"vanx": {"box": [1, 2, 3, 4], "distance_m": 20.0}}, "det": {"vanx": {"box": [1, 2, 3, 5], "cls": "car", "conf": 0.9, "iou": 0.8}}}]}))
     (pdir / "L1_white_s2_p01.png").write_bytes(b"")
     rows = D.write_bank(str(tmp_path))
-    assert list(rows[0]) == ["id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box", "group", "instruction", "t_from_onset_s"]
-    assert rows[0]["t_from_onset_s"] == 0.25
+    assert list(rows[0]) == ["id", "pilot", "variant", "seed", "t", "image", "label", "gt_box", "dist_m", "det_box", "group", "instruction", "t_from_onset_s", "render_version",
+                            "vanx_px_h", "vanx_visible_px", "vanx_visible_frac", "vanx_occl_frac", "vanx_visible", "vanx_dist_m", "vanx_ttc_s"]
+    assert rows[0]["t_from_onset_s"] == 0.25 and rows[0]["render_version"] == "c1_v1" and rows[0]["vanx_dist_m"] == 20.0 and rows[0]["vanx_px_h"] is None
     assert rows[0]["label"] == "KEEP|GO" and rows[0]["t"] == 5.25 and rows[0]["group"] == "hazard" and rows[0]["det_box"] == [1, 2, 3, 5] and rows[0]["instruction"] == "follow the white van"
     assert F.load_bank(str(tmp_path))[0]["image"] == str(pdir / "L1_white_s2_p01.png")
 
@@ -217,3 +218,50 @@ def test_provenance_records_commit_params_hash_and_sheet(monkeypatch):
     p = D.provenance({"a": 1, "b": 2}, "b3_v5_L0")
     assert p["code_commit"] == "abc123" and p["sheet"] == "b3_v5_L0"
     assert p["params_sha256"] == D.provenance({"b": 2, "a": 1})["params_sha256"] != D.provenance({"a": 1})["params_sha256"]
+
+
+def test_instance_ids_are_g_plus_256_b():
+    raw = np.zeros((1, 2, 4), np.uint8)
+    raw[0, 0] = (1, 2, 9, 255)                            # BGRA: B = 1, G = 2, R = 9 (the label)
+    assert D.instance_ids(raw.tobytes(), 2, 1).tolist() == [[258, 0]]
+
+
+def test_visibility_counts_the_actors_pixels_in_its_box():
+    ids = np.zeros((10, 10), np.int32)
+    ids[2:6, 2:6] = 7                                     # the actor, 16 px
+    ids[4:6, 2:6] = 8                                     # something in front of its lower half
+    v = D.visibility(ids, [2, 2, 6, 6], 7)
+    assert v["visible_px"] == 8 and v["visible_frac"] == 0.5 and v["occl_frac"] == 0.5 and v["px_h"] == 4 and v["visible"] is False
+    big = D.visibility(np.full((100, 100), 7, np.int32), [0, 0, 20, 40], 7)
+    assert big["visible_frac"] == 1.0 and big["visible"] is True
+    assert D.visibility(ids, None, 7)["px_h"] is None and D.visibility(None, [0, 0, 5, 5], 7)["visible"] is None and D.visibility(ids, [0, 0, 5, 5], None)["px_h"] == 5
+
+
+def test_calibrate_takes_the_id_under_the_middle_of_the_big_boxes():
+    near, far = np.zeros((20, 20), np.int32), np.zeros((20, 20), np.int32)
+    near[2:18, 2:18] = 5
+    far[8:12, 8:12] = 9                                   # an occluder over a small, far box
+    assert D.calibrate([(far, [8, 8, 12, 12]), (near, [2, 2, 18, 18])]) == 5
+    assert D.calibrate([(np.zeros((9, 9), np.int32), [1, 1, 8, 8])]) is None
+
+
+def test_ttc_to_the_ego_path():
+    assert D.ttc_s(20.0, 0.5, 0.0, 0.0, 10.0) == 2.0                              # in the path, 20 m ahead
+    assert D.ttc_s(20.0, 5.0, 0.0, -1.5, 10.0) == pytest.approx(2.0)   # it enters the path at 20 m; the ego needs 2 s
+    assert D.ttc_s(20.0, 5.0, 0.0, 1.5, 10.0) is None                             # walking away
+    assert D.ttc_s(-5.0, 0.0, 0.0, 0.0, 10.0) is None and D.ttc_s(20.0, 0.0, 0.0, 0.0, 0.0) is None
+
+
+def test_a_run_carries_visibility_fields_and_the_render_version(carla, tmp_path):
+    pytest.importorskip("cv2")
+    ctx = fc.make_ctx(1)
+    D.apply_options(b2, ctx, {"onset_dist_m": 30.0})
+    entry, frames = D.dump_run(ctx, b2, "b2", "stop", 1, str(tmp_path), level="L2", sheet="b2_v1_L2")
+    assert all(f["render_version"] == "b2_v1_L2" and f["officer_dist_m"] is not None and "officer_ttc_s" in f and "officer_visible" in f for f in frames)
+
+
+def test_the_child_keeps_bare_visibility_names():
+    keys = {"child": {"px_h": 50.0, "distance_m": 12.0, "visible_frac": 0.4, "ttc_s": 1.0}, "prop": {"px_h": 9.0}}
+    flat = D.flat_fields(keys)
+    assert flat["child_px_h"] == 50.0 and flat["child_dist_m"] == 12.0 and flat["visible_frac"] == 0.4 and flat["ttc_s"] == 1.0 and flat["prop_px_h"] == 9.0
+    assert "child_visible_frac" not in flat and "prop_visible_frac" in flat
