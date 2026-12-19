@@ -61,7 +61,7 @@ KEYS = {"b2": ["officer"], "b1": ["walker"], "b3": ["prop", "child"], "a2": ["wa
 LEVELS = {
     "b2": {"L0": {"officer_in_lane": 1, "officer_pose": "both_arms_up", "onset_dist_m": 10.0, "ego_kmh": 15.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "c2": {"L0": {"approach_m": 12.0, "cone_spacing_taper_m": 0.7, "barrier_boards": 8}, "L1": {}, "L2": {"approach_m": 40.0}},
-    "b1": {"L0": {"onset_dist_m": 10.0, "ego_kmh": 15.0, "turn_s": 0.2, "cross_speed_mps": 2.0}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
+    "b1": {"L0": {"onset_dist_m": 15.0, "ego_kmh": 21.6}, "L1": {}, "L2": {"onset_dist_m": 45.0}},
     "a2": {"L0": {"step_ttc_s": 1.6, "halfout_m": 1.5}, "L1": {}, "L2": {"step_ttc_s": 4.9}},
     "b3": {"L0": {"launch_dist_m": 12.0, "ego_kmh": 15.0, "box_speed_mps": 7.0}, "L1": {}, "L2": {"launch_dist_m": 45.0}},
 }

@@ -56,6 +56,9 @@ class B1(C.Pilot):
         self.turn_s = self.opt("turn_s", TURN_S)                      # a short turn: the walker is already moving toward the lane
         self.cross_speed = self.opt("cross_speed_mps", CROSS_SPEED_MPS)
         self.spawn_ego(sp, C.kmh(self.ego_kmh))
+        for light in C.lights_ahead(self.world, wp, start_s + 60.0):      # a red head on the route would make BRAKE right in both variants
+            light.set_state(carla.TrafficLightState.Green)
+            light.freeze(True)
         self.walk_speed, self.onset_ttc = walk, onset_ttc
         self.lat = self.lane_w / 2 + offset
         x, y, z, yaw = self.route.at(start_s, self.lat, -1)
