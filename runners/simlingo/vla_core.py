@@ -123,14 +123,6 @@ def inverse_conversion_2d(point, translation, yaw):
     return rot.T @ (np.asarray(point, dtype=np.float64) - np.asarray(translation, dtype=np.float64))
 
 
-def densify(points_xy, step=1.0):
-    """Resample a polyline to points `step` m apart (arclength)."""
-    p = np.asarray(points_xy, dtype=np.float64)
-    d = np.r_[0.0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
-    s = np.arange(0.0, d[-1], step)
-    return np.stack([np.interp(s, d, p[:, 0]), np.interp(s, d, p[:, 1])], axis=1)
-
-
 class RouteTargets:
     """Gives the two ego-frame target points of the prompt from a dense world-frame route (N,2), 1 m spacing.
 
@@ -182,19 +174,6 @@ def crop_rows(height, bottom_16=4.8):
 
 
 # ---- plan bookkeeping --------------------------------------------------------------------------------------------
-class PlanStore:
-    """Latest plan with its capture time; the control loop reads it every control tick (held while stale)."""
-
-    def __init__(self):
-        self.plan = None
-
-    def put(self, plan):
-        self.plan = plan
-
-    def get(self):
-        return self.plan
-
-
 def first_sustained_brake(times, brakes, hold_s=0.3):
     """Time of the start of the first contiguous interval with brake>0.5 that lasts at least hold_s (None if none)."""
     start = None

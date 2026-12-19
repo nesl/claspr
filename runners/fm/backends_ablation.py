@@ -124,10 +124,6 @@ def prep_image(frame, pixels, roi, mult=1):
     return img, x0, y0, cw / tw, ch / th
 
 
-def _first_floats(text, n=4):
-    return [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", text)[:n]]
-
-
 def parse_compact(text):
     """First 4-number box in a compact reply ([x1,y1,x2,y2] possibly inside JSON / fences). [] -> no box."""
     t = text.strip()
@@ -239,10 +235,6 @@ class _TimedGen:
             torch.cuda.synchronize()
         t1 = time.perf_counter()
         return out, t0, stamp.get("t", t1), t1
-
-
-def _hf_root():
-    return os.environ.get("HF_HOME", "")
 
 
 def _vllm_constraint(c):
