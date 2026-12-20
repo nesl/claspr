@@ -54,26 +54,47 @@ def fake_tensorrt(cleared):
     return types.SimpleNamespace(Builder=Builder, BuilderFlag=types.SimpleNamespace(TF32="TF32"), __version__="0")
 
 
-def test_engine_builds_clear_the_tf32_flag(tmp_path, monkeypatch):
-    cleared, models = [], tmp_path / "claspr" / "models"
+def run_build(tmp_path, monkeypatch, env=None, args=("m",)):
+    """runners/orin/build_engine.py as a script with fake tensorrt, torch and open_vocab_model; returns (cleared flags, export kwargs, models dir)."""
+    cleared, seen = [], {}
+    models = tmp_path / ("custom" if env and "CLASPR_MODELS" in env else "claspr/models")
+    if env and "CLASPR_MODELS" in env:
+        env = dict(env, CLASPR_MODELS=str(models))
     models.mkdir(parents=True)
     trt = fake_tensorrt(cleared)
 
-    class YOLO:
-        def __init__(self, path):
-            pass
-
+    class Model:
         def export(self, **kw):
+            seen.update(kw)
             trt.Builder().create_builder_config()                       # what Ultralytics' export does while building
             out = models / "m.engine.tmp"
             out.write_bytes(b"e")
             return str(out)
 
+    backends = types.ModuleType("runners.fm.backends")
+    backends.open_vocab_model = lambda path: seen.setdefault("pt", path) and Model()
     monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("CLASPR_MODELS", "ENGINE_PRECISION"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in (env or {}).items():
+        monkeypatch.setenv(key, value)
     monkeypatch.setitem(sys.modules, "tensorrt", trt)
     monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(__version__="0"))
-    monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=YOLO))
-    monkeypatch.setattr(sys, "argv", ["build_engine", "m"])
+    monkeypatch.setitem(sys.modules, "runners.fm.backends", backends)
+    monkeypatch.setattr(sys, "argv", ["build_engine", *args])
     runpy.run_path(str(ORIN / "build_engine.py"), run_name="__main__")
-    assert cleared == ["TF32"] and (models / "m_fp16_orin.engine").exists()
-    assert '"tf32": false' in (models / "m_fp16_orin.engine.meta.json").read_text()
+    return cleared, seen, models
+
+
+def test_engine_builds_default_to_fp16_in_the_models_dir_and_clear_the_tf32_flag(tmp_path, monkeypatch):
+    cleared, seen, models = run_build(tmp_path, monkeypatch)
+    assert cleared == ["TF32"] and seen["half"] is True and seen["pt"] == str(models / "m.pt")
+    assert (models / "m_fp16_orin.engine").exists()
+    meta = __import__("json").load(open(models / "m_fp16_orin.engine.meta.json"))
+    assert meta["precision"] == "fp16" and meta["tf32"] is False
+
+
+def test_engine_precision_fp32_builds_a_full_precision_engine_and_claspr_models_is_honoured(tmp_path, monkeypatch):
+    cleared, seen, models = run_build(tmp_path, monkeypatch, {"ENGINE_PRECISION": "fp32", "CLASPR_MODELS": "x"}, ("m", "544", "960"))
+    assert models.name == "custom" and cleared == ["TF32"] and seen["half"] is False and seen["imgsz"] == [544, 960]
+    assert (models / "m_fp32_orin_960.engine").exists() and not list(models.glob("*fp16*"))
