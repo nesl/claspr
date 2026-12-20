@@ -2,6 +2,7 @@
 import csv
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -226,7 +227,7 @@ def test_p3_reasons_with_thinking_on_then_forces_the_letter_and_sums_the_cost(tm
     summaries, frames = fo.run_cells(backend, "m", rows, ["b2"], ["F1"], ["P3"])
     think = [r for r in backend.calls if r.tag == "p3-think"]
     answer = [r for r in backend.calls if r.tag == "p3-answer"]
-    assert len(think) == len(answer) == 12 and all(r.text.startswith("<think=True") and r.max_tokens == 256 for r in think)
+    assert len(think) == len(answer) == 12 and all(r.text.startswith("<think=True") and r.max_tokens == fo.P3_TOKENS == 2048 for r in think)
     assert all(r.text.startswith("<think=False") and "palm up so the car should stop" in r.text and r.letters for r in answer)
     cell = summaries[0]
     assert cell["output_tokens"] == pytest.approx(11 + 1) and cell["latency_ms"] == pytest.approx(80 + 40) and cell["prefill_ms"] == pytest.approx(90.0)
@@ -688,3 +689,51 @@ def test_reorder_relabels_inline_options_of_the_c2_speed_head():
     for order, line in (([1, 2, 0], "A = slow down, B = stop, C = keep current speed."), ([0, 1, 2], "A = keep current speed, B = slow down, C = stop.")):
         new, new_labels = fo.reorder(text, labels, order)
         assert line in new and new_labels == [labels[o] for o in order] and new.endswith("Answer with one letter only.")
+
+
+
+# ---- truncated reasoning
+class CutBackend(FakeBackend):
+    """The reasoning of the first ``cut`` think requests stops at the token limit."""
+
+    def __init__(self, cut, **kw):
+        super().__init__(**kw)
+        self.cut, self.thinks = cut, 0
+
+    def run(self, req):
+        res = super().run(req)
+        if req.tag == "p3-think":
+            self.thinks += 1
+            res.truncated = self.thinks <= self.cut
+        return res
+
+
+def test_every_row_carries_a_truncation_flag_and_the_cell_its_share(tmp_path):
+    rows = make_bank(tmp_path)
+    summaries, frames = fo.run_cells(CutBackend(cut=2, policy="first"), "m", rows, ["b2"], ["F1"], ["P3"])
+    assert [t["truncated"] for t in frames].count(True) == 2 and all(isinstance(t["truncated"], bool) for t in frames)
+    cell = summaries[0]
+    assert cell["n_trials"] == 12 and cell["n_truncated"] == 2 and cell["truncated_pct"] == pytest.approx(2 / 12)
+    p1 = fo.run_cells(FakeBackend(policy="first"), "m", rows, ["b2"], ["F1"], ["P1"])
+    assert all(t["truncated"] is False for t in p1[1]) and p1[0][0]["truncated_pct"] == 0.0
+
+
+def test_more_than_five_percent_cut_off_fails_loudly_in_the_summary_and_five_does_not(tmp_path):
+    from runners import truncation
+    assert truncation.truncation_failure([True] + [False] * 19, "x") is None                      # exactly 5%: allowed
+    assert "TRUNCATED: x: 2 of 20" in truncation.truncation_failure([True, True] + [False] * 18, "x") and truncation.truncation_failure([], "x") is None
+    rows = make_bank(tmp_path)
+    summaries, frames = fo.run_cells(CutBackend(cut=1, policy="first"), "m", rows, ["b2"], ["F1"], ["P3"])        # 1 of 12 = 8%
+    failures = fo.truncation_failures(summaries)
+    assert len(failures) == 1 and "m b2 F1 P3" in failures[0]
+    fo.write_reports(summaries, frames, str(tmp_path / "out"))
+    assert open(tmp_path / "out" / "cells.md").read().startswith("## TRUNCATION FAILURE")
+    ok_summaries, ok_frames = fo.run_cells(CutBackend(cut=0, policy="first"), "m", rows, ["b2"], ["F1"], ["P3"])
+    assert fo.truncation_failures(ok_summaries) == []
+    fo.write_reports(ok_summaries, ok_frames, str(tmp_path / "ok"))
+    assert "TRUNCATION" not in open(tmp_path / "ok" / "cells.md").read()
+
+
+def test_the_thor_reasoning_runner_uses_the_shared_limit_flags_rows_and_fails():
+    src = (Path(__file__).resolve().parents[1] / "runners" / "thor" / "p2_reason.py").read_text()
+    assert "max_tokens=P3" in src and "truncation.P3_TOKENS" in src and 'finish_reason=="length"' in src and "truncation_failure" in src and "max_tokens=256" not in src

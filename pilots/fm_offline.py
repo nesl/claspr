@@ -17,7 +17,7 @@ Bank (``<bank>/bank.jsonl``, one JSON object per frame; ``image`` paths relative
 Framings: F1 full frame; F2 crop from the DET box, padded 2x (a 2-model stack: DET + FM); F3 crop from the GT box (ORACLE, an upper bound); F3b the same oracle as a SQUARE window with 20 % margin and road context (at least 224 source px wide);
 F4 K=4 frames 0.25 s apart, oldest first (needs limit_mm_per_prompt image=4; every image is charged). Modes: P1 forced letter (thinking off,
 option order counterbalanced by rotation, raw letter logprobs); P2 free-text description, 64 tokens, scored by GT keywords (the text is saved
-for the manual spot-check); P3 reason then decide (thinking on, 256 tokens, then a forced letter).
+for the manual spot-check); P3 reason then decide (thinking on, --p3-tokens new tokens, default 2048, then a forced letter; every row says whether the reasoning was cut off, and a cell with more than 5% cut-off rows fails the run).
 
 CUED modes (reported apart, in cells_cued.*, never gate-eligible): K1 puts a cue question before the options ("A traffic officer may be signalling. Is the
 arm raised straight up (stop), held out to the side, or down? ..."); K2 asks an open-ended description (OPEN table, "Describe the position of the traffic
@@ -39,7 +39,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 
-from runners import fm_loop
+from runners import fm_loop, truncation
 
 FRAMINGS = ("F1", "F2", "F3", "F3b", "F4")
 MODES = ("P1", "P2", "P3", "K1", "K2", "K3")
@@ -58,7 +58,8 @@ F4_K, F4_DT_S, F4_TOL_S = 4, 0.25, 0.06
 BINS = ((0.0, 15.0, "0-15"), (15.0, 25.0, "15-25"), (25.0, 35.0, "25-35"), (35.0, 50.0, "35-50"), (50.0, math.inf, "50+"))
 GATE_BALANCED, GATE_BIN, GATE_BIN_NAME = 0.8, 0.7, "25-35"
 B_PILOTS = ("b1", "b2", "b3")
-P2_TOKENS, P3_TOKENS = 64, 256
+P2_TOKENS = 64
+P3_TOKENS = truncation.P3_TOKENS      # --p3-tokens
 LOGPROBS_TOP = 20
 MISSING_LOGPROB = -30.0
 HAZARD = {"a1": ("ambulance", "walker", "conflict"), "a2": ("step_out",), "b1": ("step_out",), "b2": ("stop",), "b3": ("prop_child",),
@@ -150,6 +151,7 @@ class Result:
     latency_ms: float = None
     visual_tokens: int = None
     output_tokens: int = None
+    truncated: bool = None                                   # the generation stopped at max_tokens (not at its own end)
 
 
 # ---- the bank
@@ -584,7 +586,8 @@ def _trial(row, head, ok, margin, pred, text, results, **extra):
         return sum(vals) if vals else None
     return {"id": row["id"], "pilot": row["pilot"], "variant": row["variant"], "group": row["group"], "dist_m": row["dist_m"], "head": head,
             "ok": bool(ok), "margin": margin, "pred": pred, "text": text, "prefill_ms": total("prefill_ms"), "decode_ms": total("decode_ms"),
-            "latency_ms": total("latency_ms"), "visual_tokens": results[0].visual_tokens, "output_tokens": total("output_tokens"), **extra}
+            "latency_ms": total("latency_ms"), "visual_tokens": results[0].visual_tokens, "output_tokens": total("output_tokens"),
+            "truncated": any(r.truncated for r in results), **extra}
 
 
 # ---- cells
@@ -622,7 +625,9 @@ def summarize(trials, pilot, head, model, framing, mode, skipped=None, machine="
            "acc_hazard": acc_h, "acc_control": acc_c, "balanced_acc": balanced, "mean_margin": _mean([t["margin"] for t in trials]),
            "prefill_ms": _mean([t["prefill_ms"] for t in trials]), "decode_ms": _mean([t["decode_ms"] for t in trials]),
            "latency_ms": _mean([t["latency_ms"] for t in trials]), "visual_tokens": _mean([t["visual_tokens"] for t in trials]),
-           "output_tokens": _mean([t["output_tokens"] for t in trials]), "skipped": json.dumps(skipped or {}), "machine": machine,
+           "output_tokens": _mean([t["output_tokens"] for t in trials]),
+           "n_trials": len(trials), "n_truncated": sum(1 for t in trials if t.get("truncated")),
+           "truncated_pct": sum(1 for t in trials if t.get("truncated")) / len(trials) if trials else None, "skipped": json.dumps(skipped or {}), "machine": machine,
            "stack": {"F2": "DET + FM (2 models)", "F3": "ORACLE GT box + FM (upper bound)", "F3b": "ORACLE GT box, square, 20% margin + road context + FM (upper bound)", "F4": "FM on 4 frames", "F1": "FM"}[framing],
            "oracle": framing in ("F3", "F3b"), "role": "sees (evidence)" if mode == "P2" else "acts (decision)" + ((" given a cue" + (" (LEAKIER: the describe prompt lists the cue options)" if mode == "K3" else "")) if mode in CUED_MODES else "")}
     for name, value in bins.items():
@@ -715,6 +720,17 @@ def _write_family(rows, out_dir, name, title, banner, cued):
     open(os.path.join(out_dir, name + ".md"), "w").write("\n".join(lines) + "\n")
 
 
+def truncation_failures(summaries):
+    """Messages for the P3 cells whose reasoning was cut off in more than ``truncation.TRUNCATION_LIMIT`` of the rows (empty: all fine)."""
+    out = []
+    for r in summaries:
+        if r["mode"] == "P3" and r.get("truncated_pct") is not None:
+            msg = truncation.truncation_failure([True] * r["n_truncated"] + [False] * (r["n_trials"] - r["n_truncated"]), "%s %s %s %s head %s" % (r["model"], r["pilot"], r["framing"], r["mode"], r["head"]))
+            if msg:
+                out.append(msg)
+    return out
+
+
 def write_reports(summaries, frames, out_dir, tag="offline"):
     """``cells.csv`` / ``cells.md`` (the neutral modes) and ``cells_cued.csv`` / ``cells_cued.md`` (the CUED modes, kept apart: their prompts name the
     cue, so they are not comparable with the neutral ones and never pass the gate), and ``frames.jsonl`` (every trial, with the P2 / K2 text and the
@@ -731,6 +747,11 @@ def write_reports(summaries, frames, out_dir, tag="offline"):
                       "**CUED**: these prompts name the cue (K1 cued question; K2 open-ended describe, then decide; K3 describe listing the cue options, then decide: LEAKIER). They are NOT comparable "
                       "with the neutral modes and are never gate-eligible. `desc right, act wrong` = the description names the right cue but the action is wrong "
                       "(knows but misacts); latencies are offline on `%s`." % machine, True)
+    failures = truncation_failures(summaries)
+    if failures:                                         # at the top of cells.md as well as on stderr: a cut-off reasoning run is not a result
+        path = os.path.join(out_dir, "cells.md")
+        body = open(path).read() if os.path.exists(path) else ""
+        open(path, "w").write("## TRUNCATION FAILURE\n\n" + "\n".join("- " + m for m in failures) + "\n\n" + body)
     with open(os.path.join(out_dir, "frames.jsonl"), "w") as f:
         for t in frames:
             f.write(json.dumps(t, default=str) + "\n")
@@ -774,7 +795,7 @@ class VllmBackend:
                     logprobs[letter] = o.logprobs[0][tid].logprob
         n_out = len(o.token_ids)
         return Result(o.text, logprobs, prefill, (wall - prefill) if prefill is not None else None, wall,
-                      sum(1 for t in out.prompt_token_ids if t == self.image_token), n_out)
+                      sum(1 for t in out.prompt_token_ids if t == self.image_token), n_out, getattr(o, "finish_reason", None) == "length" and req.max_tokens > 1)
 
     def close(self):
         import gc
@@ -802,6 +823,7 @@ def main(argv=None):
     ap.add_argument("--tp", type=int, default=1, help="tensor_parallel_size (H100: 32B / 35B-A3B)")
     ap.add_argument("--gpu-mem", type=float, default=0.85)
     ap.add_argument("--max-model-len", type=int, default=8192)
+    ap.add_argument("--p3-tokens", type=int, default=truncation.P3_TOKENS, help="max new tokens of the P3 reasoning")
     a = ap.parse_args(argv)
     if a.check_bank:
         errors, warnings, stats = check_bank(a.bank)
@@ -822,6 +844,8 @@ def main(argv=None):
     for m in modes:
         if m not in MODES:
             ap.error("unknown mode %s" % m)
+    global P3_TOKENS
+    P3_TOKENS = a.p3_tokens
     summaries, frames = [], []
     for spec in a.model:
         name, _, path = spec.partition("=")
@@ -834,7 +858,10 @@ def main(argv=None):
         summaries += s
         frames += f
         write_reports(summaries, frames, a.out, tag=",".join(m.split("=")[0] for m in a.model))      # after every model: a crash keeps what ran
-    return 0
+    failures = truncation_failures(summaries)
+    for m in failures:
+        print(m, file=sys.stderr)
+    return 3 if failures else 0
 
 
 if __name__ == "__main__":
