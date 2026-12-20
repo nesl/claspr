@@ -2,7 +2,7 @@
 """qrun: a job queue that keeps a device busy without an agent session (python stdlib only, no root).
 
     qrun add [--lane gpu0|gpu1|cpu] [--timed yes|no] [--max-runtime 2h] [--name N] SCRIPT|-   queue a shell script
-    qrun ls | status | tick [--force] | install-cron [--print]
+    qrun ls | status | tick [--force] | release | install-cron [--print]
 
 Queue: $QRUN_HOME (default ~/claspr_queue) with pending/ running/ done/ failed/ logs/ and status.txt. A job is a shell file
 ``NN_<lane>_<name>.sh`` whose header comments say ``# lane: gpu0``, ``# timed: yes`` and ``# max_runtime: 2h`` (the header
@@ -14,6 +14,9 @@ bare ``NAME``, or the whole file name) is in done/; a dependency that is in fail
 that job has ended either way, so a failed upstream job does not block it (a job with no declared dependency never waits for anything).
 ``--when-exists PATH`` (header ``# when_exists: PATH``, ~ and $VARS expanded) waits until the path exists. A waiting job is skipped, not a
 barrier (later ready jobs start), does not count as queued work for the lane or the stall check, and shows as ``waiting=N`` in status.txt.
+
+``release`` marks the pending jobs whose ``--after`` job failed as failed (moved to failed/, a line in their log): they can never run, and left
+pending they only show as blocked. tools/guard.sh runs it every 5 minutes. A job that only wants to run later takes ``--after-any`` instead.
 
 ``tick`` (a user crontab line every 5 minutes, see install-cron; flock'd so ticks never overlap) does, in order:
   1. reaps finished jobs into done/ (exit 0) or failed/, and kills and fails a job past its max runtime, and a GPU job whose
@@ -329,6 +332,29 @@ class Queue:
         return fname
 
     # -- tick
+    def release_blocked(self):
+        """Mark every pending job whose ``--after`` job failed as failed (moved to failed/, a line in its log): it can never run, and left pending it only shows as blocked.
+        Repeats until nothing more is released (a job may wait on one just released). Returns the released job names."""
+        released = []
+        while True:
+            hit = None
+            for f in sorted(os.listdir(self.path("pending")), key=order):
+                blocked = [w for w in self.waiting_on(f) if w.startswith("blocked: ")] if f.endswith(".sh") else []
+                if blocked:
+                    hit = (f, blocked[0][len("blocked: "):])
+                    break
+            if hit is None:
+                return released
+            f, upstream = hit
+            meta = read_header(self.path("pending", f))
+            meta["status"] = "exit=- verdict=FAILED:upstream {} failed".format(upstream)
+            _write_json(self.path("failed", f[:-3] + ".meta"), meta)
+            shutil.move(self.path("pending", f), self.path("failed", f))
+            with open(self.path("logs", f[:-3] + ".log"), "a") as fh:
+                fh.write("[qrun] not run: FAILED:upstream {} failed\n".format(upstream))
+            self._changed(meta["lane"])
+            released.append(f[:-3])
+
     def tick(self):
         self._reap()
         for lane in GPU_LANES:
@@ -610,6 +636,7 @@ def main(argv=None):
     for name in ("ls", "status"):
         sub.add_parser(name)
     sub.add_parser("tick").add_argument("--force", action="store_true", help="start on a lane that is idle now, without the 15 minute wait")
+    sub.add_parser("release")
     cron = sub.add_parser("install-cron")
     cron.add_argument("--print", action="store_true")
     a = ap.parse_args(argv)
@@ -621,6 +648,12 @@ def main(argv=None):
             except BlockingIOError:
                 return 0                     # the previous tick is still running
             Queue(force=a.force).tick()
+        return 0
+    if a.cmd == "release":
+        q = Queue()
+        for name in q.release_blocked():
+            print("released (marked failed): " + name)
+        _write_json(q._state_path, q.state)
         return 0
     if a.cmd == "install-cron":
         print(install_cron(os.path.abspath(__file__), a.print))

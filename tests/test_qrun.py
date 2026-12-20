@@ -676,3 +676,22 @@ def test_a_stalled_failure_still_counts_as_the_jobs_end(env):
     open(q.path("failed", "FAILED_STALLED_01_gpu0_prep.sh"), "w").write("#!/bin/bash\n")
     dep = q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "x", after=["prep"], after_any=["prep"])
     assert q.waiting_on(dep) == ["blocked: prep"]
+
+
+def test_release_marks_the_dependents_of_a_failed_job_failed_and_the_command_prints_them(env, monkeypatch, capsys):
+    q, gpus, clock = env
+    bad = job(q, body="exit 3", name="prep")
+    chain = q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "chain", after=["prep"])
+    tail = q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "tail", after=["chain"])
+    free = job(q, name="free")
+    assert q.release_blocked() == []                                          # prep has not failed yet
+    settle(q, clock)
+    wait_exit(q, bad[:-3])
+    q.tick()
+    assert [n for n, _ in q.running()] == [free[:-3]] or q.pending("gpu0") == [free]
+    monkeypatch.setattr(qrun, "HOME", q.home)
+    assert qrun.main(["release"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["released (marked failed): " + chain[:-3], "released (marked failed): " + tail[:-3]]
+    meta = qrun._read_json(q.path("failed", chain[:-3] + ".meta"))
+    assert meta["status"] == "exit=- verdict=FAILED:upstream prep failed" and "not run" in open(q.path("logs", chain[:-3] + ".log")).read()
+    assert q.pending("gpu0") in ([], [free]) and qrun.main(["release"]) == 0 and capsys.readouterr().out == ""
