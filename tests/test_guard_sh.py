@@ -119,3 +119,41 @@ def test_a_server_bound_to_another_address_is_probed_and_restarted_there(box):
     lan.close()
     (q / "servers.list").write_text("%d %s 127.0.0.2\n" % (port, tmp / "srv"))
     assert any("--bind 127.0.0.2" in c for c in run() if c.startswith("python3"))               # down: restarted on that address
+
+
+def fail(q, name, status):
+    (q / "failed").mkdir(exist_ok=True)
+    (q / "failed" / (name + ".sh")).write_text("true\n")
+    (q / "failed" / (name + ".meta")).write_text('{\n "lane": "gpu0",\n "status": "%s"\n}' % status)
+
+
+def test_every_newly_failed_job_is_logged_once_and_counted_until_acknowledged(box):
+    tmp, q, env, run = box
+    fail(q, "01_gpu0_a", "exit=3 verdict=FAILED")
+    fail(q, "02_gpu0_b", "exit=- verdict=FAILED:upstream a failed")
+    run()
+    run()
+    lines = (q / "guard.log").read_text().splitlines()
+    failed = [l for l in lines if l.startswith("FAILED")]
+    assert len(failed) == 2                                                                  # each once, not once per guard run
+    assert failed[0].startswith("FAILED 01_gpu0_a 3 ") and failed[0].endswith(" %s" % (q / "logs" / "01_gpu0_a.log"))
+    assert failed[1].startswith("FAILED 02_gpu0_b - ")
+    assert [l for l in lines if "failed_unacked:" in l][-1].count("failed_unacked:2") == 1
+    fail(q, "03_gpu1_c", "exit=124 verdict=FAILED")
+    run()
+    lines = (q / "guard.log").read_text().splitlines()
+    assert [l.split()[1] for l in lines if l.startswith("FAILED")] == ["01_gpu0_a", "02_gpu0_b", "03_gpu1_c"] and "failed_unacked:3" in lines[-1]
+    subprocess.run(["bash", str(GUARD), "ack", "01_gpu0_a"], env=env, check=True)
+    run()
+    assert "failed_unacked:2" in (q / "guard.log").read_text().splitlines()[-1]
+    subprocess.run(["bash", str(GUARD), "ack"], env=env, check=True)                         # all
+    run()
+    last = (q / "guard.log").read_text().splitlines()
+    assert "failed_unacked:0" in last[-1] and len([l for l in last if l.startswith("FAILED")]) == 3
+
+
+def test_no_failed_jobs_means_no_failed_lines_and_a_zero_count(box):
+    tmp, q, env, run = box
+    run()
+    lines = (q / "guard.log").read_text().splitlines()
+    assert len(lines) == 1 and "failed_unacked:0" in lines[0] and not lines[0].startswith("FAILED")
