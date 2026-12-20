@@ -1,4 +1,7 @@
 import numpy as np
+import pytest
+
+pytest.importorskip("cv2")
 
 from analysis.depth_encoding import quantise, roi_median
 
