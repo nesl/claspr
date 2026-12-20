@@ -210,3 +210,10 @@ Why: on the night of 2026-12-17 the A/B matrix never started. It waited on one s
 5. Self-wake every 2 h: top up, pull inputs, send one token (ok/idle/block).
 6. When idle, look for inputs from producers yourself before saying idle.
 7. Automation scheduling is pre-approved on every device: user crontab jobs and self-wake schedules for queue runners, pull+score, stall checks and 2-hour check-ins. Install them without asking.
+
+## Liveness (agent-independent)
+
+1. The user crontab, which survives session restarts, runs `tools/guard.sh` every 5 minutes on every device. Session self-wakes are a bonus, never the safety net.
+2. The guard runs `qrun tick`, restarts every file server listed in `<queue>/servers.list` ("port dir" per line), and writes one status line (time, per-lane job, GPU util, queue length, servers restarted) to `<queue>/status.txt`.
+3. If a GPU lane has had no job, an empty queue and under 10% util for 10 minutes, the guard queues the next script from `<queue>/standing/<lane>/` (a list of useful reruns and seeds) and moves it to `standing_done/`. Keep the standing lists stocked.
+4. A failed upstream job blocks only jobs that name it in `--after`; chain on input files (`--when-exists`) wherever an input path exists.
