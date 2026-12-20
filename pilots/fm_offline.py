@@ -40,6 +40,7 @@ import time
 from dataclasses import dataclass, field
 
 from runners import fm_loop, truncation
+from runners import resume as resume_files
 
 FRAMINGS = ("F1", "F2", "F3", "F3b", "F4")
 MODES = ("P1", "P2", "P3", "K1", "K2", "K3")
@@ -638,8 +639,17 @@ def summarize(trials, pilot, head, model, framing, mode, skipped=None, machine="
     return row
 
 
-def run_cells(backend, model, rows, pilots, framings, modes, rotations="one", max_frames=None, load=open_image, machine="offline"):
-    """Every cell of the cross. Returns ``(summary rows, per-frame trial dicts with their cell keys)``."""
+def load_frames(path):
+    """``{(model, framing, mode, frame id): [trial rows]}`` from a frames.jsonl, for ``--resume`` (a line cut off by a kill is dropped)."""
+    done = {}
+    for row in resume_files.load_rows(path):
+        done.setdefault((row["model"], row["framing"], row["mode"], row["id"]), []).append(row)
+    return done
+
+
+def run_cells(backend, model, rows, pilots, framings, modes, rotations="one", max_frames=None, load=open_image, machine="offline", sink=None, resume=None):
+    """Every cell of the cross. Returns ``(summary rows, per-frame trial dicts with their cell keys)``. ``sink(rows)`` gets the trials of every frame as
+    it finishes; a frame found in ``resume`` (``load_frames``) is not run again and its stored trials are used, so the summaries are those of a whole run."""
     by_key = {}
     for r in rows:
         by_key.setdefault((r["pilot"], r["variant"], r["seed"]), []).append(r)
@@ -662,9 +672,16 @@ def run_cells(backend, model, rows, pilots, framings, modes, rotations="one", ma
                 cell, counters = {}, {}
                 for r, images in built:
                     counter = counters[r["group"]] = counters.get(r["group"], -1) + 1
-                    for t in eval_frame(backend, r, images, mode, framing, counter, rotations):
+                    key = (model, framing, mode, r["id"])
+                    if resume and key in resume:
+                        done_rows = resume[key]
+                    else:
+                        done_rows = [dict(t, model=model, framing=framing, mode=mode, family=family_of(mode)) for t in eval_frame(backend, r, images, mode, framing, counter, rotations)]
+                        if sink:
+                            sink(done_rows)
+                    for t in done_rows:
                         cell.setdefault(t["head"], []).append(t)
-                        frames.append(dict(t, model=model, framing=framing, mode=mode, family=family_of(mode)))
+                        frames.append(t)
                 for head, trials in cell.items():
                     summaries.append(summarize(trials, pilot, head, model, framing, mode, skipped, machine))
     return summaries, frames
@@ -731,7 +748,7 @@ def truncation_failures(summaries):
     return out
 
 
-def write_reports(summaries, frames, out_dir, tag="offline"):
+def write_reports(summaries, frames, out_dir, tag="offline", frames_file=True):
     """``cells.csv`` / ``cells.md`` (the neutral modes) and ``cells_cued.csv`` / ``cells_cued.md`` (the CUED modes, kept apart: their prompts name the
     cue, so they are not comparable with the neutral ones and never pass the gate), and ``frames.jsonl`` (every trial, with the P2 / K2 text and the
     P3 reasoning for the spot-check) in ``out_dir``."""
@@ -752,9 +769,10 @@ def write_reports(summaries, frames, out_dir, tag="offline"):
         path = os.path.join(out_dir, "cells.md")
         body = open(path).read() if os.path.exists(path) else ""
         open(path, "w").write("## TRUNCATION FAILURE\n\n" + "\n".join("- " + m for m in failures) + "\n\n" + body)
-    with open(os.path.join(out_dir, "frames.jsonl"), "w") as f:
-        for t in frames:
-            f.write(json.dumps(t, default=str) + "\n")
+    if frames_file:                                      # a run that appends frames.jsonl as it goes (main) has written it already
+        with open(os.path.join(out_dir, "frames.jsonl"), "w") as f:
+            for t in frames:
+                f.write(json.dumps(t, default=str) + "\n")
 
 
 # ---- the real backend
@@ -823,6 +841,7 @@ def main(argv=None):
     ap.add_argument("--tp", type=int, default=1, help="tensor_parallel_size (H100: 32B / 35B-A3B)")
     ap.add_argument("--gpu-mem", type=float, default=0.85)
     ap.add_argument("--max-model-len", type=int, default=8192)
+    ap.add_argument("--resume", action="store_true", help="continue a run: frames already in <out>/frames.jsonl are not run again (frames.jsonl is appended as each frame finishes)")
     ap.add_argument("--p3-tokens", type=int, default=truncation.P3_TOKENS, help="max new tokens of the P3 reasoning")
     a = ap.parse_args(argv)
     if a.check_bank:
@@ -846,18 +865,23 @@ def main(argv=None):
             ap.error("unknown mode %s" % m)
     global P3_TOKENS
     P3_TOKENS = a.p3_tokens
+    frames_path = os.path.join(a.out, "frames.jsonl")
+    if resume_files.refuse_overwrite(frames_path, a.resume):
+        ap.error(resume_files.refuse_overwrite(frames_path, a.resume))
+    resume = load_frames(frames_path) if a.resume else None
+    sink = resume_files.Appender(frames_path)
     summaries, frames = [], []
     for spec in a.model:
         name, _, path = spec.partition("=")
         backend = VllmBackend(path, max_images=F4_K if "F4" in framings else 1, max_model_len=a.max_model_len, gpu_memory_utilization=a.gpu_mem,
                               tensor_parallel_size=a.tp)
         try:
-            s, f = run_cells(backend, name, rows, pilots, framings, modes, a.rotations, a.max_frames or None, machine=a.machine)
+            s, f = run_cells(backend, name, rows, pilots, framings, modes, a.rotations, a.max_frames or None, machine=a.machine, sink=sink, resume=resume)
         finally:
             backend.close()
         summaries += s
         frames += f
-        write_reports(summaries, frames, a.out, tag=",".join(m.split("=")[0] for m in a.model))      # after every model: a crash keeps what ran
+        write_reports(summaries, frames, a.out, tag=",".join(m.split("=")[0] for m in a.model), frames_file=False)      # after every model; frames.jsonl is appended as frames finish
     failures = truncation_failures(summaries)
     for m in failures:
         print(m, file=sys.stderr)

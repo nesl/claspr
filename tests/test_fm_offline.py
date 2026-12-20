@@ -737,3 +737,49 @@ def test_more_than_five_percent_cut_off_fails_loudly_in_the_summary_and_five_doe
 def test_the_thor_reasoning_runner_uses_the_shared_limit_flags_rows_and_fails():
     src = (Path(__file__).resolve().parents[1] / "runners" / "thor" / "p2_reason.py").read_text()
     assert "max_tokens=P3" in src and "truncation.P3_TOKENS" in src and 'finish_reason=="length"' in src and "truncation_failure" in src and "max_tokens=256" not in src
+
+
+# ---- append as it goes, --resume
+def test_frames_are_appended_per_frame_and_a_resume_skips_the_finished_ones(tmp_path):
+    rows = make_bank(tmp_path)
+    path = str(tmp_path / "frames.jsonl")
+    seen = []
+    sink = fo.resume_files.Appender(path)
+    first = FakeBackend(policy="first")
+
+    def counting_sink(done_rows):
+        sink(done_rows)
+        seen.append((len(open(path).read().splitlines()), done_rows[0]["id"]))                       # on disk already, before the next frame runs
+    full_summaries, full_frames = fo.run_cells(first, "m", rows, ["b2"], ["F1"], ["P1"], sink=counting_sink)
+    sink.close()
+    assert [n for n, _ in seen] == sorted(n for n, _ in seen) and seen[0][0] >= 1 and seen[-1][0] == len(full_frames) == len(open(path).read().splitlines())
+    # the run is killed after 5 frames, and the sixth is cut mid-line
+    lines = open(path).read().splitlines(keepends=True)
+    cut = sum(1 for _ in lines[:7])
+    open(path, "w").write("".join(lines[:cut]) + lines[cut][:15])
+    done = fo.load_frames(path)
+    assert sum(len(v) for v in done.values()) == cut and open(path).read().endswith("\n")           # the cut line is gone from the file
+    again = FakeBackend(policy="first")
+    sink2 = fo.resume_files.Appender(path)
+    summaries, frames = fo.run_cells(again, "m", rows, ["b2"], ["F1"], ["P1"], sink=sink2, resume=done)
+    sink2.close()
+    run_ids = {r.text for r in again.calls}
+    assert len(again.calls) < len(first.calls) and len(frames) == len(full_frames)                  # only the unfinished frames ran again
+    assert len(open(path).read().splitlines()) == len(full_frames) and len({(t["id"], t["head"], str(t.get("order"))) for t in fo.resume_files.load_rows(path)}) == len(full_frames)
+    drop = ("prefill_ms", "decode_ms", "latency_ms")
+    assert {k: v for k, v in summaries[0].items() if k not in drop} == {k: v for k, v in full_summaries[0].items() if k not in drop}      # the same cell as an uninterrupted run
+
+
+def test_an_existing_frames_file_is_never_overwritten_without_resume(tmp_path):
+    from runners import resume
+    path = tmp_path / "frames.jsonl"
+    assert resume.refuse_overwrite(str(path), False) is None
+    path.write_text("{}\n")
+    assert "already has results" in resume.refuse_overwrite(str(path), False) and resume.refuse_overwrite(str(path), True) is None
+    path.write_text("")
+    assert resume.refuse_overwrite(str(path), False) is None
+
+
+def test_the_thor_reasoning_runner_appends_each_frame_and_can_resume():
+    src = (Path(__file__).resolve().parents[1] / "runners" / "thor" / "p2_reason.py").read_text()
+    assert "--resume" in src and "Appender(rows_path)" in src and "if i in done" in src and 'append([R[-1]])' in src and "refuse_overwrite" in src
