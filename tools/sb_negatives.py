@@ -321,7 +321,7 @@ def check(a):
 
 def sheets(a):
     neg = os.path.join(a.out, "neg")
-    names = sorted(os.listdir(neg)) if os.path.isdir(neg) else []
+    names = sorted(n for n in os.listdir(neg) if os.path.isdir(os.path.join(neg, n))) if os.path.isdir(neg) else []     # neg/ also holds BANK.json: a file is not a sequence
     if not names:
         raise SystemExit("sheets: %s is missing or empty: run `sb_negatives.py render --out %s` first" % (neg, a.out))
     empty = [n for n in names if not glob.glob(os.path.join(neg, n, "cap_*.png"))]

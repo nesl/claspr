@@ -53,3 +53,16 @@ def test_sheets_fail_fast_with_a_message_instead_of_an_index_error(tmp_path):
     Image.fromarray(np.zeros((24, 32, 3), np.uint8)).save(str(tmp_path / "neg" / "SB_a" / "cap_00001.png"))
     sn.sheets(a)
     assert (tmp_path / "contact_neg_1.jpg").exists()
+
+
+def test_sheets_ignore_the_files_next_to_the_sequence_folders(tmp_path):
+    import types
+
+    import numpy as np
+    from PIL import Image
+    neg = tmp_path / "neg"
+    (neg / "SB_a").mkdir(parents=True)
+    Image.fromarray(np.zeros((24, 32, 3), np.uint8)).save(str(neg / "SB_a" / "cap_00001.png"))
+    (neg / "BANK.json").write_text("{}")                                      # the bank file sits in neg/ (flash job 108 failed on it)
+    sn.sheets(types.SimpleNamespace(out=str(tmp_path)))
+    assert (tmp_path / "contact_neg_1.jpg").exists()
