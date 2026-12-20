@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Liveness guard, run from the user crontab every 5 minutes (docs/SOP.md, Liveness). No agent session needed.
 # 1. qrun tick  2. qrun release: pending jobs whose --after job failed are marked failed (they can never run)
-# 3. restart registered file servers (QUEUE/servers.list: "port dir")
+# 3. restart registered file servers (QUEUE/servers.list: "port dir [bind address]", the probe and the restart use the address, default 127.0.0.1)
 # 4. if a GPU lane has had no job, an empty queue and a readable GPU under 10% for 10+ min, queue the next script of QUEUE/standing/<lane>/
 # 5. append one status line to QUEUE/guard.log (not status.txt: that is qrun's own per-lane status)
 # Environment: CLASPR_QUEUE (default ~/claspr_queue), CLASPR_QRUN (default: the qrun next to this script), GUARD_IDLE_S (default 600).
@@ -17,9 +17,10 @@ now=$(date +%s)
 "$QRUN" release >> "$Q/logs/tick.log" 2>&1
 down=""
 if [ -f "$Q/servers.list" ]; then
-  while read -r port dir || [ -n "${port:-}" ]; do
+  while read -r port dir bind || [ -n "${port:-}" ]; do
     case "${port:-}" in ""|\#*) continue;; esac
-    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || { (cd "$dir" && setsid nohup python3 -m http.server "$port" >/dev/null 2>&1 &); down="$down $port"; }
+    bind=${bind:-127.0.0.1}
+    (exec 3<>"/dev/tcp/$bind/$port") 2>/dev/null || { (cd "$dir" && setsid nohup python3 -m http.server "$port" --bind "$bind" >/dev/null 2>&1 &); down="$down $port"; }
   done < "$Q/servers.list"
 fi
 st=$("$QRUN" status 2>/dev/null)

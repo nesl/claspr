@@ -94,7 +94,7 @@ def test_servers_that_do_not_answer_are_restarted_and_a_last_line_without_a_newl
     (q / "servers.list").write_text("# file servers\n%d %s\n%d %s" % (live.getsockname()[1], tmp / "srv", dead, tmp / "srv"))
     calls = run()
     live.close()
-    assert ["python3 -m http.server %d in %s" % (dead, tmp / "srv")] == [c for c in calls if c.startswith("python3")]
+    assert ["python3 -m http.server %d --bind 127.0.0.1 in %s" % (dead, tmp / "srv")] == [c for c in calls if c.startswith("python3")]
     assert (q / "guard.log").read_text().rstrip().endswith("servers_restarted: %d" % dead)
 
 
@@ -103,3 +103,19 @@ def test_a_second_guard_while_one_runs_exits_at_once(box):
     with open(q / ".guard.lock", "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert run() == [] and not (q / "guard.log").exists()
+
+
+def test_a_server_bound_to_another_address_is_probed_and_restarted_there(box):
+    tmp, q, env, run = box
+    lan = socket.socket()
+    lan.bind(("127.0.0.2", 0))                                   # stands in for a LAN address: nothing listens on 127.0.0.1 at this port
+    lan.listen(1)
+    port = lan.getsockname()[1]
+    (tmp / "srv").mkdir()
+    (q / "servers.list").write_text("%d %s 127.0.0.2\n" % (port, tmp / "srv"))
+    assert [c for c in run() if c.startswith("python3")] == []                                # answers on its own address: left alone
+    (q / "servers.list").write_text("%d %s\n" % (port, tmp / "srv"))
+    assert [c for c in run() if c.startswith("python3")] == ["python3 -m http.server %d --bind 127.0.0.1 in %s" % (port, tmp / "srv")]      # the default probe misses it
+    lan.close()
+    (q / "servers.list").write_text("%d %s 127.0.0.2\n" % (port, tmp / "srv"))
+    assert any("--bind 127.0.0.2" in c for c in run() if c.startswith("python3"))               # down: restarted on that address
