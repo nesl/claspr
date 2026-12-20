@@ -35,3 +35,21 @@ def test_actor_csv_rows_use_the_scorer_columns():
     rec = {"id": 9, "x1": 1, "y1": 2, "x2": 3, "y2": 4, "dist_cam_surface_m": 50.0, "lane_id": -1, "in_ego_path": 1}
     (row,) = sn.actor_csv_rows("7", [rec])
     assert list(row) == sn.ACTORS_OUT and row["dist_m"] == 50.0 and row["actor_id"] == 9
+
+
+def test_sheets_fail_fast_with_a_message_instead_of_an_index_error(tmp_path):
+    import types
+
+    import numpy as np
+    import pytest
+    from PIL import Image
+    a = types.SimpleNamespace(out=str(tmp_path))
+    with pytest.raises(SystemExit, match="missing or empty"):
+        sn.sheets(a)
+    (tmp_path / "neg" / "SB_a").mkdir(parents=True)
+    (tmp_path / "neg" / "SB_a" / "notes.txt").write_text("x")
+    with pytest.raises(SystemExit, match=r"no cap_\*\.png under .*SB_a.*1 of 1 sequences.*notes.txt"):
+        sn.sheets(a)
+    Image.fromarray(np.zeros((24, 32, 3), np.uint8)).save(str(tmp_path / "neg" / "SB_a" / "cap_00001.png"))
+    sn.sheets(a)
+    assert (tmp_path / "contact_neg_1.jpg").exists()

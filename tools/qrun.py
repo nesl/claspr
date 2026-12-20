@@ -10,6 +10,8 @@ wins over the file name; defaults: lane from the name, timed no, max runtime 4 h
 
 Dependencies: ``qrun add --after NAME`` (repeatable; header ``# after: NAME``) keeps a job pending until a job of that name (``NN_lane_NAME``, or the
 bare ``NAME``, or the whole file name) is in done/; a dependency that is in failed/ is never met (status.txt says ``blocked``).
+``--after-any NAME`` (header ``# after_any:``) is for a job that only wants to run later, not on the other's outputs: it starts once
+that job has ended either way, so a failed upstream job does not block it (a job with no declared dependency never waits for anything).
 ``--when-exists PATH`` (header ``# when_exists: PATH``, ~ and $VARS expanded) waits until the path exists. A waiting job is skipped, not a
 barrier (later ready jobs start), does not count as queued work for the lane or the stall check, and shows as ``waiting=N`` in status.txt.
 
@@ -166,12 +168,12 @@ def seconds(text):
 def read_header(path):
     """``{lane, timed, max_s}`` of a job file: its ``# key: value`` comments, else its name, else the defaults."""
     name = os.path.basename(path)
-    meta = {"lane": None, "timed": False, "carla": False, "idle_ok": False, "max_s": DEFAULT_MAX_S, "after": [], "when_exists": []}
+    meta = {"lane": None, "timed": False, "carla": False, "idle_ok": False, "max_s": DEFAULT_MAX_S, "after": [], "after_any": [], "when_exists": []}
     for line in open(path):
-        m = re.match(r"#\s*(lane|timed|carla|idle_ok|max_runtime|after|when_exists)\s*:\s*(\S+)", line)
+        m = re.match(r"#\s*(lane|timed|carla|idle_ok|max_runtime|after|after_any|when_exists)\s*:\s*(\S+)", line)
         if m:
             key, val = m.groups()
-            if key in ("after", "when_exists"):
+            if key in ("after", "after_any", "when_exists"):
                 meta[key].append(val)
                 continue
             meta["max_s" if key == "max_runtime" else key] = (
@@ -270,7 +272,7 @@ class Queue:
         want = re.sub(r"\.sh$", "", dep)
         for state in ("done", "failed"):
             for f in os.listdir(self.path(state)):
-                if f.endswith(".sh") and (f[:-3] == want or re.fullmatch(r"\d+_(?:gpu\d|cpu)_" + re.escape(want), f[:-3])):
+                if f.endswith(".sh") and (f[:-3] == want or re.fullmatch(r"(?:FAILED_STALLED_)?\d+_(?:gpu\d|cpu)_" + re.escape(want), f[:-3])):
                     return state
         return None
 
@@ -282,6 +284,7 @@ class Queue:
             state = self._job_state(dep)
             if state != "done":
                 out.append(("blocked: " if state == "failed" else "after ") + dep)
+        out += ["after_any " + dep for dep in meta["after_any"] if self._job_state(dep) is None]
         out += ["when_exists " + p for p in meta["when_exists"] if not os.path.exists(os.path.expandvars(os.path.expanduser(p)))]
         return out
 
@@ -302,12 +305,13 @@ class Queue:
         self.state["changed"][lane] = self.now()
 
     # -- add
-    def add(self, text, lane=None, timed=None, max_runtime=None, name="job", after=None, when_exists=None):
+    def add(self, text, lane=None, timed=None, max_runtime=None, name="job", after=None, when_exists=None, after_any=None):
         """Queue a script. Its own ``# lane/# timed/# max_runtime`` header is kept; a flag (not None) overrides it. ``after`` and ``when_exists``
         (lists, added to the script's own ``# after:`` / ``# when_exists:`` lines) make it wait."""
         declared = dict(re.findall(r"^#\s*(lane|timed|max_runtime)\s*:\s*(\S+)", text, re.M))
         after = list(re.findall(r"^#\s*after\s*:\s*(\S+)", text, re.M)) + list(after or [])
         when_exists = list(re.findall(r"^#\s*when_exists\s*:\s*(\S+)", text, re.M)) + list(when_exists or [])
+        after_any = list(re.findall(r"^#\s*after_any\s*:\s*(\S+)", text, re.M)) + list(after_any or [])
         lane = lane or declared.get("lane", "gpu0")
         timed = timed if timed is not None else declared.get("timed", "no").lower() in ("yes", "true", "1")
         max_runtime = max_runtime or declared.get("max_runtime", "4h")
@@ -317,9 +321,9 @@ class Queue:
         taken = [int(m.group(1)) for d in ("pending", "running", "done", "failed") for f in os.listdir(self.path(d))
                  for m in [re.match(r"(\d+)_", f)] if m]
         fname = "{:02d}_{}_{}.sh".format(max(taken, default=0) + 1, lane, re.sub(r"\W+", "_", name))
-        body = "".join(l for l in text.splitlines(True) if not re.match(r"#\s*(lane|timed|max_runtime|after|when_exists)\s*:", l))
+        body = "".join(l for l in text.splitlines(True) if not re.match(r"#\s*(lane|timed|max_runtime|after|after_any|when_exists)\s*:", l))
         head = "#!/usr/bin/env bash\n# lane: {}\n# timed: {}\n# max_runtime: {}\n".format(lane, "yes" if timed else "no", max_runtime)
-        head += "".join("# after: {}\n".format(d) for d in after) + "".join("# when_exists: {}\n".format(p) for p in when_exists)
+        head += "".join("# after: {}\n".format(d) for d in after) + "".join("# after_any: {}\n".format(d) for d in after_any) + "".join("# when_exists: {}\n".format(p) for p in when_exists)
         with open(self.path("pending", fname), "w") as fh:
             fh.write(head + (body[body.index("\n") + 1:] if body.startswith("#!") else body))
         return fname
@@ -601,6 +605,7 @@ def main(argv=None):
     add.add_argument("--max-runtime", default=None, help="default: the script's header, else 4h")
     add.add_argument("--name", default=None)
     add.add_argument("--after", action="append", default=[], metavar="JOB", help="stay pending until the job of this name is in done/ (repeatable)")
+    add.add_argument("--after-any", action="append", default=[], metavar="JOB", help="stay pending until the job of this name has ended, done or failed (ordering only; repeatable)")
     add.add_argument("--when-exists", action="append", default=[], metavar="PATH", help="stay pending until this path exists (repeatable)")
     for name in ("ls", "status"):
         sub.add_parser(name)
@@ -624,7 +629,7 @@ def main(argv=None):
     if a.cmd == "add":
         text = sys.stdin.read() if a.script == "-" else open(a.script).read()
         print(q.add(text, a.lane, None if a.timed is None else a.timed == "yes", a.max_runtime, a.name or os.path.splitext(os.path.basename(a.script))[0] or "job",
-                    a.after, a.when_exists))
+                    a.after, a.when_exists, a.after_any))
     elif a.cmd == "ls":
         for d in ("running", "pending", "failed", "done"):
             print("{}: {}".format(d, " ".join(f for f in sorted(os.listdir(q.path(d))) if f.endswith(".sh")) or "-"))

@@ -320,13 +320,21 @@ def check(a):
 
 
 def sheets(a):
-    names = sorted(os.listdir(os.path.join(a.out, "neg")))
+    neg = os.path.join(a.out, "neg")
+    names = sorted(os.listdir(neg)) if os.path.isdir(neg) else []
+    if not names:
+        raise SystemExit("sheets: %s is missing or empty: run `sb_negatives.py render --out %s` first" % (neg, a.out))
+    empty = [n for n in names if not glob.glob(os.path.join(neg, n, "cap_*.png"))]
+    if empty:           # a render that stopped early leaves its folder behind, and a stray file in neg/ is listed too
+        raise SystemExit("sheets: no cap_*.png under %s (%s; the folder holds: %s): re-run render for them"
+                         % (", ".join(os.path.join(neg, n) for n in empty[:5]), "%d of %d sequences" % (len(empty), len(names)),
+                            ", ".join(sorted(os.listdir(os.path.join(neg, empty[0])))[:5]) if os.path.isdir(os.path.join(neg, empty[0])) else "not a folder"))
     w, h = 320, 240
     for k in range(0, len(names), 12):
         part = names[k:k + 12]
         sheet = Image.new("RGB", (w * SHEET_COLS, h * -(-len(part) // SHEET_COLS)))
         for j, seq in enumerate(part):
-            frames = sorted(glob.glob(os.path.join(a.out, "neg", seq, "cap_*.png")))
+            frames = sorted(glob.glob(os.path.join(neg, seq, "cap_*.png")))
             im = Image.open(frames[len(frames) // 2]).convert("RGB").resize((w, h))
             ImageDraw.Draw(im).text((4, 4), "%s #%d" % (seq.replace("SB_", ""), len(frames) // 2), fill=(255, 255, 0))
             sheet.paste(im, ((j % SHEET_COLS) * w, (j // SHEET_COLS) * h))

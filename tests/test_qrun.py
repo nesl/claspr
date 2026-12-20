@@ -63,7 +63,7 @@ def settle(q, clock, minutes=16):
 def test_header_name_and_durations(tmp_path):
     f = tmp_path / "03_gpu1_x.sh"
     f.write_text("#!/bin/bash\n# timed: yes\n# max_runtime: 90m\necho hi\n")
-    assert qrun.read_header(str(f)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0, "after": [], "when_exists": []}
+    assert qrun.read_header(str(f)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0, "after": [], "after_any": [], "when_exists": []}
     f.write_text("#!/bin/bash\n# lane: cpu\n")
     assert qrun.read_header(str(f))["lane"] == "cpu" and qrun.seconds("2h") == 7200 and qrun.seconds("45") == 45
     f.write_text("# lane: gpu7\n")
@@ -291,11 +291,11 @@ def test_add_keeps_the_scripts_own_header_unless_a_flag_overrides_it(env):
     assert kept == "01_gpu1_kept.sh"
     head = open(q.path("pending", kept)).read()
     assert "# lane: gpu1\n# timed: yes\n# max_runtime: 90m\n" in head and head.count("# timed:") == 1 and "echo hi" in head
-    assert qrun.read_header(q.path("pending", kept)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0, "after": [], "when_exists": []}
+    assert qrun.read_header(q.path("pending", kept)) == {"lane": "gpu1", "timed": True, "carla": False, "idle_ok": False, "max_s": 5400.0, "after": [], "after_any": [], "when_exists": []}
     over = q.add(script, lane="cpu", timed=False, max_runtime="2h", name="over")
-    assert qrun.read_header(q.path("pending", over)) == {"lane": "cpu", "timed": False, "carla": False, "idle_ok": False, "max_s": 7200.0, "after": [], "when_exists": []}
+    assert qrun.read_header(q.path("pending", over)) == {"lane": "cpu", "timed": False, "carla": False, "idle_ok": False, "max_s": 7200.0, "after": [], "after_any": [], "when_exists": []}
     plain = q.add("echo hi\n", name="plain")                               # no header, no flags: the defaults
-    assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "carla": False, "idle_ok": False, "max_s": 4 * 3600.0, "after": [], "when_exists": []}
+    assert qrun.read_header(q.path("pending", plain)) == {"lane": "gpu0", "timed": False, "carla": False, "idle_ok": False, "max_s": 4 * 3600.0, "after": [], "after_any": [], "when_exists": []}
     with pytest.raises(ValueError):
         q.add("echo hi\n", max_runtime="soon", name="bad")
 
@@ -651,3 +651,28 @@ def test_the_cli_flags_write_the_header_and_cpu_jobs_wait_too(env, tmp_path):
     assert qrun.read_header(q.path("pending", f[1][0]))["after"] == ["x", "y"]
     q.tick()
     assert q.running() == []
+
+
+def test_a_failed_job_blocks_only_what_needs_it(env):
+    q, gpus, clock = env
+    bad = job(q, body="exit 3", name="prep")
+    needs = q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "needs", after=["prep"])
+    orders = q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "orders", after_any=["prep"])
+    other = job(q, name="other")
+    assert q.waiting_on(orders) == ["after_any prep"] and q.waiting_on(other) == []
+    settle(q, clock)
+    wait_exit(q, bad[:-3])
+    q.tick()
+    assert os.path.exists(q.path("failed", bad)) and q.waiting_on(needs) == ["blocked: prep"]
+    assert [n for n, _ in q.running()] == [orders[:-3]]            # the ordering-only job started on the failure, the independent one is next
+    wait_exit(q, orders[:-3])
+    q.tick()
+    assert [n for n, _ in q.running()] == [other[:-3]] and q.pending("gpu0") == [needs]
+    wait_exit(q, other[:-3])
+
+
+def test_a_stalled_failure_still_counts_as_the_jobs_end(env):
+    q, gpus, clock = env
+    open(q.path("failed", "FAILED_STALLED_01_gpu0_prep.sh"), "w").write("#!/bin/bash\n")
+    dep = q.add("#!/bin/bash\ntrue\n", "gpu0", False, "1h", "x", after=["prep"], after_any=["prep"])
+    assert q.waiting_on(dep) == ["blocked: prep"]
